@@ -3513,7 +3513,7 @@ async function refreshDetailAvailability(item){
             const slot=key?slots[key]:null;
             const soldOut=Boolean(slot?.soldOut);
             const guestCount=Math.max(1,Number(document.getElementById("detail-guest-count")?.value||1));
-            const insufficientCapacity=Number.isFinite(Number(slot?.remaining)) && guestCount>Number(slot.remaining);
+            const insufficientCapacity=slot?.remaining!==null && slot?.remaining!==undefined && Number.isFinite(Number(slot.remaining)) && guestCount>Number(slot.remaining);
             const unavailable=soldOut||insufficientCapacity;
             button.disabled=unavailable;
             button.classList.toggle("opacity-40",unavailable);
@@ -3522,7 +3522,7 @@ async function refreshDetailAvailability(item){
 
         const selectedKey=Object.keys(slots).find(k=>normalizeCapacityTime(k)===normalizeCapacityTime(selectedTourTime));
         const selectedSlot=selectedKey?slots[selectedKey]:null;
-        if(selectedSlot&&Number.isFinite(Number(selectedSlot.remaining))){
+        if(selectedSlot&&selectedSlot.remaining!==null&&selectedSlot.remaining!==undefined&&Number.isFinite(Number(selectedSlot.remaining))){
             const n=Number(selectedSlot.remaining);
             const guestCount=Math.max(1,Number(document.getElementById("detail-guest-count")?.value||1));
             if(n<=0){
