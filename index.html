@@ -3507,6 +3507,16 @@ async function refreshDetailAvailability(item){
         if(!response.ok)throw new Error(data.error||"Availability check failed");
 
         const slots=data.slots&&typeof data.slots==="object"?data.slots:{};
+        if(data.available===false){
+            document.querySelectorAll(".time-slot-btn").forEach(button=>{
+                button.disabled=true;
+                button.classList.add("opacity-40","cursor-not-allowed");
+            });
+            box.textContent=currentLang==="de"?"Dieses Erlebnis ist an dem gewählten Tag nicht verfügbar.":currentLang==="ro"?"Această experiență nu este disponibilă în ziua selectată.":"This experience is not available on the selected date.";
+            bookButton.disabled=true;
+            bookButton.classList.add("opacity-50","cursor-not-allowed");
+            return;
+        }
         document.querySelectorAll(".time-slot-btn").forEach(button=>{
             const time=String(button.dataset.time||"").trim();
             const key=Object.keys(slots).find(k=>normalizeCapacityTime(k)===normalizeCapacityTime(time));
