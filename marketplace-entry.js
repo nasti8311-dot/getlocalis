@@ -469,22 +469,35 @@ async function countPaidOfferGuests(env,offerId,date,time){
 async function handleOfferAvailability(request,env){
   if(!env.DB)return json({error:"D1 database not configured"},500);
   await ensureOffersTable(env);
+  await ensureExperiencesTable(env);
   const params=new URL(request.url).searchParams;
   const offerId=Number(params.get("offerId")||0);
+  const experienceId=String(params.get("experienceId")||"").trim().toLowerCase();
   const date=String(params.get("date")||"").trim();
   const time=String(params.get("time")||"").trim();
-  if(!Number.isInteger(offerId)||offerId<1)return json({error:"Ungültige Angebots-ID."},400);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return json({error:"Ungültiges Datum."},400);
-  const offer=await env.DB.prepare("SELECT id,capacity,available_times,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
-  if(!offer||Number(offer.active)!==1)return json({error:"Inserat nicht gefunden."},404);
-  if(!offerDateAllowed(offer.availability_rules,date))return json({offerId,date,available:false,slots:{}});
-  const times=normalizeAvailableTimes(offer.available_times);
+  if((!Number.isInteger(offerId)||offerId<1)&&!experienceId)return json({error:"Ungültige Angebots-ID."},400);
+
+  let times=[];
+  let capacity=null;
+  let responseIdentity={};
+  if(Number.isInteger(offerId)&&offerId>0){
+    const offer=await env.DB.prepare("SELECT id,capacity,available_times,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
+    if(!offer||Number(offer.active)!==1)return json({error:"Inserat nicht gefunden."},404);
+    if(!offerDateAllowed(offer.availability_rules,date))return json({offerId,date,available:false,slots:{}});
+    times=normalizeAvailableTimes(offer.available_times);
+    capacity=Number(offer.capacity);
+    responseIdentity={offerId};
+  }else{
+    const experience=await env.DB.prepare("SELECT e.id,e.experience_id,e.available_times,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.experience_id=? AND e.status='published' LIMIT 1").bind(experienceId).first();
+    if(!experience)return json({error:"Erlebnis nicht gefunden."},404);
+    times=normalizeAvailableTimes(experience.available_times);
+    responseIdentity={experienceId};
+  }
+
   const normalizedRequestedTime=normalizeAvailabilityTime(time);
   if(time&&!times.some(value=>normalizeAvailabilityTime(value)===normalizedRequestedTime))return json({error:"Diese Uhrzeit ist für das Inserat nicht verfügbar."},409);
-  const selectedTimes=time
-    ? times.filter(value=>normalizeAvailabilityTime(value)===normalizedRequestedTime)
-    : times;
-  const capacity=Number(offer.capacity);
+  const selectedTimes=time?times.filter(value=>normalizeAvailabilityTime(value)===normalizedRequestedTime):times;
   const slots={};
   for(const slotTime of selectedTimes){
     const normalized=String(slotTime).trim();
@@ -496,7 +509,7 @@ async function handleOfferAvailability(request,env){
     const remaining=Math.max(capacity-booked,0);
     slots[normalized]={capacity,booked,remaining,soldOut:remaining<=0};
   }
-  return json({offerId,date,available:true,slots});
+  return json({...responseIdentity,date,available:true,slots});
 }
 function offerDateAllowed(rulesValue,date){
   const raw=String(rulesValue||"").trim();if(!raw)return true;

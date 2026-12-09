@@ -3525,7 +3525,7 @@ async function refreshDetailAvailability(item){
     box.textContent=message("Verfügbarkeit wird geprüft…","Checking availability…","Se verifică disponibilitatea…");
 
     try{
-        const params=new URLSearchParams({date:String(selectedDetailDate),time:String(selectedTourTime)});
+        const params=new URLSearchParams({date:String(selectedDetailDate)});
         if(isOffer)params.set("offerId",String(item.id).slice(6));
         else params.set("experienceId",experienceId);
 
