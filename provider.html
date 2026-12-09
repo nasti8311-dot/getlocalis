@@ -600,6 +600,7 @@ experienceForm?.addEventListener('submit',async event=>{
   priceCents:Math.round(Number(expPrice.value)*100),currency:document.getElementById('expCurrency').value,
   duration:document.getElementById('expDuration').value.trim(),
   availableTimes:document.getElementById('expTimes').value.trim(),
+  capacity:Number(document.getElementById('expCapacity').value),
   meetingPointName:document.getElementById('expMeeting').value.trim(),
   meetingAddress:document.getElementById('expAddress').value.trim(),
   meetingCity:document.getElementById('expCity').value.trim(),
