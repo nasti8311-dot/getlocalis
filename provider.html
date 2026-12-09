@@ -501,7 +501,8 @@ function renderScheduleCalendar(){
    feedback=date+' – ziua a revenit la programul normal.';
   }else if(isExtra){
    extraScheduleDates=extraScheduleDates.filter(x=>x!==date);
-   feedback=date+' – data specială a fost eliminată; se aplică programul săptămânal.';
+   blockedScheduleDates.push(date);
+   feedback=date+' – ziua a fost blocată; nu se pot face rezervări.';
   }else if(isWeekly){
    blockedScheduleDates.push(date);
    feedback=date+' – ziua a fost blocată; nu se pot face rezervări.';
@@ -512,6 +513,7 @@ function renderScheduleCalendar(){
   renderScheduleCalendar();
   document.getElementById('scheduleCapacityDate').textContent=date;
   document.getElementById('scheduleCapacityInput').value=capacityOverrides[date]??'';
+  document.getElementById('scheduleCapacityInput').disabled=false;document.getElementById('clearScheduleCapacity').disabled=false;
   document.getElementById('scheduleFeedback').textContent=feedback;
  }));
  updateScheduleSummary();
@@ -521,7 +523,7 @@ function resetOfferEditor(){
  editingOffer=null;experienceForm.reset();document.getElementById('expCity').value='București';document.getElementById('expCurrency').value='eur';
  document.getElementById('expCash').checked=true;document.getElementById('expCard').checked=true;
  document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.checked=false);
- extraScheduleDates=[];blockedScheduleDates=[];capacityOverrides={};selectedScheduleDate='';scheduleStart.value=localDateString(new Date());scheduleEnd.value='';
+ extraScheduleDates=[];blockedScheduleDates=[];capacityOverrides={};selectedScheduleDate='';document.getElementById('scheduleCapacityInput').disabled=true;document.getElementById('clearScheduleCapacity').disabled=true;document.getElementById('scheduleCapacityDate').textContent='—';document.getElementById('scheduleCapacityInput').value='';scheduleStart.value=localDateString(new Date());scheduleEnd.value='';
  scheduleMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1);
  document.getElementById('expImagePreview').textContent='';document.getElementById('saveExperienceButton').textContent='Salvează și publică experiența';
  document.getElementById('cancelEdit').style.display='none';renderScheduleCalendar();updateExperiencePreview();
