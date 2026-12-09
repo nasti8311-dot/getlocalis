@@ -172,7 +172,84 @@ body>div:last-of-type a{color:#66758b!important}
 @media(max-width:390px){#providerStatsCards{grid-template-columns:1fr!important}}
 @media(prefers-reduced-motion:reduce){body>section:first-of-type a,body>section button{transition:none!important}}
 </style>
-</head><body>
+<style id="fiiviu-calendar-clarity-orange">
+/* Calendar visual clarification only; scheduling logic and data remain unchanged. */
+#experienceForm>div[style*="grid-column:1/-1"][style*="border:1px solid"]{
+ border:1px solid #f1d6c5!important;border-radius:20px!important;
+ padding:22px!important;background:linear-gradient(145deg,#fffaf6,#fff)!important;
+ box-shadow:inset 0 1px 0 #fff,0 8px 24px rgba(186,91,39,.055)!important
+}
+#experienceForm>div[style*="grid-column:1/-1"][style*="border:1px solid"]>strong{
+ display:block;color:#27364a;font-size:19px;letter-spacing:-.025em;margin-bottom:5px
+}
+#experienceForm>div[style*="grid-column:1/-1"][style*="border:1px solid"]>p.muted{
+ color:#6f7783!important;font-size:14px;line-height:1.55!important;max-width:760px
+}
+#experienceForm .schedule-weekdays{gap:8px!important;margin:15px 0 18px!important}
+#experienceForm .schedule-weekdays label{
+ display:inline-flex!important;align-items:center;gap:8px!important;
+ padding:10px 13px!important;border:1px solid #f0d7c7!important;
+ border-radius:999px!important;background:#fff!important;color:#5d514b!important;
+ font-size:12px!important;font-weight:700!important;letter-spacing:0!important;
+ text-transform:none!important;cursor:pointer;transition:background .15s,border-color .15s,box-shadow .15s
+}
+#experienceForm .schedule-weekdays label:has(input:checked){
+ background:#fff0e5!important;border-color:#f47735!important;color:#a94717!important;
+ box-shadow:0 0 0 2px rgba(244,119,53,.09)
+}
+#experienceForm .schedule-weekdays input[type=checkbox]{
+ width:16px!important;height:16px!important;accent-color:#ed702f;margin:0!important
+}
+#scheduleCalendar{
+ display:grid!important;grid-template-columns:repeat(7,minmax(0,1fr))!important;
+ gap:7px!important;padding:16px!important;border:1px solid #f0e0d5!important;
+ border-radius:17px!important;background:#fff!important
+}
+#scheduleCalendar .weekday{
+ padding:8px 2px!important;text-align:center!important;color:#9a6a4d!important;
+ font-size:11px!important;font-weight:800!important;letter-spacing:.04em
+}
+#scheduleCalendar button{
+ display:flex!important;align-items:center!important;justify-content:center!important;
+ position:relative;min-width:0!important;min-height:43px!important;margin:0!important;
+ padding:4px!important;border:1px solid #f0d9ca!important;border-radius:12px!important;
+ background:#fff9f5!important;color:#6b4634!important;font-size:13px!important;font-weight:700!important;
+ box-shadow:none!important;transition:transform .15s,border-color .15s,background .15s!important
+}
+#scheduleCalendar button:hover:not(:disabled){transform:translateY(-1px);border-color:#ed8b55!important;background:#fff0e5!important}
+#scheduleCalendar button.is-available{
+ background:#fff0e5!important;border-color:#f2a16e!important;color:#a94c1c!important
+}
+#scheduleCalendar button.is-extra{
+ background:#f47735!important;border:1px solid #e76527!important;color:#fff!important;
+ box-shadow:0 3px 8px rgba(225,95,34,.2)!important
+}
+#scheduleCalendar button.is-blocked{
+ background:#f1f2f4!important;border:1px dashed #b9bec7!important;color:#8a9099!important;
+ text-decoration:line-through!important;box-shadow:none!important
+}
+#scheduleCalendar button:focus-visible{
+ outline:3px solid rgba(244,119,53,.35)!important;outline-offset:2px
+}
+#scheduleCalendar button:disabled{opacity:.3!important}
+#scheduleCalendarTitle{color:#26364b!important;font-weight:800!important;text-transform:capitalize}
+#prevScheduleMonth,#nextScheduleMonth{
+ width:40px!important;height:40px!important;min-height:40px!important;margin:0!important;padding:0!important;
+ border:1px solid #f0d6c5!important;border-radius:12px!important;background:#fff4ec!important;
+ color:#b7501d!important;box-shadow:none!important;font-size:20px!important
+}
+#scheduleSummary{
+ margin-top:12px!important;padding:12px 14px!important;border:1px solid #f1dfd2!important;
+ border-radius:12px!important;background:#fff7f1!important;color:#9b4b20!important;
+ font-size:13px!important;font-weight:750!important;line-height:1.5
+}
+@media(max-width:520px){
+ #experienceForm>div[style*="grid-column:1/-1"][style*="border:1px solid"]{padding:15px!important}
+ #scheduleCalendar{gap:4px!important;padding:9px!important}
+ #scheduleCalendar button{min-height:37px!important;border-radius:9px!important;font-size:12px!important}
+ #scheduleCalendar .weekday{font-size:10px!important;padding:6px 0!important}
+}
+</style></head><body>
 <h1>Panoul FiiViu pentru furnizori</h1><p class="hint">Gestionează rezervările, veniturile și plățile pentru furnizorul tău.</p>
 <section><h2>Organizator și oferte</h2><p class="muted">Creează organizatori, asociază oferte și gestionează fotografiile.</p><p><a href="/anbieter/register" style="color:#d95d1f;font-weight:700;text-decoration:underline">Înregistrează-te ca furnizor →</a></p><p style="margin-top:8px"><a href="/organizer-admin.html" style="color:#d95d1f;font-weight:700;text-decoration:underline">Creează organizatori și gestionează ofertele →</a></p></section><section><h2>Autentificare furnizor</h2><p class="muted">Autentifică-te cu accesul tău personal FiiViu. Datele tale sunt vizibile doar pentru furnizorul tău.</p><form id="providerLoginForm"><label for="providerEmail">E-mail</label><input id="providerEmail" type="email" autocomplete="username" placeholder="nume@exemplu.ro" required><label for="providerPassword">Parolă</label><input id="providerPassword" type="password" autocomplete="current-password" placeholder="Parolă" required><button type="submit">Autentificare</button><div id="providerLoginError" class="result error" style="display:none"></div></form><div class="provider-session-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" id="providerLogout" class="secondary" style="display:none">Deconectare</button><button type="button" id="providerAccountCancel" class="secondary" style="display:none">Închide contul de furnizor</button></div><div id="providerIdentity" class="muted" style="margin-top:12px"></div></section>
 <section><h2>Panoul furnizorului</h2><p class="muted">Rezervări, venituri și plăți pentru furnizorul tău.</p><div class="grid" id="providerStatsCards" style="margin-top:14px"><div class="card"><strong>Rezervări</strong><div id="providerStatBookings">–</div></div><div class="card"><strong>Valoarea totală a rezervărilor</strong><div id="providerStatRevenue">–</div></div><div class="card"><strong>Câștigul furnizorului</strong><div id="providerStatProviderRevenue">–</div></div><div class="card"><strong>De încasat la fața locului (80%)</strong><div id="providerStatAvailable">–</div></div><div class="card"><strong>Plăți Stripe în procesare</strong><div id="providerStatPending">–</div></div><div class="card"><strong>Plăți Stripe către provider</strong><div id="providerStatPaid">–</div></div></div><div class="card" style="margin-top:18px"><h3>Rezervări viitoare</h3><div id="providerUpcoming" class="muted" style="margin-top:10px">Nu a fost încă încărcat.</div></div><div class="card" style="margin-top:18px"><h3>Rezervări anterioare</h3><div style="overflow-x:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Rezervare</th><th style="text-align:left;padding:8px">Experiență</th><th style="text-align:left;padding:8px">Data și ora</th><th style="text-align:left;padding:8px">Client</th><th style="text-align:left;padding:8px">E-mail</th><th style="text-align:right;padding:8px">Total</th><th style="text-align:right;padding:8px">Avans online (20 %)</th><th style="text-align:right;padding:8px">Rest de plată la fața locului (80 %)</th><th style="text-align:left;padding:8px">Numerar/card</th><th style="text-align:left;padding:8px">Stare</th></tr></thead><tbody id="providerRecentRows"></tbody></table></div></div></section><section><h2>Rezervare de test</h2><p class="muted">Creează o rezervare internă de test și trimite e-mailuri clientului și organizatorului. Nu se transferă bani reali.</p><label for="providerTestEmail">E-mail de test al clientului</label><input id="providerTestEmail" type="email" placeholder="adresa-ta-de-test@exemplu.ro" autocomplete="email"><button type="button" id="providerTestBooking">Creează rezervare de test și trimite e-mailurile</button><div id="providerTestResult" class="result" style="display:none"></div></section>
