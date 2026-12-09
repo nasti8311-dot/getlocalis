@@ -1830,6 +1830,7 @@ let selectedTourTime = '';
 let selectedDetailDate = '';
 
 let detailDatePickerInstance = null;
+let detailAvailabilityRequestId = 0;
 let datePickerInstance = null;
 
 let stripe = null;
@@ -3486,17 +3487,43 @@ async function refreshDetailAvailability(item){
     const box=document.getElementById("detail-availability");
     const bookButton=document.getElementById("detail-book-btn");
     if(!box||!bookButton)return;
+
+    const requestId=++detailAvailabilityRequestId;
+    const timeButtons=[...document.querySelectorAll(".time-slot-btn")];
+    const setBookingDisabled=(disabled)=>{
+        bookButton.disabled=disabled;
+        bookButton.classList.toggle("opacity-50",disabled);
+        bookButton.classList.toggle("cursor-not-allowed",disabled);
+    };
+    const setTimeButtonsDisabled=(disabled)=>{
+        timeButtons.forEach(button=>{
+            button.disabled=disabled;
+            button.classList.toggle("opacity-40",disabled);
+            button.classList.toggle("cursor-not-allowed",disabled);
+        });
+    };
+    const message=(de,en,ro)=>currentLang==="de"?de:currentLang==="ro"?ro:en;
+
     box.textContent="";
-    bookButton.disabled=false;
-    bookButton.classList.remove("opacity-50","cursor-not-allowed");
-    if(!item)return;
-    if(!/^\d{4}-\d{2}-\d{2}$/.test(String(selectedDetailDate||"")))return;
+    if(!item||!/^\d{4}-\d{2}-\d{2}$/.test(String(selectedDetailDate||""))){
+        setBookingDisabled(true);
+        setTimeButtonsDisabled(true);
+        return;
+    }
 
     const isOffer=String(item.id||"").startsWith("offer-");
     const experienceId=String(item.experienceId||"").trim();
-    if(!isOffer&&!experienceId)return;
+    if(!isOffer&&!experienceId){
+        setBookingDisabled(true);
+        setTimeButtonsDisabled(true);
+        box.textContent=message("Verfügbarkeit kann nicht geprüft werden.","Availability cannot be verified.","Disponibilitatea nu poate fi verificată.");
+        return;
+    }
 
-    box.textContent=currentLang==="de"?"Verfügbarkeit wird geprüft…":currentLang==="ro"?"Se verifică disponibilitatea…":"Checking availability…";
+    setBookingDisabled(true);
+    setTimeButtonsDisabled(true);
+    box.textContent=message("Verfügbarkeit wird geprüft…","Checking availability…","Se verifică disponibilitatea…");
+
     try{
         const params=new URLSearchParams({date:String(selectedDetailDate),time:String(selectedTourTime)});
         if(isOffer)params.set("offerId",String(item.id).slice(6));
@@ -3505,16 +3532,28 @@ async function refreshDetailAvailability(item){
         const response=await fetch("/api/offer-availability?"+params.toString(),{cache:"no-store"});
         const data=await response.json().catch(()=>({}));
         if(!response.ok)throw new Error(data.error||"Availability check failed");
+        if(requestId!==detailAvailabilityRequestId)return;
+
+        if(data.available===false){
+            setTimeButtonsDisabled(true);
+            setBookingDisabled(true);
+            box.textContent=message(
+                "Dieses Erlebnis ist an dem gewählten Tag nicht verfügbar.",
+                "This experience is not available on the selected date.",
+                "Această experiență nu este disponibilă în ziua selectată."
+            );
+            return;
+        }
 
         const slots=data.slots&&typeof data.slots==="object"?data.slots:{};
-        document.querySelectorAll(".time-slot-btn").forEach(button=>{
+        const guestCount=Math.max(1,Number(document.getElementById("detail-guest-count")?.value||1));
+        timeButtons.forEach(button=>{
             const time=String(button.dataset.time||"").trim();
             const key=Object.keys(slots).find(k=>normalizeCapacityTime(k)===normalizeCapacityTime(time));
             const slot=key?slots[key]:null;
-            const soldOut=Boolean(slot?.soldOut);
-            const guestCount=Math.max(1,Number(document.getElementById("detail-guest-count")?.value||1));
-            const insufficientCapacity=Number.isFinite(Number(slot?.remaining)) && guestCount>Number(slot.remaining);
-            const unavailable=soldOut||insufficientCapacity;
+            const hasFiniteCapacity=slot&&slot.remaining!==null&&slot.remaining!==undefined&&Number.isFinite(Number(slot.remaining));
+            const insufficientCapacity=hasFiniteCapacity&&guestCount>Number(slot.remaining);
+            const unavailable=!slot||Boolean(slot.soldOut)||insufficientCapacity;
             button.disabled=unavailable;
             button.classList.toggle("opacity-40",unavailable);
             button.classList.toggle("cursor-not-allowed",unavailable);
@@ -3522,30 +3561,39 @@ async function refreshDetailAvailability(item){
 
         const selectedKey=Object.keys(slots).find(k=>normalizeCapacityTime(k)===normalizeCapacityTime(selectedTourTime));
         const selectedSlot=selectedKey?slots[selectedKey]:null;
-        if(selectedSlot&&Number.isFinite(Number(selectedSlot.remaining))){
-            const n=Number(selectedSlot.remaining);
-            const guestCount=Math.max(1,Number(document.getElementById("detail-guest-count")?.value||1));
-            if(n<=0){
-                box.textContent=currentLang==="de"?"Dieser Termin ist ausgebucht.":currentLang==="ro"?"Acest interval este epuizat.":"This time slot is sold out.";
-                bookButton.disabled=true;
-                bookButton.classList.add("opacity-50","cursor-not-allowed");
-            }else if(guestCount>n){
-                box.textContent=currentLang==="de"?"Nur noch "+n+" Plätze verfügbar.":currentLang==="ro"?"Mai sunt disponibile doar "+n+" locuri.":"Only "+n+" spots are available.";
-                bookButton.disabled=true;
-                bookButton.classList.add("opacity-50","cursor-not-allowed");
+        if(!selectedSlot){
+            setBookingDisabled(true);
+            box.textContent=message("Diese Uhrzeit ist an diesem Tag nicht verfügbar.","This time is not available on this date.","Această oră nu este disponibilă în această zi.");
+            return;
+        }
+
+        const hasFiniteCapacity=selectedSlot.remaining!==null&&selectedSlot.remaining!==undefined&&Number.isFinite(Number(selectedSlot.remaining));
+        if(hasFiniteCapacity){
+            const remaining=Number(selectedSlot.remaining);
+            if(remaining<=0){
+                setBookingDisabled(true);
+                box.textContent=message("Dieser Termin ist ausgebucht.","This time slot is sold out.","Acest interval este epuizat.");
+            }else if(guestCount>remaining){
+                setBookingDisabled(true);
+                box.textContent=message("Nur noch "+remaining+" Plätze verfügbar.","Only "+remaining+" spots are available.","Mai sunt disponibile doar "+remaining+" locuri.");
             }else{
-                box.textContent=currentLang==="de"?n+" Plätze für diesen Termin verfügbar":currentLang==="ro"?n+" locuri disponibile pentru acest interval":n+" spots available for this time slot";
-                bookButton.disabled=false;
-                bookButton.classList.remove("opacity-50","cursor-not-allowed");
+                setBookingDisabled(false);
+                box.textContent=message(remaining+" Plätze für diesen Termin verfügbar",remaining+" spots available for this time slot",remaining+" locuri disponibile pentru acest interval");
             }
         }else{
+            setBookingDisabled(false);
             box.textContent="";
-            bookButton.disabled=false;
-            bookButton.classList.remove("opacity-50","cursor-not-allowed");
         }
     }catch(error){
+        if(requestId!==detailAvailabilityRequestId)return;
         console.error("FiiViu availability check failed",error);
-        box.textContent="";
+        setTimeButtonsDisabled(true);
+        setBookingDisabled(true);
+        box.textContent=message(
+            "Verfügbarkeit konnte nicht geprüft werden. Bitte wähle das Datum erneut.",
+            "Availability could not be verified. Please select the date again.",
+            "Disponibilitatea nu a putut fi verificată. Selectați din nou data."
+        );
     }
 }
 
