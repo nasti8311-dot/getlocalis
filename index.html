@@ -436,6 +436,21 @@
 
         @media (min-width: 768px) { .mobile-bottom-nav { display: none; } }
 
+        /* On phones, show the full booking summary before the checkout form.
+           Desktop keeps the existing side-by-side layout unchanged. */
+        @media (max-width: 767px) {
+            #checkout-view > .grid > div:first-child {
+                order: 2;
+            }
+            #checkout-view > .grid > div:last-child {
+                order: 1;
+            }
+            #checkout-view > .grid > div:last-child .sticky {
+                position: static !important;
+                top: auto !important;
+            }
+        }
+
         @media (max-width: 767px) {
             section { scroll-margin-top: 76px; }
             .glass { border-radius: 20px !important; }
