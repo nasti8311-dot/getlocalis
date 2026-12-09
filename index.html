@@ -3505,7 +3505,7 @@ async function refreshDetailAvailability(item){
     const message=(de,en,ro)=>currentLang==="de"?de:currentLang==="ro"?ro:en;
 
     box.textContent="";
-    if(!item||!/^\\d{4}-\\d{2}-\\d{2}$/.test(String(selectedDetailDate||""))){
+    if(!item||!/^\d{4}-\d{2}-\d{2}$/.test(String(selectedDetailDate||""))){
         setBookingDisabled(true);
         setTimeButtonsDisabled(true);
         return;
