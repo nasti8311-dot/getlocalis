@@ -272,7 +272,7 @@ body>div:last-of-type a{color:#66758b!important}
 <div class="schedule-weekdays" style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0"><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="0" style="width:auto">Duminică</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="1" style="width:auto">Luni</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="2" style="width:auto">Marți</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="3" style="width:auto">Miercuri</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="4" style="width:auto">Joi</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="5" style="width:auto">Vineri</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="6" style="width:auto">Sâmbătă</label></div>
 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px"><button type="button" id="prevScheduleMonth" class="secondary" aria-label="Luna precedentă">‹</button><strong id="scheduleCalendarTitle"></strong><button type="button" id="nextScheduleMonth" class="secondary" aria-label="Luna următoare">›</button></div>
 <div id="scheduleCalendar" class="schedule-calendar" style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:10px"></div>
-<div style="display:flex;gap:10px 16px;flex-wrap:wrap;margin-top:12px;font-size:13px;color:#665348"><span><b style="color:#e97836">●</b> Disponibil în fiecare săptămână</span><span><b style="color:#e97836">+</b> Dată specială (doar o dată)</span><span><b style="color:#858b95">×</b> Zi blocată</span></div><div id="scheduleSummary" class="muted" style="margin-top:8px" aria-live="polite"></div><div id="scheduleFeedback" class="muted" style="margin-top:7px;min-height:20px;font-weight:700;color:#b7501d" aria-live="polite">Alege mai întâi zilele săptămânale. Apoi apasă pe o zi din calendar pentru a o bloca sau a adăuga o dată specială.</div></div>
+<div style="display:flex;gap:10px 16px;flex-wrap:wrap;margin-top:12px;font-size:13px;color:#665348"><span><b style="color:#e97836">●</b> Disponibil în fiecare săptămână</span><span><b style="color:#e97836">+</b> Dată specială (doar o dată)</span><span><b style="color:#858b95">×</b> Zi blocată</span></div><div id="scheduleSummary" class="muted" style="margin-top:8px" aria-live="polite"></div><div id="scheduleFeedback" class="muted" style="margin-top:7px;min-height:20px;font-weight:700;color:#b7501d" aria-live="polite">Alege mai întâi zilele săptămânale. Apoi apasă pe o zi din calendar pentru a o bloca sau a adăuga o dată specială.</div><div id="scheduleCapacityEditor" style="margin-top:12px;padding:13px;border:1px solid #f1d6c5;border-radius:12px;background:#fffaf6"><strong>Capacitate pentru data selectată: <span id="scheduleCapacityDate">—</span></strong><label for="scheduleCapacityInput" style="display:block;margin-top:8px">Locuri disponibile pentru fiecare oră</label><input id="scheduleCapacityInput" type="number" min="1" step="1" inputmode="numeric" placeholder="Folosește capacitatea standard" disabled><small class="muted">Lasă gol pentru capacitatea standard. Introdu un număr pentru a limita locurile la fiecare oră în acea zi.</small><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" id="saveScheduleCapacity" disabled>Salvează capacitatea zilei</button><button type="button" id="clearScheduleCapacity" class="secondary" disabled>Elimină limita specială</button></div></div></div>
 <div><label for="expMeeting">Loc de întâlnire</label><input id="expMeeting" placeholder="Numele locului"></div>
 <div><label for="expAddress">Adresă în București *</label><input id="expAddress" required placeholder="Strada și numărul"></div>
 <div><label for="expCity">Oraș</label><input id="expCity" value="București" required></div>
@@ -470,7 +470,7 @@ let editingOffer=null;
 const scheduleStart=document.getElementById('scheduleStartDate');
 const scheduleEnd=document.getElementById('scheduleEndDate');
 let scheduleMonth=new Date();scheduleMonth=new Date(scheduleMonth.getFullYear(),scheduleMonth.getMonth(),1);
-let extraScheduleDates=[],blockedScheduleDates=[];
+let extraScheduleDates=[],blockedScheduleDates=[],capacityOverrides={},selectedScheduleDate='';
 const localDateString=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 scheduleStart.value=localDateString(new Date());
 function selectedWeekdays(){return Array.from(document.querySelectorAll('input[name="scheduleWeekday"]:checked')).map(el=>Number(el.value));}
@@ -487,18 +487,23 @@ function renderScheduleCalendar(){
   const isBlocked=blockedScheduleDates.includes(date),isExtra=extraScheduleDates.includes(date),isWeekly=weekdays.includes(weekday);
   const available=!isBlocked&&(isWeekly||isExtra),cls=isBlocked?'is-blocked':(isExtra&&!isWeekly?'is-extra':(available?'is-available':''));
   const symbol=isBlocked?' ×':(isExtra&&!isWeekly?' +':'');
-  html+='<button type="button" class="'+cls+'" data-schedule-date="'+date+'" aria-pressed="'+available+'">'+day+symbol+'</button>';
+  html+='<button type="button" class="'+cls+(selectedScheduleDate===date?' is-selected':'')+'" data-schedule-date="'+date+'" aria-pressed="'+available+'">'+day+symbol+'</button>';
  }
  scheduleCalendar.innerHTML=html;
  scheduleCalendar.querySelectorAll('[data-schedule-date]').forEach(button=>button.addEventListener('click',()=>{
   const date=button.dataset.scheduleDate,weekday=new Date(date+'T12:00:00').getDay();
-  const isBlocked=blockedScheduleDates.includes(date);
-  const isAvailable=selectedWeekdays().includes(weekday)||extraScheduleDates.includes(date);
+  const isBlocked=blockedScheduleDates.includes(date),isExtra=extraScheduleDates.includes(date),isWeekly=selectedWeekdays().includes(weekday);
+  selectedScheduleDate=date;
   let feedback='';
   if(isBlocked){
    blockedScheduleDates=blockedScheduleDates.filter(x=>x!==date);
-   feedback=date+' – ziua a fost deblocată și revine la programul săptămânal.';
-  }else if(isAvailable){
+   if(isExtra)extraScheduleDates=extraScheduleDates.filter(x=>x!==date);
+   feedback=date+' – ziua a revenit la programul normal.';
+  }else if(isExtra){
+   extraScheduleDates=extraScheduleDates.filter(x=>x!==date);
+   blockedScheduleDates.push(date);
+   feedback=date+' – ziua a fost blocată; nu se pot face rezervări.';
+  }else if(isWeekly){
    blockedScheduleDates.push(date);
    feedback=date+' – ziua a fost blocată; nu se pot face rezervări.';
   }else{
@@ -506,6 +511,9 @@ function renderScheduleCalendar(){
    feedback=date+' – dată specială adăugată; disponibilă doar în această zi.';
   }
   renderScheduleCalendar();
+  document.getElementById('scheduleCapacityDate').textContent=date;
+  document.getElementById('scheduleCapacityInput').value=capacityOverrides[date]??'';
+  document.getElementById('scheduleCapacityInput').disabled=false;document.getElementById('saveScheduleCapacity').disabled=false;document.getElementById('clearScheduleCapacity').disabled=false;
   document.getElementById('scheduleFeedback').textContent=feedback;
  }));
  updateScheduleSummary();
@@ -515,7 +523,7 @@ function resetOfferEditor(){
  editingOffer=null;experienceForm.reset();document.getElementById('expCity').value='București';document.getElementById('expCurrency').value='eur';
  document.getElementById('expCash').checked=true;document.getElementById('expCard').checked=true;
  document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.checked=false);
- extraScheduleDates=[];blockedScheduleDates=[];scheduleStart.value=localDateString(new Date());scheduleEnd.value='';
+ extraScheduleDates=[];blockedScheduleDates=[];capacityOverrides={};selectedScheduleDate='';document.getElementById('scheduleCapacityInput').disabled=true;document.getElementById('saveScheduleCapacity').disabled=true;document.getElementById('clearScheduleCapacity').disabled=true;document.getElementById('scheduleCapacityDate').textContent='—';document.getElementById('scheduleCapacityInput').value='';scheduleStart.value=localDateString(new Date());scheduleEnd.value='';
  scheduleMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1);
  document.getElementById('expImagePreview').textContent='';document.getElementById('saveExperienceButton').textContent='Salvează și publică experiența';
  document.getElementById('cancelEdit').style.display='none';renderScheduleCalendar();updateExperiencePreview();
@@ -536,8 +544,8 @@ function editOffer(id,rows){
  document.getElementById('expCash').checked=Number(offer.pay_on_site_cash)!==0;
  document.getElementById('expCard').checked=Number(offer.pay_on_site_card)!==0;
  document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.checked=false);
- extraScheduleDates=[];blockedScheduleDates=[];
- try{const rules=JSON.parse(offer.availability_rules||'null');if(rules){scheduleStart.value=rules.startDate||localDateString(new Date());scheduleEnd.value=rules.endDate||'';const days=Array.isArray(rules.weekdays)?rules.weekdays.map(Number):[];document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.checked=days.includes(Number(el.value)));extraScheduleDates=Array.isArray(rules.extraDates)?rules.extraDates.map(String):[];blockedScheduleDates=Array.isArray(rules.blockedDates)?rules.blockedDates.map(String):[];}else{scheduleStart.value=localDateString(new Date());scheduleEnd.value='';}}catch(_){scheduleStart.value=localDateString(new Date());scheduleEnd.value='';}
+ extraScheduleDates=[];blockedScheduleDates=[];capacityOverrides={};selectedScheduleDate='';
+ try{const rules=JSON.parse(offer.availability_rules||'null');if(rules){scheduleStart.value=rules.startDate||localDateString(new Date());scheduleEnd.value=rules.endDate||'';const days=Array.isArray(rules.weekdays)?rules.weekdays.map(Number):[];document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.checked=days.includes(Number(el.value)));extraScheduleDates=Array.isArray(rules.extraDates)?rules.extraDates.map(String):[];blockedScheduleDates=Array.isArray(rules.blockedDates)?rules.blockedDates.map(String):[];capacityOverrides=rules.capacityOverrides&&typeof rules.capacityOverrides==='object'?{...rules.capacityOverrides}:{};}else{scheduleStart.value=localDateString(new Date());scheduleEnd.value='';}}catch(_){scheduleStart.value=localDateString(new Date());scheduleEnd.value='';}
  scheduleMonth=new Date((scheduleStart.value||localDateString(new Date())).slice(0,7)+'-01T12:00:00');
  document.getElementById('expImageFiles').value='';document.getElementById('expImagePreview').textContent='Fotografiile existente sunt păstrate dacă nu alegi altele.';
  document.getElementById('saveExperienceButton').textContent='Salvează modificările';document.getElementById('cancelEdit').style.display='inline-flex';
@@ -546,6 +554,9 @@ function editOffer(id,rows){
 document.getElementById('cancelEdit').addEventListener('click',resetOfferEditor);
 document.getElementById('prevScheduleMonth').addEventListener('click',()=>{scheduleMonth=new Date(scheduleMonth.getFullYear(),scheduleMonth.getMonth()-1,1);renderScheduleCalendar();});
 document.getElementById('nextScheduleMonth').addEventListener('click',()=>{scheduleMonth=new Date(scheduleMonth.getFullYear(),scheduleMonth.getMonth()+1,1);renderScheduleCalendar();});
+document.getElementById('scheduleCapacityInput').addEventListener('change',()=>{if(!selectedScheduleDate)return;const value=document.getElementById('scheduleCapacityInput').value.trim();if(value===''){delete capacityOverrides[selectedScheduleDate];}else{const n=Number(value);if(!Number.isInteger(n)||n<1){document.getElementById('scheduleCapacityInput').value=capacityOverrides[selectedScheduleDate]??'';return;}capacityOverrides[selectedScheduleDate]=n;}document.getElementById('scheduleFeedback').textContent=selectedScheduleDate+' – capacitatea specială a fost actualizată.';});
+document.getElementById('saveScheduleCapacity').addEventListener('click',async()=>{if(!selectedScheduleDate)return;const field=document.getElementById('scheduleCapacityInput'),raw=field.value.trim(),capacity=raw===''?null:Number(raw);if(capacity!==null&&(!Number.isInteger(capacity)||capacity<1)){document.getElementById('scheduleFeedback').textContent='Introdu un număr întreg de locuri mai mare decât zero.';return;}const button=document.getElementById('saveScheduleCapacity');button.disabled=true;try{if(editingOffer?.id){const response=await fetch(API,{method:'POST',credentials:'same-origin',headers:headers(),body:JSON.stringify({capacityOnly:true,offerId:editingOffer.id,date:selectedScheduleDate,capacity})});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Capacitatea nu a putut fi salvată.');}if(capacity===null)delete capacityOverrides[selectedScheduleDate];else capacityOverrides[selectedScheduleDate]=capacity;document.getElementById('scheduleFeedback').textContent=selectedScheduleDate+' – '+(capacity===null?'se aplică din nou capacitatea standard.':'capacitatea a fost salvată: '+capacity+' locuri pentru fiecare oră.');}catch(error){document.getElementById('scheduleFeedback').textContent=providerError(error.message);}finally{button.disabled=false;}});
+document.getElementById('clearScheduleCapacity').addEventListener('click',async()=>{if(!selectedScheduleDate)return;document.getElementById('scheduleCapacityInput').value='';document.getElementById('saveScheduleCapacity').click();});
 document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.addEventListener('change',renderScheduleCalendar));
 scheduleStart.addEventListener('change',()=>{if(scheduleEnd.value&&scheduleEnd.value<scheduleStart.value)scheduleEnd.value='';});
 document.getElementById('expImageFiles').addEventListener('change',()=>{const files=Array.from(document.getElementById('expImageFiles').files||[]);document.getElementById('expImagePreview').textContent=files.length?files.map(f=>f.name+' ('+Math.ceil(f.size/1024)+' KB)').join(' · '):'Nu a fost selectată nicio fotografie.';});
@@ -578,7 +589,7 @@ experienceForm?.addEventListener('submit',async event=>{
  const submit=experienceForm.querySelector('button[type=submit]');submit.disabled=true;
  try{
   const uploadedImages=[];for(const file of files)uploadedImages.push(await uploadProviderImage(file));
-  const availabilityRules={startDate:scheduleStart.value,endDate:scheduleEnd.value||null,weekdays,extraDates:extraScheduleDates,blockedDates:blockedScheduleDates};
+  const availabilityRules={startDate:scheduleStart.value,endDate:scheduleEnd.value||null,weekdays,extraDates:extraScheduleDates,blockedDates:blockedScheduleDates,capacityOverrides};
   const payload={
   title:document.getElementById('expTitle').value.trim(),
   description:document.getElementById('expDescription').value.trim(),

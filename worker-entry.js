@@ -1760,12 +1760,13 @@ export async function finalizePaidBooking(
 
     const offerId=Number(metadata.offer_id||0);
     if(Number.isInteger(offerId)&&offerId>0){
-      const offer=await env.DB.prepare("SELECT capacity,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
+      const offer=await env.DB.prepare("SELECT capacity,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
       if(offer&&Number(offer.active)===1){
-        const capacity=Number(offer.capacity);
+        let capacity=Number(offer.capacity);
+        const targetDate=normalizeCapacityBookingDate(metadata.booking_date);
+        try{const rules=JSON.parse(String(offer.availability_rules||"{}"));const override=rules?.capacityOverrides?.[targetDate];if(Number.isInteger(Number(override))&&Number(override)>0)capacity=Number(override);}catch(_){}
         if(Number.isInteger(capacity)&&capacity>0){
           const bookedRows=await env.DB.prepare("SELECT guests,booking_date,booking_time,customer_language,payment_status,status FROM bookings WHERE offer_id=? AND payment_status='paid' AND status NOT IN ('cancelled','canceled','refunded') AND payment_intent_id<>?").bind(offerId,paymentIntent.id).all();
-          const targetDate=normalizeCapacityBookingDate(metadata.booking_date);
           const targetTime=normalizeCapacityBookingTime(metadata.booking_time);
           const booked=(bookedRows.results||[]).reduce((sum,row)=>{
             if(normalizeCapacityBookingDate(row?.booking_date,row?.customer_language)!==targetDate)return sum;
@@ -3723,6 +3724,20 @@ async function handleProviderExperiences(request,env){
     }
     if(request.method==="POST"){
       const body=await request.json().catch(()=>({}));
+      if(body.capacityOnly===true){
+        const offerId=Number(body.offerId),date=String(body.date||"");
+        const capacity=body.capacity===null||body.capacity===""?null:Number(body.capacity);
+        if(!Number.isInteger(offerId)||offerId<1||!/^\d{4}-\d{2}-\d{2}$/.test(date))return json({error:"Data sau experiență invalidă."},400);
+        if(capacity!==null&&(!Number.isInteger(capacity)||capacity<1||capacity>10000))return json({error:"Introdu un număr de locuri între 1 și 10000."},400);
+        const offer=await env.DB.prepare("SELECT id,availability_rules FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
+        if(!offer)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
+        let rules={};try{rules=JSON.parse(String(offer.availability_rules||"{}"));if(!rules||typeof rules!=="object"||Array.isArray(rules))rules={};}catch(_){rules={};}
+        const overrides=rules.capacityOverrides&&typeof rules.capacityOverrides==="object"&&!Array.isArray(rules.capacityOverrides)?{...rules.capacityOverrides}:{};
+        if(capacity===null)delete overrides[date];else overrides[date]=capacity;
+        rules.capacityOverrides=overrides;
+        await env.DB.prepare("UPDATE offers SET availability_rules=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(JSON.stringify(rules),offerId,providerRef).run();
+        return json({success:true,date,capacity});
+      }
       const title=String(body.title||"").trim();
       const priceCents=Number(body.priceCents);
       const currency=String(body.currency||"eur").toLowerCase();
@@ -3730,9 +3745,11 @@ async function handleProviderExperiences(request,env){
       if(!["eur","ron"].includes(currency))return json({error:"Alegeți EUR sau RON pentru prețul experienței."},400);
       if(!Number.isInteger(priceCents)||priceCents<250)return json({error:"Introduceți un preț de cel puțin 2,50 în moneda selectată, astfel încât avansul online să fie de minimum 0,50."},400);
       const availabilityRules=body.availabilityRules&&typeof body.availabilityRules==="object"?body.availabilityRules:null;
+      if(availabilityRules?.capacityOverrides!==undefined&&(!availabilityRules.capacityOverrides||typeof availabilityRules.capacityOverrides!=="object"||Array.isArray(availabilityRules.capacityOverrides)||Object.entries(availabilityRules.capacityOverrides).some(([date,value])=>!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(value)||value<1||value>10000)))return json({error:"Capacitatea specială pentru o dată nu este validă."},400);
       if(body.publish===true){
         if(!availabilityRules||!/^\d{4}-\d{2}-\d{2}$/.test(String(availabilityRules.startDate||""))||(availabilityRules.endDate&&!/^\d{4}-\d{2}-\d{2}$/.test(String(availabilityRules.endDate)))||!Array.isArray(availabilityRules.weekdays)||!Array.isArray(availabilityRules.extraDates)||!Array.isArray(availabilityRules.blockedDates)||(!availabilityRules.weekdays.length&&!availabilityRules.extraDates.length))return json({error:"Selectați cel puțin o zi sau dată disponibilă în calendar."},400);
         if(availabilityRules.weekdays.some(day=>!Number.isInteger(day)||day<0||day>6)||[...availabilityRules.extraDates,...availabilityRules.blockedDates].some(date=>!/^\d{4}-\d{2}-\d{2}$/.test(String(date))))return json({error:"Programul din calendar nu este valid."},400);
+        if(availabilityRules.capacityOverrides!==undefined&&(!availabilityRules.capacityOverrides||typeof availabilityRules.capacityOverrides!=="object"||Array.isArray(availabilityRules.capacityOverrides)||Object.entries(availabilityRules.capacityOverrides).some(([date,value])=>!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(value)||value<1)))return json({error:"Capacitatea specială pentru o dată nu este validă."},400);
         if(availabilityRules.endDate&&availabilityRules.endDate<availabilityRules.startDate)return json({error:"Data de sfârșit trebuie să fie după data de început."},400);
       }
       const payCash=body.payOnSiteCash===undefined?true:(body.payOnSiteCash===true||body.payOnSiteCash===1);

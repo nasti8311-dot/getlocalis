@@ -487,6 +487,7 @@ async function handleOfferAvailability(request,env){
     if(!offerDateAllowed(offer.availability_rules,date))return json({offerId,date,available:false,slots:{}});
     times=normalizeAvailableTimes(offer.available_times);
     capacity=Number(offer.capacity);
+    try{const rules=JSON.parse(String(offer.availability_rules||'{}'));const override=rules?.capacityOverrides?.[date];if(Number.isInteger(Number(override))&&Number(override)>0)capacity=Number(override);}catch(_){}
     responseIdentity={offerId};
   }else{
     const experience=await env.DB.prepare("SELECT e.id,e.experience_id,e.available_times,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.experience_id=? AND e.status='published' LIMIT 1").bind(experienceId).first();
