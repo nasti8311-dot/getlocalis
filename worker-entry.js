@@ -3738,7 +3738,15 @@ async function handleProviderExperiences(request,env){
         await env.DB.prepare("UPDATE offers SET availability_rules=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(JSON.stringify({startDate,endDate,weekdays,extraDates:extraDates.map(String),blockedDates:blockedDates.map(String),capacityOverrides:overrides}),offerId,providerRef).run();
         return json({success:true,offerId,availabilityRules:{startDate,endDate,weekdays,extraDates,blockedDates,capacityOverrides:overrides}});
       }
-      if(body.capacityOnly===true){
+      if(body.standardCapacityOnly===true){
+         const offerId=Number(body.offerId),capacity=Number(body.capacity);
+         if(!Number.isInteger(offerId)||offerId<1||!Number.isInteger(capacity)||capacity<1||capacity>10000)return json({error:"Introdu un număr de locuri între 1 și 10000."},400);
+         const offer=await env.DB.prepare("SELECT id FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
+         if(!offer)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
+         await env.DB.prepare("UPDATE offers SET capacity=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(capacity,offerId,providerRef).run();
+         return json({success:true,offerId,capacity});
+       }
+       if(body.capacityOnly===true){
         const offerId=Number(body.offerId),date=String(body.date||"");
         const capacity=body.capacity===null||body.capacity===""?null:Number(body.capacity);
         if(!Number.isInteger(offerId)||offerId<1||!/^\d{4}-\d{2}-\d{2}$/.test(date))return json({error:"Data sau experiență invalidă."},400);
@@ -3758,7 +3766,9 @@ async function handleProviderExperiences(request,env){
       if(!title)return json({error:"Titlul este obligatoriu."},400);
       if(!["eur","ron"].includes(currency))return json({error:"Alegeți EUR sau RON pentru prețul experienței."},400);
       if(!Number.isInteger(priceCents)||priceCents<250)return json({error:"Introduceți un preț de cel puțin 2,50 în moneda selectată, astfel încât avansul online să fie de minimum 0,50."},400);
-      const availabilityRules=body.availabilityRules&&typeof body.availabilityRules==="object"?body.availabilityRules:null;
+      const capacity=Number(body.capacity);
+       if(!Number.isInteger(capacity)||capacity<1||capacity>10000)return json({error:"Introduceți o capacitate standard între 1 și 10000 de locuri."},400);
+       const availabilityRules=body.availabilityRules&&typeof body.availabilityRules==="object"?body.availabilityRules:null;
       if(availabilityRules?.capacityOverrides!==undefined&&(!availabilityRules.capacityOverrides||typeof availabilityRules.capacityOverrides!=="object"||Array.isArray(availabilityRules.capacityOverrides)||Object.entries(availabilityRules.capacityOverrides).some(([date,value])=>!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(value)||value<1||value>10000)))return json({error:"Capacitatea specială pentru o dată nu este validă."},400);
       if(body.publish===true){
         if(!availabilityRules||!/^\d{4}-\d{2}-\d{2}$/.test(String(availabilityRules.startDate||""))||(availabilityRules.endDate&&!/^\d{4}-\d{2}-\d{2}$/.test(String(availabilityRules.endDate)))||!Array.isArray(availabilityRules.weekdays)||!Array.isArray(availabilityRules.extraDates)||!Array.isArray(availabilityRules.blockedDates)||(!availabilityRules.weekdays.length&&!availabilityRules.extraDates.length))return json({error:"Selectați cel puțin o zi sau dată disponibilă în calendar."},400);
@@ -3774,8 +3784,8 @@ async function handleProviderExperiences(request,env){
       if(offerId){
         const owned=await env.DB.prepare("SELECT id FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
         if(!owned)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
-        await env.DB.prepare("UPDATE offers SET title=?,description=?,price_cents=?,currency=?,available_times=?,availability_rules=?,meeting_point_name=?,meeting_address=?,meeting_city=?,meeting_country=?,meeting_instructions=?,arrival_minutes_before=?,category=?,image_url=?,gallery_urls=?,active=?,approval_status='pending',pay_on_site_cash=?,pay_on_site_card=?,duration=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(
-          title,String(body.description||"").trim()||null,priceCents,currency,String(body.availableTimes||"").trim()||null,availabilityRules?JSON.stringify(availabilityRules):null,
+        await env.DB.prepare("UPDATE offers SET title=?,description=?,price_cents=?,currency=?,capacity=?,available_times=?,availability_rules=?,meeting_point_name=?,meeting_address=?,meeting_city=?,meeting_country=?,meeting_instructions=?,arrival_minutes_before=?,category=?,image_url=?,gallery_urls=?,active=?,approval_status='pending',pay_on_site_cash=?,pay_on_site_card=?,duration=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(
+          title,String(body.description||"").trim()||null,priceCents,currency,capacity,String(body.availableTimes||"").trim()||null,availabilityRules?JSON.stringify(availabilityRules):null,
           String(body.meetingPointName||"").trim()||null,String(body.meetingAddress||"").trim()||null,String(body.meetingCity||"București").trim()||"București",
           String(body.meetingCountry||"Romania").trim()||"Romania",String(body.meetingInstructions||"").trim()||null,
           Number.isInteger(Number(body.arrivalMinutesBefore))?Number(body.arrivalMinutesBefore):null,String(body.category||"wellness").trim().toLowerCase()||"wellness",
@@ -3788,9 +3798,9 @@ async function handleProviderExperiences(request,env){
       const existing=await env.DB.prepare("SELECT id FROM offers WHERE provider_ref=? AND lower(title)=lower(?) LIMIT 1").bind(providerRef,title).first();
       if(existing)return json({error:"Există deja o experiență cu acest titlu."},409);
       const experienceId=String(body.experienceId||("EXP-"+providerRandomHex(6).toUpperCase())).trim();
-      const result=await env.DB.prepare("INSERT INTO offers (provider_ref,title,description,price_cents,currency,available_times,availability_rules,meeting_point_name,meeting_address,meeting_city,meeting_country,meeting_instructions,arrival_minutes_before,category,image_url,gallery_urls,active,approval_status,pay_on_site_cash,pay_on_site_card,duration) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)").bind(
+      const result=await env.DB.prepare("INSERT INTO offers (provider_ref,title,description,price_cents,currency,capacity,available_times,availability_rules,meeting_point_name,meeting_address,meeting_city,meeting_country,meeting_instructions,arrival_minutes_before,category,image_url,gallery_urls,active,approval_status,pay_on_site_cash,pay_on_site_card,duration) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending',?,?,?)").bind(
         providerRef,title,String(body.description||"").trim()||null,priceCents,currency,
-        String(body.availableTimes||"").trim()||null,availabilityRules?JSON.stringify(availabilityRules):null,String(body.meetingPointName||"").trim()||null,String(body.meetingAddress||"").trim()||null,
+        capacity,String(body.availableTimes||"").trim()||null,availabilityRules?JSON.stringify(availabilityRules):null,String(body.meetingPointName||"").trim()||null,String(body.meetingAddress||"").trim()||null,
         String(body.meetingCity||"București").trim()||"București",String(body.meetingCountry||"Romania").trim()||"Romania",String(body.meetingInstructions||"").trim()||null,
         Number.isInteger(Number(body.arrivalMinutesBefore))?Number(body.arrivalMinutesBefore):null,String(body.category||"wellness").trim().toLowerCase()||"wellness",
         String(body.imageUrl||"").trim()||null,String(body.galleryUrls||"").trim()||null,active,payCash?1:0,payCard?1:0,String(body.duration||"").trim()||null
