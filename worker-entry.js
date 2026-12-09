@@ -3724,6 +3724,20 @@ async function handleProviderExperiences(request,env){
     }
     if(request.method==="POST"){
       const body=await request.json().catch(()=>({}));
+      if(body.scheduleOnly===true){
+        const offerId=Number(body.offerId),rules=body.availabilityRules;
+        if(!Number.isInteger(offerId)||offerId<1||!rules||typeof rules!=="object"||Array.isArray(rules))return json({error:"Experiență sau program invalid."},400);
+        const startDate=String(rules.startDate||""),endDate=rules.endDate?String(rules.endDate):null;
+        const weekdays=rules.weekdays,extraDates=rules.extraDates,blockedDates=rules.blockedDates;
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||(endDate&&!/^\d{4}-\d{2}-\d{2}$/.test(endDate))||(endDate&&endDate<startDate)||!Array.isArray(weekdays)||!Array.isArray(extraDates)||!Array.isArray(blockedDates)||(!weekdays.length&&!extraDates.length))return json({error:"Alege cel puțin o zi săptămânală sau o dată specială și verifică intervalul."},400);
+        if(weekdays.some(day=>!Number.isInteger(day)||day<0||day>6)||[...extraDates,...blockedDates].some(date=>!/^\d{4}-\d{2}-\d{2}$/.test(String(date))))return json({error:"Programul calendarului nu este valid."},400);
+        const overrides=rules.capacityOverrides&&typeof rules.capacityOverrides==="object"&&!Array.isArray(rules.capacityOverrides)?rules.capacityOverrides:{};
+        if(Object.entries(overrides).some(([date,value])=>!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(value)||value<1||value>10000))return json({error:"Capacitatea specială pentru o dată nu este validă."},400);
+        const offer=await env.DB.prepare("SELECT id FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
+        if(!offer)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
+        await env.DB.prepare("UPDATE offers SET availability_rules=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(JSON.stringify({startDate,endDate,weekdays,extraDates:extraDates.map(String),blockedDates:blockedDates.map(String),capacityOverrides:overrides}),offerId,providerRef).run();
+        return json({success:true,offerId,availabilityRules:{startDate,endDate,weekdays,extraDates,blockedDates,capacityOverrides:overrides}});
+      }
       if(body.capacityOnly===true){
         const offerId=Number(body.offerId),date=String(body.date||"");
         const capacity=body.capacity===null||body.capacity===""?null:Number(body.capacity);
