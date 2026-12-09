@@ -249,6 +249,12 @@ body>div:last-of-type a{color:#66758b!important}
  #scheduleCalendar button{min-height:37px!important;border-radius:9px!important;font-size:12px!important}
  #scheduleCalendar .weekday{font-size:10px!important;padding:6px 0!important}
 }
+
+/* Ensure all available dates use the requested FiiViu orange, including over legacy styles. */
+#scheduleCalendar button.is-available{background:#fff0e5!important;border:1px solid #f2a16e!important;color:#a94c1c!important}
+#scheduleCalendar button.is-extra{background:#f47735!important;border:1px solid #e76527!important;color:#fff!important}
+#scheduleCalendar button.is-blocked{background:#f1f2f4!important;border:1px dashed #b9bec7!important;color:#858b95!important}
+#scheduleFeedback{color:#a94c1c!important;font-size:13px!important;line-height:1.5!important}
 </style></head><body>
 <h1>Panoul FiiViu pentru furnizori</h1><p class="hint">Gestionează rezervările, veniturile și plățile pentru furnizorul tău.</p>
 <section><h2>Organizator și oferte</h2><p class="muted">Creează organizatori, asociază oferte și gestionează fotografiile.</p><p><a href="/anbieter/register" style="color:#d95d1f;font-weight:700;text-decoration:underline">Înregistrează-te ca furnizor →</a></p><p style="margin-top:8px"><a href="/organizer-admin.html" style="color:#d95d1f;font-weight:700;text-decoration:underline">Creează organizatori și gestionează ofertele →</a></p></section><section><h2>Autentificare furnizor</h2><p class="muted">Autentifică-te cu accesul tău personal FiiViu. Datele tale sunt vizibile doar pentru furnizorul tău.</p><form id="providerLoginForm"><label for="providerEmail">E-mail</label><input id="providerEmail" type="email" autocomplete="username" placeholder="nume@exemplu.ro" required><label for="providerPassword">Parolă</label><input id="providerPassword" type="password" autocomplete="current-password" placeholder="Parolă" required><button type="submit">Autentificare</button><div id="providerLoginError" class="result error" style="display:none"></div></form><div class="provider-session-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" id="providerLogout" class="secondary" style="display:none">Deconectare</button><button type="button" id="providerAccountCancel" class="secondary" style="display:none">Închide contul de furnizor</button></div><div id="providerIdentity" class="muted" style="margin-top:12px"></div></section>
@@ -266,7 +272,7 @@ body>div:last-of-type a{color:#66758b!important}
 <div class="schedule-weekdays" style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 0"><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="0" style="width:auto">Duminică</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="1" style="width:auto">Luni</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="2" style="width:auto">Marți</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="3" style="width:auto">Miercuri</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="4" style="width:auto">Joi</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="5" style="width:auto">Vineri</label><label style="display:flex;align-items:center;gap:5px;border:1px solid #ded2c7;border-radius:20px;padding:7px 10px"><input type="checkbox" name="scheduleWeekday" value="6" style="width:auto">Sâmbătă</label></div>
 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px"><button type="button" id="prevScheduleMonth" class="secondary" aria-label="Luna precedentă">‹</button><strong id="scheduleCalendarTitle"></strong><button type="button" id="nextScheduleMonth" class="secondary" aria-label="Luna următoare">›</button></div>
 <div id="scheduleCalendar" class="schedule-calendar" style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin-top:10px"></div>
-<div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:#76685f"><span>● Disponibil</span><span>× Blocat</span><span>+ Dată specială</span></div><div id="scheduleSummary" class="muted" style="margin-top:8px" aria-live="polite"></div></div>
+<div style="display:flex;gap:10px 16px;flex-wrap:wrap;margin-top:12px;font-size:13px;color:#665348"><span><b style="color:#e97836">●</b> Disponibil în fiecare săptămână</span><span><b style="color:#e97836">+</b> Dată specială (doar o dată)</span><span><b style="color:#858b95">×</b> Zi blocată</span></div><div id="scheduleSummary" class="muted" style="margin-top:8px" aria-live="polite"></div><div id="scheduleFeedback" class="muted" style="margin-top:7px;min-height:20px;font-weight:700;color:#b7501d" aria-live="polite">Alege mai întâi zilele săptămânale. Apoi apasă pe o zi din calendar pentru a o bloca sau a adăuga o dată specială.</div></div>
 <div><label for="expMeeting">Loc de întâlnire</label><input id="expMeeting" placeholder="Numele locului"></div>
 <div><label for="expAddress">Adresă în București *</label><input id="expAddress" required placeholder="Strada și numărul"></div>
 <div><label for="expCity">Oraș</label><input id="expCity" value="București" required></div>
@@ -488,14 +494,19 @@ function renderScheduleCalendar(){
   const date=button.dataset.scheduleDate,weekday=new Date(date+'T12:00:00').getDay();
   const isBlocked=blockedScheduleDates.includes(date);
   const isAvailable=selectedWeekdays().includes(weekday)||extraScheduleDates.includes(date);
+  let feedback='';
   if(isBlocked){
    blockedScheduleDates=blockedScheduleDates.filter(x=>x!==date);
+   feedback=date+' – ziua a fost deblocată și revine la programul săptămânal.';
   }else if(isAvailable){
    blockedScheduleDates.push(date);
+   feedback=date+' – ziua a fost blocată; nu se pot face rezervări.';
   }else{
    extraScheduleDates.push(date);
+   feedback=date+' – dată specială adăugată; disponibilă doar în această zi.';
   }
   renderScheduleCalendar();
+  document.getElementById('scheduleFeedback').textContent=feedback;
  }));
  updateScheduleSummary();
 }
