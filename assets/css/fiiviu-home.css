@@ -112,7 +112,9 @@
   .fii-moment-card { height: 280px; min-height: 280px; }
 }
 @media (max-width: 767px) {
-  .fii-home-hero { min-height: 720px; min-height: max(680px, min(820px, calc(100svh - 66px))); align-items: end; border-radius: 0 0 28px 28px; background-position: 58% center; }
+  /* The legacy mobile hero pseudo-element already paints the cropped cover image.
+     Disable this second background layer so phones show the hero photo only once. */
+  .fii-home-hero { min-height: 720px; min-height: max(680px, min(820px, calc(100svh - 66px))); align-items: end; border-radius: 0 0 28px 28px; background-image: none; background-position: 58% center; }
   .fii-home-hero__inner { align-items: end; min-height: 0; padding-block: 5rem 2.2rem; }
   .fii-home-hero__copy { display: flex; flex-direction: column; width: 100%; }
   .fii-home-hero__location { order: 0; align-self: flex-start; }
