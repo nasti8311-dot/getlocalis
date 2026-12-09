@@ -3727,7 +3727,7 @@ async function handleProviderExperiences(request,env){
       if(body.capacityOnly===true){
         const offerId=Number(body.offerId),date=String(body.date||"");
         const capacity=body.capacity===null||body.capacity===""?null:Number(body.capacity);
-        if(!Number.isInteger(offerId)||offerId<1||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))return json({error:"Data sau experiență invalidă."},400);
+        if(!Number.isInteger(offerId)||offerId<1||!/^\d{4}-\d{2}-\d{2}$/.test(date))return json({error:"Data sau experiență invalidă."},400);
         if(capacity!==null&&(!Number.isInteger(capacity)||capacity<1||capacity>10000))return json({error:"Introdu un număr de locuri între 1 și 10000."},400);
         const offer=await env.DB.prepare("SELECT id,availability_rules FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
         if(!offer)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
