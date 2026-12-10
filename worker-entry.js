@@ -3664,6 +3664,7 @@ async function handleProviderTestBooking(request, env) {
       meeting_latitude: "",
       meeting_longitude: "",
       partner_ref: null,
+      provider_ref: providerRef,
       provider_name: provider.name,
       provider_connect_account_id: provider.connect_account_id,
       cancellation_token: cancellationToken
@@ -3674,16 +3675,16 @@ async function handleProviderTestBooking(request, env) {
         booking_id,payment_intent_id,status,payment_status,customer_name,customer_email,customer_phone,
         customer_language,experience_name,booking_date,booking_time,guests,amount_cents,currency,
         meeting_point_name,meeting_address,meeting_city,meeting_country,meeting_instructions,
-        arrival_minutes_before,meeting_latitude,meeting_longitude,partner_ref,provider_name,
+        arrival_minutes_before,meeting_latitude,meeting_longitude,partner_ref,provider_ref,provider_name,
         provider_connect_account_id,cancellation_token,created_at,updated_at
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`
     ).bind(
       booking.booking_id,booking.payment_intent_id,booking.status,booking.payment_status,
       booking.customer_name,booking.customer_email,booking.customer_phone,booking.customer_language,
       booking.experience_name,booking.booking_date,booking.booking_time,booking.guests,booking.amount_cents,
       booking.currency,booking.meeting_point_name,booking.meeting_address,booking.meeting_city,
       booking.meeting_country,booking.meeting_instructions,booking.arrival_minutes_before,
-      booking.meeting_latitude,booking.meeting_longitude,booking.partner_ref,booking.provider_name,
+      booking.meeting_latitude,booking.meeting_longitude,booking.partner_ref,booking.provider_ref,booking.provider_name,
       booking.provider_connect_account_id,booking.cancellation_token
     ).run();
 
@@ -3692,6 +3693,11 @@ async function handleProviderTestBooking(request, env) {
       await sendProviderBookingNotification(env, booking);
     } catch (error) {
       emailErrors.push("E-mail către furnizor: trimiterea nu a reușit.");
+    }
+    try {
+      await sendProviderBookingPush(env, booking);
+    } catch (error) {
+      console.error("FiiViu test booking push failed", error);
     }
 
     try {
