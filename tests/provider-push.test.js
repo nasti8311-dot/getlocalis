@@ -90,3 +90,20 @@ test("provider push is isolated from e-mail and guarded by provider sessions", (
   assert.match(migration, /provider_push_subscriptions/);
   assert.match(migration, /provider_push_notifications/);
 });
+
+
+test("provider test booking INSERT binds exactly one value per placeholder", () => {
+  const worker = fs.readFileSync("worker-entry.js", "utf8");
+  const start = worker.indexOf("async function handleProviderTestBooking");
+  const end = worker.indexOf("async function handleProviderAccountCancellation", start);
+  assert.ok(start >= 0 && end > start, "test booking handler must exist");
+  const handler = worker.slice(start, end);
+  const insert = handler.match(/INSERT INTO bookings \\(([\\s\\S]*?)\\) VALUES \\(([^)]*)\\)\\s*\x60\\s*\\)\\.bind\\(([\\s\\S]*?)\\)\\.run\\(\\);/);
+  assert.ok(insert, "test booking INSERT statement must be found");
+  const columns = insert[1].split(",").map(value => value.trim());
+  const placeholders = (insert[2].match(/\\?/g) || []).length;
+  const boundValues = insert[3].split(",").map(value => value.trim()).length;
+  const sqlValues = placeholders + (insert[2].match(/CURRENT_TIMESTAMP/g) || []).length;
+  assert.equal(columns.length, sqlValues, "INSERT column and value counts must match");
+  assert.equal(placeholders, boundValues, "every SQL placeholder must have a bound value");
+});
