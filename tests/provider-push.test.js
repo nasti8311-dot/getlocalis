@@ -90,3 +90,24 @@ test("provider push is isolated from e-mail and guarded by provider sessions", (
   assert.match(migration, /provider_push_subscriptions/);
   assert.match(migration, /provider_push_notifications/);
 });
+
+
+test("provider test booking INSERT binds exactly one value per placeholder", () => {
+  const worker = fs.readFileSync("worker-entry.js", "utf8");
+  const start = worker.indexOf("async function handleProviderTestBooking");
+  const end = worker.indexOf("async function handleProviderAccountCancellation", start);
+  assert.ok(start >= 0 && end > start, "test booking handler must exist");
+  const handler = worker.slice(start, end);
+  const insertStart = handler.indexOf("INSERT INTO bookings (");
+  const valuesStart = handler.indexOf(") VALUES (", insertStart);
+  const valuesEnd = handler.indexOf("`", valuesStart);
+  const bindStart = handler.indexOf(").bind(", valuesEnd);
+  const bindEnd = handler.indexOf(").run();", bindStart);
+  assert.ok(insertStart >= 0 && valuesStart > insertStart && valuesEnd > valuesStart && bindStart > valuesEnd && bindEnd > bindStart);
+  const columns = handler.slice(insertStart + "INSERT INTO bookings (".length, valuesStart).split(",").map(value => value.trim());
+  const sqlValues = handler.slice(valuesStart + ") VALUES (".length, valuesEnd).split(",").map(value => value.trim());
+  const boundValues = handler.slice(bindStart + ").bind(".length, bindEnd).split(",").map(value => value.trim());
+  const placeholders = sqlValues.filter(value => value === "?").length;
+  assert.equal(columns.length, sqlValues.length, "INSERT column and value counts must match");
+  assert.equal(placeholders, boundValues.length, "every SQL placeholder must have a bound value");
+});
