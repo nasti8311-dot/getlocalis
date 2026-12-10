@@ -3561,13 +3561,17 @@ async function sendProviderBookingPush(env, booking) {
   };
   for (const subscription of rows) {
     try {
-      await env.DB.prepare(
+      const inserted = await env.DB.prepare(
         "INSERT OR IGNORE INTO provider_push_notifications (booking_id,subscription_id,status,updated_at) VALUES (?,?,'sending',CURRENT_TIMESTAMP)"
       ).bind(bookingId, subscription.id).run();
-      const claim = await env.DB.prepare(
-        "UPDATE provider_push_notifications SET status='sending',updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE booking_id=? AND subscription_id=? AND status<>'sent' AND (status<>'sending' OR updated_at<datetime('now','-10 minutes'))"
-      ).bind(bookingId, subscription.id).run();
-      if (Number(claim?.meta?.changes || 0) !== 1) continue;
+      let claimed = Number(inserted?.meta?.changes || 0) === 1;
+      if (!claimed) {
+        const retryClaim = await env.DB.prepare(
+          "UPDATE provider_push_notifications SET status='sending',updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE booking_id=? AND subscription_id=? AND status<>'sent' AND (status<>'sending' OR updated_at<datetime('now','-10 minutes'))"
+        ).bind(bookingId, subscription.id).run();
+        claimed = Number(retryClaim?.meta?.changes || 0) === 1;
+      }
+      if (!claimed) continue;
       const result = await sendWebPush(env, {
         endpoint: subscription.endpoint,
         keys: { p256dh: subscription.p256dh, auth: subscription.auth }
