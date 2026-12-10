@@ -1,4 +1,5 @@
 import legacyWorker from "./worker.js";
+import { VAPID_PUBLIC_KEY, sendWebPush } from "./web-push.js";
 import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
 // FiiViu deployment sync: EmailJS private-key sender
 
@@ -102,6 +103,8 @@ export default {
     if (url.pathname === "/api/provider-register") return handleProviderRegistration(request, env);
     if (url.pathname === "/api/provider-login") return handleProviderLogin(request, env);
     if (url.pathname === "/api/provider-session") return handleProviderSession(request, env);
+    if (url.pathname === "/api/provider/push-config") return handleProviderPushConfig(request, env);
+    if (url.pathname === "/api/provider/push-subscription") return handleProviderPushSubscription(request, env);
     if (url.pathname === "/api/provider-logout") return handleProviderLogout(request, env);
     if (url.pathname === "/api/provider-account-cancel") return handleProviderAccountCancellation(request, env);
     if (url.pathname === "/api/provider-test-booking") return handleProviderTestBooking(request, env);
@@ -1986,6 +1989,13 @@ export async function finalizePaidBooking(
       console.error("FiiViu provider booking notification failed", error);
     }
 
+    // Push delivery is independent from e-mail and never blocks successful booking finalization.
+    try {
+      await sendProviderBookingPush(env, booking);
+    } catch (error) {
+      console.error("FiiViu provider booking push failed", error);
+    }
+
     if (!booking || booking.confirmation_email_sent_at) {
       return;
     }
@@ -3466,6 +3476,125 @@ async function handleProviderSession(request,env){
   const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,connect_account_id,active FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
   if(!provider||Number(provider.active)!==1)return json({authenticated:false},401);
   return json({authenticated:true,provider});
+}
+
+
+async function handleProviderPushConfig(request, env) {
+  if (request.method !== "GET") return json({ error: "Method Not Allowed" }, 405);
+  const providerRef = await providerRefFromSession(request, env);
+  if (!providerRef) return json({ error: "Unauthorized provider credentials" }, 401);
+  if (!env.DB) return json({ error: "D1 database not configured." }, 500);
+  try {
+    const row = await env.DB.prepare("SELECT COUNT(*) AS total FROM provider_push_subscriptions WHERE provider_ref=?").bind(providerRef).first();
+    const enabled = Boolean(env.VAPID_PRIVATE_KEY);
+    return json({
+      enabled,
+      publicKey: enabled ? VAPID_PUBLIC_KEY : "",
+      subscriptions: Number(row?.total || 0)
+    }, 200, { "Cache-Control": "no-store" });
+  } catch (error) {
+    console.error("FiiViu provider push status failed", error);
+    return json({ error: "Notificările push nu sunt încă pregătite. Încearcă din nou mai târziu." }, 503);
+  }
+}
+
+async function handleProviderPushSubscription(request, env) {
+  if (!["POST", "DELETE"].includes(request.method)) return json({ error: "Method Not Allowed" }, 405);
+  const providerRef = await providerRefFromSession(request, env);
+  if (!providerRef) return json({ error: "Unauthorized provider credentials" }, 401);
+  if (!env.DB) return json({ error: "D1 database not configured." }, 500);
+  try {
+    const body = await request.json().catch(() => ({}));
+    if (request.method === "DELETE") {
+      const endpoint = String(body.endpoint || "").trim();
+      if (!endpoint || endpoint.length > 2048) return json({ error: "Invalid push endpoint." }, 400);
+      await env.DB.prepare("DELETE FROM provider_push_subscriptions WHERE provider_ref=? AND endpoint=?").bind(providerRef, endpoint).run();
+      return json({ success: true });
+    }
+    if (!env.VAPID_PRIVATE_KEY) return json({ error: "Push notifications are not configured on the server." }, 503);
+    const subscription = body.subscription || {};
+    const endpoint = String(subscription.endpoint || "").trim();
+    const keys = subscription.keys || {};
+    const p256dh = String(keys.p256dh || "").trim();
+    const auth = String(keys.auth || "").trim();
+    if (!endpoint || endpoint.length > 2048 || new URL(endpoint).protocol !== "https:") return json({ error: "Invalid push endpoint." }, 400);
+    if (!p256dh || !auth || p256dh.length > 200 || auth.length > 100) return json({ error: "Invalid push encryption keys." }, 400);
+    const decodeLength = value => {
+      const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+      return atob(normalized + "=".repeat((4 - normalized.length % 4) % 4)).length;
+    };
+    if (decodeLength(p256dh) !== 65 || decodeLength(auth) !== 16) return json({ error: "Invalid push encryption key lengths." }, 400);
+    const userAgent = String(body.userAgent || "").slice(0, 500);
+    await env.DB.prepare(`
+      INSERT INTO provider_push_subscriptions (provider_ref,endpoint,p256dh,auth,user_agent,updated_at,last_error)
+      VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,NULL)
+      ON CONFLICT(endpoint) DO UPDATE SET
+        provider_ref=excluded.provider_ref,p256dh=excluded.p256dh,auth=excluded.auth,
+        user_agent=excluded.user_agent,updated_at=CURRENT_TIMESTAMP,last_error=NULL
+    `).bind(providerRef, endpoint, p256dh, auth, userAgent).run();
+    return json({ success: true });
+  } catch (error) {
+    console.error("FiiViu provider push subscription update failed", error);
+    return json({ error: "Abonamentul pentru notificări nu a putut fi salvat." }, 500);
+  }
+}
+
+async function sendProviderBookingPush(env, booking) {
+  if (!env.DB || !env.VAPID_PRIVATE_KEY || !booking) return;
+  const providerRef = clean(booking.provider_ref);
+  const bookingId = clean(booking.booking_id);
+  if (!providerRef || !bookingId) return;
+  const subscriptions = await env.DB.prepare(
+    "SELECT id,endpoint,p256dh,auth FROM provider_push_subscriptions WHERE provider_ref=?"
+  ).bind(providerRef).all();
+  const rows = subscriptions.results || [];
+  if (!rows.length) return;
+  const experience = String(booking.experience_name || "Experiență FiiViu").trim();
+  const bookingDate = String(booking.booking_date || "").trim();
+  const bookingTime = String(booking.booking_time || "").trim();
+  const url = "https://fiiviu.ro/provider?booking=" + encodeURIComponent(bookingId) + "#providerUpcoming";
+  const payload = {
+    title: "Rezervare nouă – FiiViu",
+    body: experience + " · " + [bookingDate, bookingTime].filter(Boolean).join(" la ") + ". Apasă pentru detalii.",
+    url,
+    tag: "fiiviu-booking-" + bookingId
+  };
+  for (const subscription of rows) {
+    try {
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO provider_push_notifications (booking_id,subscription_id,status,updated_at) VALUES (?,?,'sending',CURRENT_TIMESTAMP)"
+      ).bind(bookingId, subscription.id).run();
+      const claim = await env.DB.prepare(
+        "UPDATE provider_push_notifications SET status='sending',updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE booking_id=? AND subscription_id=? AND status<>'sent' AND (status<>'sending' OR updated_at<datetime('now','-10 minutes'))"
+      ).bind(bookingId, subscription.id).run();
+      if (Number(claim?.meta?.changes || 0) !== 1) continue;
+      const result = await sendWebPush(env, {
+        endpoint: subscription.endpoint,
+        keys: { p256dh: subscription.p256dh, auth: subscription.auth }
+      }, payload);
+      if (!result.ok) {
+        if (result.status === 404 || result.status === 410) {
+          await env.DB.prepare("DELETE FROM provider_push_subscriptions WHERE id=?").bind(subscription.id).run();
+        }
+        throw new Error("Push service returned HTTP " + result.status);
+      }
+      await env.DB.prepare(
+        "UPDATE provider_push_notifications SET status='sent',sent_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE booking_id=? AND subscription_id=?"
+      ).bind(bookingId, subscription.id).run();
+      await env.DB.prepare(
+        "UPDATE provider_push_subscriptions SET last_success_at=CURRENT_TIMESTAMP,last_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?"
+      ).bind(subscription.id).run();
+    } catch (error) {
+      const message = String(error?.message || error).slice(0, 500);
+      await env.DB.prepare(
+        "UPDATE provider_push_notifications SET status='failed',updated_at=CURRENT_TIMESTAMP,last_error=? WHERE booking_id=? AND subscription_id=? AND status<>'sent'"
+      ).bind(message, bookingId, subscription.id).run().catch(() => {});
+      await env.DB.prepare(
+        "UPDATE provider_push_subscriptions SET last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?"
+      ).bind(message, subscription.id).run().catch(() => {});
+      console.error("FiiViu provider push delivery failed", { bookingId, subscriptionId: subscription.id, message });
+    }
+  }
 }
 
 async function handleProviderTestBooking(request, env) {
