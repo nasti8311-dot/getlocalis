@@ -288,6 +288,7 @@ body>div:last-of-type a{color:#66758b!important}
 <div><label for="expCity">Oraș</label><input id="expCity" value="București" required></div>
 <div style="grid-column:1/-1"><label for="expImageFiles">Fotografii (alege fișiere de pe telefon sau calculator)</label><input id="expImageFiles" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple><small class="muted">Prima fotografie va fi imaginea principală. Maximum 5 fotografii, fiecare de până la 8 MB.</small><div id="expImagePreview" class="muted" style="margin-top:8px"></div></div>
 <div style="grid-column:1/-1"><label for="expInstructions">Instrucțiuni pentru participare și întâlnire</label><textarea id="expInstructions" placeholder="Ce ar trebui să știe participanții înainte de sosire?"></textarea></div>
+<div><label for="expArrivalMinutes">Cu câte minute înainte trebuie să ajungă participanții?</label><select id="expArrivalMinutes"><option value="0" selected>Nu este necesar (0 minute)</option><option value="5">5 minute</option><option value="10">10 minute</option><option value="15">15 minute</option><option value="20">20 de minute</option><option value="30">30 de minute</option><option value="45">45 de minute</option><option value="60">60 de minute</option></select><small class="muted">Dacă alegi 0, această informație nu va apărea în oferta publică.</small></div>
 <div style="grid-column:1/-1;padding:16px;border:1px solid #d9d1c7;border-radius:14px;background:#fffdf9">
 <strong style="display:block;font-size:17px;margin-bottom:12px">Metode de plată la fața locului</strong>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px">
@@ -632,6 +633,7 @@ function editOffer(id,rows){
  document.getElementById('expAddress').value=offer.meeting_address||'';
  document.getElementById('expCity').value=offer.meeting_city||'București';
  document.getElementById('expInstructions').value=offer.meeting_instructions||'';
+ document.getElementById('expArrivalMinutes').value=Number(offer.arrival_minutes_before)>0?String(Number(offer.arrival_minutes_before)):'0';
  document.getElementById('expCash').checked=Number(offer.pay_on_site_cash)!==0;
  document.getElementById('expCard').checked=Number(offer.pay_on_site_card)!==0;
  document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.checked=false);
@@ -697,6 +699,7 @@ experienceForm?.addEventListener('submit',async event=>{
   meetingCity:document.getElementById('expCity').value.trim(),
   meetingCountry:'Romania',
   meetingInstructions:document.getElementById('expInstructions').value.trim(),
+  arrivalMinutesBefore:Number(document.getElementById('expArrivalMinutes').value||0),
   offerId:editingOffer?editingOffer.id:null,
   imageUrl:uploadedImages[0]||(editingOffer?.image_url||''),
   galleryUrls:uploadedImages.length>1?uploadedImages.slice(1).join(','):(uploadedImages.length?'':(editingOffer?.gallery_urls||'')),
