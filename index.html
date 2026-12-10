@@ -3485,7 +3485,7 @@ function showDetail(categoryKey, itemId, { pushHistory = true } = {}) {
     const instructions = item.meetingInstructions && (item.meetingInstructions[currentLang] || "") || "";
     const arrival = Number.isFinite(Number(item.arrivalMinutesBefore)) ? Number(item.arrivalMinutesBefore) : null;
     meetingRow.classList.toggle("hidden", !fullMeetingPoint);
-    arrivalRow.classList.toggle("hidden", !(arrival !== null && arrival >= 0));
+    arrivalRow.classList.toggle("hidden", !(arrival !== null && arrival > 0));
     instructionsRow.classList.toggle("hidden", !instructions);
     document.getElementById("detail-meeting-point").innerText = fullMeetingPoint;
     document.getElementById("detail-arrival-before").innerText = arrival !== null && arrival >= 0 ? String(arrival) + " " + (translations[currentLang].minutes_before || "minutes before start") : "";
