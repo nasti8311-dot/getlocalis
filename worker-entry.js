@@ -3942,8 +3942,9 @@ async function handleProviderExperiences(request,env){
           pay_on_site_cash:payCash?1:0,pay_on_site_card:payCard?1:0,duration:String(body.duration||"").trim()||null
         };
         const contentChanged=Object.keys(nextContent).some(key=>{
-          const before=existing[key]===null||existing[key]===undefined?"":String(existing[key]).trim();
-          const after=nextContent[key]===null||nextContent[key]===undefined?"":String(nextContent[key]).trim();
+          let before=existing[key]===null||existing[key]===undefined?"":String(existing[key]).trim();
+          let after=nextContent[key]===null||nextContent[key]===undefined?"":String(nextContent[key]).trim();
+          if(key==="currency"){before=before.toUpperCase();after=after.toUpperCase();}
           return before!==after;
         });
         const approvalStatus=contentChanged?"pending":String(existing.approval_status||"approved");
