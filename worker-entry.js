@@ -3929,18 +3929,35 @@ async function handleProviderExperiences(request,env){
       const active=0;
       const offerId=Number(body.offerId||0);
       if(offerId){
-        const owned=await env.DB.prepare("SELECT id FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
-        if(!owned)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
-        await env.DB.prepare("UPDATE offers SET title=?,description=?,price_cents=?,currency=?,capacity=?,available_times=?,availability_rules=?,meeting_point_name=?,meeting_address=?,meeting_city=?,meeting_country=?,meeting_instructions=?,arrival_minutes_before=?,category=?,image_url=?,gallery_urls=?,active=?,approval_status='pending',pay_on_site_cash=?,pay_on_site_card=?,duration=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(
+        const existing=await env.DB.prepare("SELECT * FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
+        if(!existing)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
+        const nextContent={
+          title,description:String(body.description||"").trim()||null,price_cents:priceCents,currency:currency.toUpperCase(),
+          meeting_point_name:String(body.meetingPointName||"").trim()||null,meeting_address:String(body.meetingAddress||"").trim()||null,
+          meeting_city:String(body.meetingCity||"București").trim()||"București",meeting_country:String(body.meetingCountry||"Romania").trim()||"Romania",
+          meeting_instructions:String(body.meetingInstructions||"").trim()||null,
+          arrival_minutes_before:Number.isInteger(Number(body.arrivalMinutesBefore))?Number(body.arrivalMinutesBefore):null,
+          category:String(body.category||"wellness").trim().toLowerCase()||"wellness",
+          image_url:String(body.imageUrl||"").trim()||null,gallery_urls:String(body.galleryUrls||"").trim()||null,
+          pay_on_site_cash:payCash?1:0,pay_on_site_card:payCard?1:0,duration:String(body.duration||"").trim()||null
+        };
+        const contentChanged=Object.keys(nextContent).some(key=>{
+          const before=existing[key]===null||existing[key]===undefined?"":String(existing[key]).trim();
+          const after=nextContent[key]===null||nextContent[key]===undefined?"":String(nextContent[key]).trim();
+          return before!==after;
+        });
+        const approvalStatus=contentChanged?"pending":String(existing.approval_status||"approved");
+        const activeStatus=contentChanged?0:Number(existing.active)===1?1:0;
+        await env.DB.prepare("UPDATE offers SET title=?,description=?,price_cents=?,currency=?,capacity=?,available_times=?,availability_rules=?,meeting_point_name=?,meeting_address=?,meeting_city=?,meeting_country=?,meeting_instructions=?,arrival_minutes_before=?,category=?,image_url=?,gallery_urls=?,active=?,approval_status=?,pay_on_site_cash=?,pay_on_site_card=?,duration=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(
           title,String(body.description||"").trim()||null,priceCents,currency,capacity,String(body.availableTimes||"").trim()||null,availabilityRules?JSON.stringify(availabilityRules):null,
-          String(body.meetingPointName||"").trim()||null,String(body.meetingAddress||"").trim()||null,String(body.meetingCity||"București").trim()||"București",
-          String(body.meetingCountry||"Romania").trim()||"Romania",String(body.meetingInstructions||"").trim()||null,
-          Number.isInteger(Number(body.arrivalMinutesBefore))?Number(body.arrivalMinutesBefore):null,String(body.category||"wellness").trim().toLowerCase()||"wellness",
-          String(body.imageUrl||"").trim()||null,String(body.galleryUrls||"").trim()||null,active,payCash?1:0,payCard?1:0,String(body.duration||"").trim()||null,offerId,providerRef
+          nextContent.meeting_point_name,nextContent.meeting_address,nextContent.meeting_city,nextContent.meeting_country,nextContent.meeting_instructions,
+          nextContent.arrival_minutes_before,nextContent.category,nextContent.image_url,nextContent.gallery_urls,activeStatus,approvalStatus,
+          nextContent.pay_on_site_cash,nextContent.pay_on_site_card,nextContent.duration,offerId,providerRef
         ).run();
         const experience=await env.DB.prepare("SELECT * FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
-        await notifyAdminExperienceSubmission(env, provider, experience, true);
-        return json({success:true,experience:{...experience,status:"pending",experience_id:experience?.id?String(experience.id):null}});
+        if(contentChanged)await notifyAdminExperienceSubmission(env, provider, experience, true);
+        const status=approvalStatus==="pending"?"pending":Number(experience?.active)===1?"published":"draft";
+        return json({success:true,reviewRequired:contentChanged,experience:{...experience,status,experience_id:experience?.id?String(experience.id):null}});
       }
       const existing=await env.DB.prepare("SELECT id FROM offers WHERE provider_ref=? AND lower(title)=lower(?) LIMIT 1").bind(providerRef,title).first();
       if(existing)return json({error:"Există deja o experiență cu acest titlu."},409);
