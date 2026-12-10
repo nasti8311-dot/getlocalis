@@ -276,6 +276,7 @@ body>div:last-of-type a{color:#66758b!important}
 <div style="grid-column:1/-1"><label for="expDescription">Descriere *</label><textarea id="expDescription" required maxlength="5000" placeholder="Descrie experiența, ce este inclus și informațiile importante."></textarea></div>
 <div><label for="expPrice">Preț total *</label><div style="display:flex;gap:8px"><input id="expPrice" type="number" min="2.50" step="0.01" required placeholder="50.00" style="flex:1;min-width:0"><select id="expCurrency" aria-label="Moneda prețului" style="width:105px"><option value="eur" selected>EUR €</option><option value="ron">RON lei</option></select></div></div>
 <div><label for="expDuration">Durată</label><input id="expDuration" placeholder="de ex. 90 de minute"></div>
+<div><label for="expArrivalMinutes">Cu câte minute înainte trebuie să ajungă participanții?</label><select id="expArrivalMinutes"><option value="0" selected>Nu este necesar (0 minute)</option><option value="5">5 minute</option><option value="10">10 minute</option><option value="15">15 minute</option><option value="20">20 minute</option><option value="30">30 minute</option><option value="45">45 minute</option><option value="60">60 minute</option></select><small class="muted">Dacă alegi 0, această informație nu va fi afișată clienților.</small></div>
 <div><label for="expTimes">Ore de început disponibile *</label><input id="expTimes" required placeholder="de ex. 10:00, 13:00, 16:00"></div><div style="grid-column:1/-1;padding:16px;border:1px solid #f1d6c5;border-radius:14px;background:#fffaf6"><strong>Capacitate standard</strong><p class="muted" style="margin:6px 0">Numărul de locuri disponibile la fiecare oră, în fiecare zi activă. Rezervările confirmate reduc automat locurile rămase.</p><label for="expCapacity">Locuri disponibile pentru fiecare oră *</label><input id="expCapacity" type="number" min="1" max="10000" step="1" required inputmode="numeric" placeholder="de ex. 12"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" id="saveStandardCapacity" class="secondary" disabled>Salvează capacitatea standard</button><small class="muted">La editarea unei experiențe, poți salva separat fără să retrimiți oferta spre aprobare.</small></div><div id="standardCapacityFeedback" class="muted" aria-live="polite" style="margin-top:7px"></div></div><div style="grid-column:1/-1;border:1px solid #ded2c7;border-radius:14px;padding:14px">
 <strong>Calendar și program</strong><p class="muted" style="margin:6px 0 12px">Alege zilele recurente și apoi apasă pe zilele individuale din calendar pentru a adăuga o dată specială sau a bloca o zi.</p>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px"><div><label for="scheduleStartDate">Disponibil începând cu *</label><input id="scheduleStartDate" type="date" required></div><div><label for="scheduleEndDate">Disponibil până la (opțional)</label><input id="scheduleEndDate" type="date"></div></div>
@@ -611,7 +612,7 @@ function renderScheduleCalendar(){
 }
 function updateScheduleSummary(){document.getElementById('scheduleSummary').textContent=selectedWeekdays().length+' zile recurente · '+extraScheduleDates.length+' date speciale · '+blockedScheduleDates.length+' zile blocate';}
 function resetOfferEditor(){
- editingOffer=null;experienceForm.reset();document.getElementById('expCapacity').value='';document.getElementById('saveStandardCapacity').disabled=true;document.getElementById('standardCapacityFeedback').textContent='';document.getElementById('expCity').value='București';document.getElementById('expCurrency').value='eur';
+ editingOffer=null;experienceForm.reset();document.getElementById('expCapacity').value='';document.getElementById('saveStandardCapacity').disabled=true;document.getElementById('standardCapacityFeedback').textContent='';document.getElementById('expCity').value='București';document.getElementById('expCurrency').value='eur';document.getElementById('expArrivalMinutes').value='0';
  document.getElementById('expCash').checked=true;document.getElementById('expCard').checked=true;
  document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.checked=false);
  extraScheduleDates=[];blockedScheduleDates=[];capacityOverrides={};selectedScheduleDate='';document.getElementById('scheduleCapacityInput').disabled=true;document.getElementById('saveScheduleCapacity').disabled=true;document.getElementById('clearScheduleCapacity').disabled=true;document.getElementById('scheduleCapacityDate').textContent='—';document.getElementById('scheduleCapacityInput').value='';scheduleStart.value=localDateString(new Date());scheduleEnd.value='';
@@ -626,7 +627,7 @@ function editOffer(id,rows){
  document.getElementById('expDescription').value=offer.description||'';
  document.getElementById('expCategory').value=({'explore':'action-adventure','adventure':'action-adventure','relax':'wellness-beauty','wellness':'wellness-beauty','beauty':'wellness-beauty'})[String(offer.category||'').toLowerCase()]||offer.category||'wellness-beauty';
  document.getElementById('expPrice').value=(Number(offer.price_cents||0)/100).toFixed(2);document.getElementById('expCurrency').value=String(offer.currency||'eur').toLowerCase();document.getElementById('expCapacity').value=Number.isInteger(Number(offer.capacity))&&Number(offer.capacity)>0?String(Number(offer.capacity)):'';document.getElementById('saveStandardCapacity').disabled=false;document.getElementById('standardCapacityFeedback').textContent='';
- document.getElementById('expDuration').value=offer.duration||'';
+ document.getElementById('expDuration').value=offer.duration||'';document.getElementById('expArrivalMinutes').value=Number.isInteger(Number(offer.arrival_minutes_before))&&Number(offer.arrival_minutes_before)>0?String(Number(offer.arrival_minutes_before)):'0';
  document.getElementById('expTimes').value=Array.isArray(offer.available_times)?offer.available_times.join(', '):String(offer.available_times||'');
  document.getElementById('expMeeting').value=offer.meeting_point_name||'';
  document.getElementById('expAddress').value=offer.meeting_address||'';
@@ -690,6 +691,7 @@ experienceForm?.addEventListener('submit',async event=>{
   category:document.getElementById('expCategory').value,
   priceCents:Math.round(Number(expPrice.value)*100),currency:document.getElementById('expCurrency').value,
   duration:document.getElementById('expDuration').value.trim(),
+  arrivalMinutesBefore:Number(document.getElementById('expArrivalMinutes').value||0),
   availableTimes:document.getElementById('expTimes').value.trim(),
   capacity:Number(document.getElementById('expCapacity').value),
   meetingPointName:document.getElementById('expMeeting').value.trim(),
