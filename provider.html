@@ -706,7 +706,7 @@ experienceForm?.addEventListener('submit',async event=>{
   const r=await fetch(API,{method:'POST',credentials:'same-origin',headers:headers(),body:JSON.stringify(payload)});
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw Error(d.error||'Experiența nu a putut fi salvată.');
-  result.className='result ok';result.style.display='block';const savedCurrency=payload.currency.toUpperCase();result.textContent='Experiența a fost trimisă spre verificare. Va apărea pe site numai după aprobarea administratorului. Avans online: '+(Math.round(payload.priceCents*0.20)/100).toFixed(2)+' '+savedCurrency+'; de plătit la fața locului: '+((payload.priceCents-Math.round(payload.priceCents*0.20))/100).toFixed(2)+' '+savedCurrency+'.'
+  result.className='result ok';result.style.display='block';const savedCurrency=payload.currency.toUpperCase();const reviewRequired=!editingOffer||d.reviewRequired!==false;result.textContent=(reviewRequired?'Experiența a fost trimisă spre verificare. Va apărea sau va reveni pe site după aprobarea administratorului.':'Modificările au fost salvate. Calendarul, orele și capacitatea au fost actualizate fără o nouă aprobare.')+' Avans online: '+(Math.round(payload.priceCents*0.20)/100).toFixed(2)+' '+savedCurrency+'; de plătit la fața locului: '+((payload.priceCents-Math.round(payload.priceCents*0.20))/100).toFixed(2)+' '+savedCurrency+'.'
   resetOfferEditor();await load();
  }catch(error){result.className='result error';result.style.display='block';result.textContent=providerError(error.message);}
  finally{submit.disabled=false;}
