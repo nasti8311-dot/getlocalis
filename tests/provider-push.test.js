@@ -111,3 +111,27 @@ test("provider test booking INSERT binds exactly one value per placeholder", () 
   assert.equal(columns.length, sqlValues.length, "INSERT column and value counts must match");
   assert.equal(placeholders, boundValues.length, "every SQL placeholder must have a bound value");
 });
+
+
+test("provider edits only require admin review when customer-facing offer content changes", async () => {
+  const worker = fs.readFileSync(new URL("../worker-entry.js", import.meta.url), "utf8");
+  const admin = fs.readFileSync(new URL("../admin.html", import.meta.url), "utf8");
+  const provider = fs.readFileSync(new URL("../provider.html", import.meta.url), "utf8");
+  const start = worker.indexOf("const nextContent={", worker.indexOf("async function handleProviderExperiences"));
+  const end = worker.indexOf("const approvalStatus=contentChanged?", start);
+  assert.ok(start >= 0 && end > start, "provider update must compare the existing offer with incoming content");
+  const reviewFields = worker.slice(start, end);
+  for (const field of ["title", "description", "price_cents", "currency", "category", "duration", "meeting_address", "image_url", "pay_on_site_cash"]) {
+    assert.match(reviewFields, new RegExp("\\b" + field + "\\b"), field + " must require review when changed");
+  }
+  for (const operationalField of ["capacity:", "available_times:", "availability_rules:"]) {
+    assert.doesNotMatch(reviewFields, new RegExp(operationalField), operationalField + " must not trigger review");
+  }
+  assert.match(worker, /approvalStatus=contentChanged\?"pending":String\(existing\.approval_status\|\|"approved"\)/);
+  assert.match(worker, /if\(contentChanged\)await notifyAdminExperienceSubmission/);
+  assert.match(worker, /SELECT o\.\*,p\.name AS provider_name,p\.active AS provider_active FROM offers o LEFT JOIN providers p/);
+  for (const field of ["available_times", "capacity", "meeting_address", "meeting_instructions", "availability_rules", "pay_on_site_cash", "pay_on_site_card"]) {
+    assert.ok(admin.includes("x." + field), "admin approval preview must show " + field);
+  }
+  assert.match(provider, /d\.reviewRequired!==false/);
+});
