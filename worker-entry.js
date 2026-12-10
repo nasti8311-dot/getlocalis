@@ -3677,7 +3677,7 @@ async function handleProviderTestBooking(request, env) {
         meeting_point_name,meeting_address,meeting_city,meeting_country,meeting_instructions,
         arrival_minutes_before,meeting_latitude,meeting_longitude,partner_ref,provider_ref,provider_name,
         provider_connect_account_id,cancellation_token,created_at,updated_at
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`
     ).bind(
       booking.booking_id,booking.payment_intent_id,booking.status,booking.payment_status,
       booking.customer_name,booking.customer_email,booking.customer_phone,booking.customer_language,
