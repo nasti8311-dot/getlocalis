@@ -3517,7 +3517,13 @@ async function handleProviderPushSubscription(request, env) {
     const keys = subscription.keys || {};
     const p256dh = String(keys.p256dh || "").trim();
     const auth = String(keys.auth || "").trim();
-    if (!endpoint || endpoint.length > 2048 || new URL(endpoint).protocol !== "https:") return json({ error: "Invalid push endpoint." }, 400);
+    let endpointUrl;
+    try { endpointUrl = new URL(endpoint); } catch (_) { return json({ error: "Invalid push endpoint." }, 400); }
+    const host = endpointUrl.hostname.toLowerCase();
+    const allowedPushHost = host === "fcm.googleapis.com" || host === "updates.push.services.mozilla.com" ||
+      host.endsWith(".push.apple.com") || host === "web.push.apple.com";
+    if (!endpoint || endpoint.length > 2048 || endpointUrl.protocol !== "https:" || !allowedPushHost ||
+        endpointUrl.username || endpointUrl.password || endpointUrl.port) return json({ error: "Unsupported push endpoint." }, 400);
     if (!p256dh || !auth || p256dh.length > 200 || auth.length > 100) return json({ error: "Invalid push encryption keys." }, 400);
     const decodeLength = value => {
       const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
@@ -3525,13 +3531,15 @@ async function handleProviderPushSubscription(request, env) {
     };
     if (decodeLength(p256dh) !== 65 || decodeLength(auth) !== 16) return json({ error: "Invalid push encryption key lengths." }, 400);
     const userAgent = String(body.userAgent || "").slice(0, 500);
-    await env.DB.prepare(`
+    const result = await env.DB.prepare(`
       INSERT INTO provider_push_subscriptions (provider_ref,endpoint,p256dh,auth,user_agent,updated_at,last_error)
       VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,NULL)
       ON CONFLICT(endpoint) DO UPDATE SET
-        provider_ref=excluded.provider_ref,p256dh=excluded.p256dh,auth=excluded.auth,
-        user_agent=excluded.user_agent,updated_at=CURRENT_TIMESTAMP,last_error=NULL
+        p256dh=excluded.p256dh,auth=excluded.auth,user_agent=excluded.user_agent,
+        updated_at=CURRENT_TIMESTAMP,last_error=NULL
+      WHERE provider_push_subscriptions.provider_ref=excluded.provider_ref
     `).bind(providerRef, endpoint, p256dh, auth, userAgent).run();
+    if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "This device subscription is already linked to another provider account. Sign out of the other account first." }, 409);
     return json({ success: true });
   } catch (error) {
     console.error("FiiViu provider push subscription update failed", error);
