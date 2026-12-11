@@ -393,9 +393,7 @@ export default {
       ["/legal/politica-cookie", "/legal/politica-cookie.html"],
       ["/legal/politica-cookie.html", "/legal/politica-cookie.html"],
       ["/retragere-contract", "/withdraw-contract.html"],
-      ["/withdraw-contract.html", "/withdraw-contract.html"],
-      ["/booking.html", "/booking.html"],
-      ["/booking-verification.html", "/booking-verification.html"]
+      ["/withdraw-contract.html", "/withdraw-contract.html"]
     ]);
     if (request.method === "GET" && publicPageAssets.has(url.pathname)) {
       if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") {
@@ -432,20 +430,6 @@ export default {
     }
 
     if (String(env.UNDER_CONSTRUCTION || "").trim().toLowerCase() === "true") {
-      // Keep the catalogue readable during pre-launch so existing demo/test
-      // experiences remain visible. Permit customer checkout only when the
-      // production Worker is explicitly configured with a Stripe test secret.
-      // Provider test bookings are handled by the authenticated route above.
-      const stripeTestMode = /^sk_test_/.test(String(env.STRIPE_SECRET_KEY || "").trim());
-      const isTestCatalogueRead = request.method === "GET"
-        && (url.pathname === "/api/offers" || url.pathname === "/api/offer-availability");
-      const isTestCheckout = stripeTestMode
-        && request.method === "POST"
-        && url.pathname === "/api/create-payment-intent";
-      if (isTestCatalogueRead || isTestCheckout) {
-        return applyApiSecurityHeaders(await marketplaceWorker.fetch(request, env, ctx), request, env);
-      }
-
       const publicStaticAssets = new Set([
         "/robots.txt",
         "/sitemap.xml",
@@ -453,15 +437,8 @@ export default {
         "/icons/icon-192.svg",
         "/icons/icon-512.svg"
       ]);
-      const staticAssetPath = /\.(?:css|js|mjs|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|json|webmanifest|xml)$/i.test(url.pathname);
-      const isPublicReadOnlyPage = request.method === "GET"
-        && !url.pathname.startsWith("/api/")
-        && (url.pathname === "/" || url.pathname === "/index.html" || publicStaticAssets.has(url.pathname) || staticAssetPath);
-
-      // Keep the Romanian-first homepage and its static assets reachable during
-      // pre-launch, while the API/catalogue/booking endpoints remain fail-closed.
-      if (isPublicReadOnlyPage && env.ASSETS && typeof env.ASSETS.fetch === "function") {
-        return applyApiSecurityHeaders(await env.ASSETS.fetch(request), request, env);
+      if (request.method === "GET" && publicStaticAssets.has(url.pathname)) {
+        return applyApiSecurityHeaders(await marketplaceWorker.fetch(request, env, ctx), request, env);
       }
       return applyApiSecurityHeaders(underConstructionResponse(), request, env);
     }
