@@ -241,7 +241,12 @@ export default {
               });
             } else if (!isFiiViuCheckout) {
               console.warn("FiiViu Stripe event is not a recognized checkout; booking finalization skipped");
-            } else {
+            } else if (!directPaymentModel) {
+              // The canonical Stripe webhook handler already awaits finalization
+              // for the current 20/80 checkout. Do not run it a second time here:
+              // concurrent finalizers can duplicate customer/provider emails.
+              // Keep this compatibility path only for legacy Connect checkouts,
+              // whose webhook handler records settlement but does not create bookings.
               ctx.waitUntil(finalizePaidBooking(env, paymentIntent));
             }
           }

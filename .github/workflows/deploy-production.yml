@@ -148,7 +148,7 @@ jobs:
           versions_response="$(curl --silent --show-error --fail-with-body \
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/getlocalis/versions?per_page=1")"
-          known_good="$(printf '%s' "$versions_response" | jq -r 'if (.result | type) == "array" then .result[0].id // empty elif (.result.versions | type) == "array" then .result.versions[0].id // empty else empty end')"
+          known_good="$(printf '%s' "$versions_response" | jq -r 'if (.result | type) == "array" then .result[0].id // empty elif (.result.items | type) == "array" then .result.items[0].id // empty elif (.result.versions | type) == "array" then .result.versions[0].id // empty else empty end')"
           if [ -n "$known_good" ]; then
             echo "Captured current production version $known_good for rollback."
           else
@@ -243,7 +243,7 @@ jobs:
                 exit 1
               fi
               provider_register_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/provider-register.html -w '%{http_code}' https://fiiviu.ro/anbieter/register)"
-              if [ "$provider_register_status" != "200" ] || ! grep -q "accept_contract" /tmp/provider-register.html || ! grep -q "contractul de parteneriat" /tmp/provider-register.html || ! grep -q "/assets/fiiviu-anbieter-flyer.jpg" /tmp/provider-register.html || ! grep -q "20% avans = comisionul FiiViu" /tmp/provider-register.html; then
+              if [ "$provider_register_status" != "200" ] || ! grep -q "accept_contract" /tmp/provider-register.html || ! grep -q "contractul de parteneriat" /tmp/provider-register.html || ! grep -q "/assets/fiiviu-anbieter-flyer-neu.png" /tmp/provider-register.html || ! grep -q "20% avans = comisionul FiiViu" /tmp/provider-register.html; then
                 echo "Provider registration page is unavailable or missing required contract acceptance (HTTP $provider_register_status)."
                 exit 1
               fi
@@ -257,9 +257,9 @@ jobs:
                 echo "Provider terms page is unavailable or missing 20/80 terms (HTTP $provider_terms_status)."
                 exit 1
               fi
-              flyer_status="$(curl --silent --show-error --location --max-time 20 -D /tmp/provider-flyer.headers -o /tmp/provider-flyer.jpg -w '%{http_code}' https://fiiviu.ro/assets/fiiviu-anbieter-flyer.jpg)"
-              if [ "$flyer_status" != "200" ] || ! grep -qi 'content-type: image/jpeg' /tmp/provider-flyer.headers || [ ! -s /tmp/provider-flyer.jpg ]; then
-                echo "Provider flyer image is missing or not served as JPEG (HTTP $flyer_status)."
+              flyer_status="$(curl --silent --show-error --location --max-time 20 -D /tmp/provider-flyer.headers -o /tmp/provider-flyer.png -w '%{http_code}' https://fiiviu.ro/assets/fiiviu-anbieter-flyer-neu.png)"
+              if [ "$flyer_status" != "200" ] || ! grep -qi 'content-type: image/png' /tmp/provider-flyer.headers || [ ! -s /tmp/provider-flyer.png ]; then
+                echo "Provider flyer image is missing or not served as PNG (HTTP $flyer_status)."
                 cat /tmp/provider-flyer.headers
                 exit 1
               fi

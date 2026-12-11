@@ -1,4 +1,4 @@
-import { calculateSettlementReleaseAt } from "../stripe-webhook.js";
+import { calculateSettlementReleaseAt, releaseDueProviderSettlements } from "../stripe-webhook.js";
 import { getCancellationState, parseBookingDateTime } from "../worker-entry.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -434,17 +434,19 @@ test("marketplace checkout rejects invalid or past booking times", () => {
 });
 
 
-test("settlement release uses an atomic releasing claim and restores pending on failure", () => {
+test("settlement release uses an atomic timestamp claim and restores pending on failure", () => {
   const source = read("stripe-webhook.js");
-  assert.match(source, /settlement_status='releasing'/);
+  assert.doesNotMatch(source, /settlement_status='releasing'/);
+  assert.match(source, /settlement_last_attempt_at=CURRENT_TIMESTAMP/);
+  assert.match(source, /settlement_last_attempt_at<=datetime\('now','-15 minutes'\)/);
   assert.match(source, /WHERE id=\? AND settlement_status='pending' AND provider_transfer_id IS NULL AND settlement_test_transfer_id IS NULL/);
-  assert.match(source, /settlement_status='pending',settlement_error=.*WHERE id=\? AND settlement_status='releasing'/);
+  assert.match(source, /settlement_status='pending',settlement_error=.*WHERE id=\? AND settlement_status='pending'/);
   assert.match(source, /Idempotency-Key.*provider-transfer-\$\{paymentIntentId\}/s);
 });
 
 test("settlement release checks refunds before provider transfer", () => {
   const source = read("stripe-webhook.js");
-  const claim = source.indexOf("settlement_status='releasing'");
+  const claim = source.indexOf("settlement_last_attempt_at=CURRENT_TIMESTAMP");
   const transfer = source.indexOf("createProviderTransfer", claim);
   const refund = source.indexOf("Refund detected before provider transfer", claim);
   assert.ok(claim >= 0 && refund >= 0 && transfer > refund);
@@ -607,7 +609,7 @@ test("marketplace catalog and checkout require an active provider", () => {
 test("sandbox settlement rows with a test transfer are not reprocessed", () => {
   const source = read("stripe-webhook.js");
   assert.match(source, /settlement_status='pending'.*provider_transfer_id IS NULL.*settlement_test_transfer_id IS NULL/);
-  assert.match(source, /settlement_test_transfer_id IS NULL ORDER BY id ASC LIMIT 50/);
+  assert.ok(source.includes("settlement_test_transfer_id IS NULL AND (settlement_last_attempt_at IS NULL OR settlement_last_attempt_at<=datetime('now','-15 minutes')) ORDER BY id ASC LIMIT 50"));
 });
 
 
@@ -1049,6 +1051,7 @@ test("production deploy is non-destructive and deploys without production D1 wri
   assert.ok(workflow.includes('workers/scripts/getlocalis"'));
   assert.ok(workflow.includes('keep_bindings: ["plain_text", "secret_text"]'));
   assert.ok(workflow.includes("Verify production endpoint"));
+  assert.ok(workflow.includes(".result.items[0].id"), "rollback version lookup must support Cloudflare API result.items");
 });
 
 test("iOS app icon references an existing static asset", () => {
@@ -1309,4 +1312,61 @@ test("admin booking history safely formats ISO and localized date values", () =>
     assert.ok(html.includes("const dateLabel=formatAdminBookingDate(b.booking_date)"));
     assert.ok(!html.includes("new Date(date+'T12:00:00')"));
   }
+});
+
+
+test("automatic provider payouts fail closed unless explicitly enabled", async () => {
+  const result = await releaseDueProviderSettlements({
+    ENABLE_PROVIDER_AUTO_PAYOUTS: "false",
+    get DB() { throw new Error("database must not be accessed while payouts are disabled"); },
+    get STRIPE_SECRET_KEY() { throw new Error("Stripe must not be accessed while payouts are disabled"); }
+  });
+  assert.deepEqual(result, {
+    processed: 0,
+    transferred: 0,
+    tested: 0,
+    disabled: true,
+    reason: "Provider auto-payouts are disabled pending reconciliation and explicit enablement."
+  });
+});
+
+test("automatic provider payout opt-in does not bypass missing infrastructure checks", async () => {
+  const result = await releaseDueProviderSettlements({
+    ENABLE_PROVIDER_AUTO_PAYOUTS: "true"
+  });
+  assert.deepEqual(result, { processed: 0, transferred: 0, tested: 0 });
+});
+
+test("production flyer smoke check targets the current PNG asset", () => {
+  const workflow = read(".github/workflows/deploy-production.yml");
+  assert.ok(workflow.includes("fiiviu-anbieter-flyer-neu.png"));
+  assert.ok(workflow.includes("content-type: image/png"));
+  assert.ok(!workflow.includes("fiiviu-anbieter-flyer.jpg"));
+});
+
+
+test("settlement claims use only schema-supported states and recover stale attempts", () => {
+  const migration = read("migrations/003_settlement_ledger.sql");
+  const source = read("stripe-webhook.js");
+  assert.ok(migration.includes("'pending','ready','transferred','failed','refunded','cancelled'"));
+  assert.ok(!source.includes("settlement_status='releasing'"));
+  assert.ok(source.includes("settlement_last_attempt_at<=datetime('now','-15 minutes')"));
+  assert.ok(source.includes("SET settlement_last_attempt_at=CURRENT_TIMESTAMP"));
+  assert.ok(source.includes("WHERE id=? AND settlement_status='pending'"));
+});
+
+
+test("direct 20/80 webhook checkout is finalized only by the canonical webhook handler", () => {
+  const worker = read("worker-entry.js");
+  const stripe = read("stripe-webhook.js");
+  const routeStart = worker.indexOf('if (url.pathname === "/api/stripe/webhook")');
+  const routeEnd = worker.indexOf('if (request.method === "POST" && url.pathname === "/api/create-payment-intent")', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  const directBranchStart = stripe.indexOf("} else if (directProviderPayment) {");
+  const directBranchEnd = stripe.indexOf("} else {", directBranchStart + 1);
+  assert.ok(directBranchStart >= 0 && directBranchEnd > directBranchStart);
+  assert.match(stripe.slice(directBranchStart, directBranchEnd), /await finalizePaidBooking\(env, paymentIntent\)/);
+  assert.match(route, /else if \(!directPaymentModel\) \{[\s\S]*?ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
+  assert.doesNotMatch(route, /else \{\s*ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
 });
