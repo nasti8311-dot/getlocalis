@@ -4526,7 +4526,8 @@ async function hasAdminSession(request, env) {
   const secret = String(env.ADMIN_PAYOUT_KEY || "").trim();
   if (!secret) return false;
   const cookie = String(request.headers.get("Cookie") || "");
-  const match = cookie.match(/(?:^|;\\s*)__Host-fiiviu_admin_session=([^;]+)/);
+  const sessionCookie = cookie.split(";").map(part => part.trim()).find(part => part.startsWith("__Host-fiiviu_admin_session="));
+  const match = sessionCookie ? [sessionCookie, sessionCookie.slice("__Host-fiiviu_admin_session=".length)] : null;
   if (!match) return false;
   const parts = match[1].split(".");
   if (parts.length !== 2) return false;
