@@ -219,6 +219,14 @@ test("provider registration routes are reachable while the public catalog is gat
   assert.ok(!deploy.includes("UPDATE offers"));
 });
 
+test("customer booking and verification pages remain reachable during prelaunch", () => {
+  const secure = read("secure-entry.js");
+  assert.ok(secure.includes('["/booking.html", "/booking.html"]'));
+  assert.ok(secure.includes('["/booking-verification.html", "/booking-verification.html"]'));
+  assert.match(secure, /const isTestCheckout = stripeTestMode/);
+  assert.match(secure, /request\.method === "POST"\s*&& url\.pathname === "\/api\/create-payment-intent"/);
+});
+
 test("server-side files are excluded from Cloudflare Static Assets", () => {
   const ignore = read(".assetsignore");
   for (const path of [
