@@ -627,7 +627,9 @@ async function handleAdminProviderDirectory(request, env) {
       let sourceUrl;
       try {
         sourceUrl = new URL(sourceUrlInput);
-        if (sourceUrl.protocol !== "https:" || sourceUrl.username || sourceUrl.password || !sourceUrl.hostname || sourceUrl.hostname === "localhost" || sourceUrl.hostname.endsWith(".localhost") || sourceUrl.hostname.endsWith(".local")) throw new Error("invalid");
+        const host = sourceUrl.hostname.toLowerCase();
+        const isIpLiteral = /^(?:\\d{1,3}\\.){3}\\d{1,3}$/.test(host) || host.startsWith("[");
+        if (sourceUrl.protocol !== "https:" || sourceUrl.username || sourceUrl.password || !host || isIpLiteral || host === "localhost" || /\\.(?:localhost|local|internal|test|example|invalid)$/.test(host)) throw new Error("invalid");
         sourceUrl.search = "";
         sourceUrl.hash = "";
       } catch {
@@ -636,7 +638,10 @@ async function handleAdminProviderDirectory(request, env) {
       const checkedDate = new Date(sourceCheckedAt + "T00:00:00.000Z");
       const today = new Date(new Date().toISOString().slice(0,10) + "T00:00:00.000Z");
       if (Number.isNaN(checkedDate.getTime()) || checkedDate.toISOString().slice(0,10) !== sourceCheckedAt || checkedDate > today) return json({error:"Das Prüfdatum ist ungültig oder liegt in der Zukunft."},400);
-      if (sourceExpiresAt && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(sourceExpiresAt) || Number.isNaN(new Date(sourceExpiresAt + "T00:00:00.000Z").getTime()) || sourceExpiresAt < sourceCheckedAt)) return json({error:"Das Ablaufdatum ist ungültig oder liegt vor dem Prüfdatum."},400);
+      if (sourceExpiresAt) {
+        const expiresDate = new Date(sourceExpiresAt + "T00:00:00.000Z");
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(sourceExpiresAt) || Number.isNaN(expiresDate.getTime()) || expiresDate.toISOString().slice(0,10) !== sourceExpiresAt || sourceExpiresAt < sourceCheckedAt) return json({error:"Das Ablaufdatum ist ungültig oder liegt vor dem Prüfdatum."},400);
+      }
       const provider = await env.DB.prepare("SELECT provider_ref,verification_status FROM providers WHERE provider_ref=? LIMIT 1").bind(ref).first();
       if (!provider) return json({error:"Erlebnisanbieter nicht gefunden."},404);
       const eventId = crypto.randomUUID();
