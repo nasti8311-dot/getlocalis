@@ -1697,6 +1697,13 @@ export async function finalizePaidBooking(
       // A refund/cancellation may arrive before the success webhook; do not resurrect its released hold.
       return;
     }
+    const existingRefund=await env.DB.prepare(
+      "SELECT refund_id FROM stripe_refund_events WHERE payment_intent_id=? AND status='succeeded' LIMIT 1"
+    ).bind(paymentIntent.id).first();
+    if(existingRefund){
+      await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review','consumed')").bind(reservationBookingId).run();
+      return;
+    }
 
     const metadata = pi.metadata || {};
 
