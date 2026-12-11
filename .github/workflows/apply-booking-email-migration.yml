@@ -79,4 +79,4 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/027_consumer_withdrawal_declarations.sql
+          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/029_consumer_withdrawal_declarations.sql
