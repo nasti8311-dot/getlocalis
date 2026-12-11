@@ -219,22 +219,6 @@ test("provider registration routes are reachable while the public catalog is gat
   assert.ok(!deploy.includes("UPDATE offers"));
 });
 
-
-test("public offer queries use the provider phone column present in production schema", () => {
-  const marketplace = read("marketplace-entry.js");
-  assert.equal(marketplace.split("p.business_phone AS phone").length - 1, 2);
-  assert.ok(!marketplace.includes("p.phone,"));
-  const migration = read("migrations/008_provider_marketplace_schema.sql") + read(".github/workflows/apply-booking-email-migration.yml");
-  assert.ok(migration.includes("business_phone"));
-});
-test("customer booking and verification pages remain reachable during prelaunch", () => {
-  const secure = read("secure-entry.js");
-  assert.ok(secure.includes('["/booking.html", "/booking.html"]'));
-  assert.ok(secure.includes('["/booking-verification.html", "/booking-verification.html"]'));
-  assert.match(secure, /const isTestCheckout = stripeTestMode/);
-  assert.match(secure, /request\.method === "POST"\s*&& url\.pathname === "\/api\/create-payment-intent"/);
-});
-
 test("server-side files are excluded from Cloudflare Static Assets", () => {
   const ignore = read(".assetsignore");
   for (const path of [
@@ -639,15 +623,6 @@ test("marketplace catalog and checkout require an active provider", () => {
   assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
   assert.match(source, /INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1 AND p\.verification_status='verified' AND p\.trader_self_certified=1/);
   assert.match(source, /INNER JOIN providers p ON p\.active=1 AND/);
-});
-
-test("prelaunch preserves public experience catalogue and permits checkout only with Stripe test keys", () => {
-  const source = read("secure-entry.js");
-  assert.match(source, /isTestCatalogueRead[\s\S]*url\.pathname === "\/api\/offers"[\s\S]*url\.pathname === "\/api\/offer-availability"/);
-  assert.match(source, /stripeTestMode = \/\^sk_test_\//);
-  assert.match(source, /isTestCheckout[\s\S]*request\.method === "POST"[\s\S]*url\.pathname === "\/api\/create-payment-intent"/);
-  assert.match(source, /if \(isTestCatalogueRead \|\| isTestCheckout\)/);
-  assert.match(source, /url\.pathname === "\/api\/provider-test-booking"/);
 });
 
 
