@@ -1383,6 +1383,8 @@ test("availability includes active capacity holds and paid finalization claims i
   const availability = marketplace.slice(availabilityStart, availabilityEnd);
   assert.ok(availabilityStart >= 0 && availabilityEnd > availabilityStart);
   assert.match(availability, /countActiveOfferReservationGuests/);
+  assert.match(marketplace, /status IN \\('pending','manual_review','consumed'\\)/);
+  assert.match(marketplace, /NOT EXISTS \\(SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed'\\)/);
 
   const worker = read("worker-entry.js");
   const finalizerStart = worker.indexOf("export async function finalizePaidBooking");
@@ -1398,6 +1400,12 @@ test("availability includes active capacity holds and paid finalization claims i
   assert.match(finalizer, /sameOfferByName/);
   assert.match(finalizer, /offerTitles/);
   assert.match(finalizer, /payment_status='paid' OR status='confirmed'/);
+  assert.match(finalizer, /status IN \\('pending','manual_review','consumed'\\)/);
+  assert.match(finalizer, /NOT EXISTS \\(SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed'\\)/);
+  assert.match(finalizer, /payment_status<>'refunded'/);
+  assert.match(worker, /UPDATE offer_capacity_reservations SET status='released'[\\s\\S]*?WHERE booking_id=/);
+  const webhook = read("stripe-webhook.js");
+  assert.match(webhook, /UPDATE offer_capacity_reservations SET status='released'[\\s\\S]*?WHERE payment_intent_id=/);
 });
 
 test("capacity reservation migration is applied before the production Worker deploy", () => {
