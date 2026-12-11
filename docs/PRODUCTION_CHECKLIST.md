@@ -91,6 +91,9 @@ Verify:
 - new provider accounts start with `verification_status=pending`; offer approval, public listing, availability and checkout remain blocked until an administrator records a verified decision with a written review note;
 - the admin provider directory records verification decisions in `provider_verification_events`;
 - existing providers are retained as `legacy_unverified` for compatibility and are not automatically certified by the migration. They must be manually reviewed and marked verified before public launch.
+- existing providers can now submit missing company details through their authenticated provider portal; any profile update resets the status to `pending` and creates an audit event;
+- before deploying the strict verification gate, contact all four currently stored providers and explain that their offers will be hidden from public catalog, availability and checkout until individually verified. The current production inventory contains four provider records and five active offers; three records lack company name, CUI and legal representative in the legacy fields;
+- follow `docs/PROVIDER_TRADER_VERIFICATION_SOP.md` for reviewer checks, evidence minimisation, escalation and the still-open retention schedule.
 
 The registration form and self-certification are not proof that all applicable marketplace trader-traceability, identity/electronic identification, registration, address, contact, payment-account, licensing or insurance checks are complete. The current form does not collect identity-document copies. An authorized reviewer must compare the submitted information with authoritative records and obtain/inspect any further evidence required by counsel before marking a provider verified. Stripe Connect onboarding is not a substitute for FiiViu's own applicable provider checks.
 
