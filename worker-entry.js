@@ -1009,70 +1009,152 @@ async function handleConsumerWithdrawal(request, env) {
       en: { both: "Both contracts (FiiViu and the experience provider)", fiiviu_service: "Contract with FiiViu (intermediation service)", provider_service: "Contract with the provider (experience)" },
       de: { both: "Beide Verträge (FiiViu und Erlebnisanbieter)", fiiviu_service: "Vertrag mit FiiViu (Vermittlungsleistung)", provider_service: "Vertrag mit dem Anbieter (Erlebnis)" }
     };
-    const scopeLabel = scopeLabels[language][contractScope];
+    const mailCopy = {
+      ro: {
+        subject: "FiiViu – Confirmare de primire a declarației de retragere",
+        title: "Confirmare de primire a declarației de retragere",
+        received: "Am primit declarația ta de retragere transmisă online.",
+        name: "Nume", booking: "Cod rezervare", experience: "Experiență", scope: "Contract vizat",
+        declaration: "Declarație: Declar în mod neechivoc că mă retrag din contractul/contractele selectate, în măsura în care se aplică un drept legal de retragere.",
+        statement: "Declarație suplimentară", none: "Niciuna", submitted: "Data și ora transmiterii (UTC)",
+        disclaimer: "Acest e-mail confirmă primirea declarației. Nu reprezintă o decizie privind aplicabilitatea dreptului de retragere sau rambursarea."
+      },
+      en: {
+        subject: "FiiViu – Acknowledgement of withdrawal declaration",
+        title: "Acknowledgement of withdrawal declaration",
+        received: "We acknowledge receipt of your online withdrawal declaration.",
+        name: "Name", booking: "Booking reference", experience: "Experience", scope: "Contract concerned",
+        declaration: "Declaration: I unequivocally declare that I withdraw from the selected contract(s), to the extent a statutory right of withdrawal applies.",
+        statement: "Additional statement", none: "None", submitted: "Submitted at (UTC)",
+        disclaimer: "This email confirms receipt of your declaration. It is not a decision on the legal applicability of the withdrawal right or on any refund."
+      },
+      de: {
+        subject: "FiiViu – Eingangsbestätigung deiner Rücktrittserklärung",
+        title: "Eingangsbestätigung deiner Rücktrittserklärung",
+        received: "Wir bestätigen den Eingang deiner online übermittelten Rücktrittserklärung.",
+        name: "Name", booking: "Buchungsnummer", experience: "Erlebnis", scope: "Betroffener Vertrag",
+        declaration: "Erklärung: Hiermit erkläre ich eindeutig den Rücktritt vom ausgewählten Vertrag bzw. den ausgewählten Verträgen, soweit ein gesetzliches Rücktrittsrecht besteht.",
+        statement: "Zusätzliche Erklärung", none: "Keine", submitted: "Übermittelt am (UTC)",
+        disclaimer: "Diese E-Mail bestätigt den Eingang deiner Erklärung. Sie ist keine Entscheidung über das Bestehen eines Rücktrittsrechts oder eine Erstattung."
+      }
+    };
+    const labels = scopeLabels[language][contractScope];
+    const copy = mailCopy[language];
     const safe = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
     })[ch]);
-    const dateLabel = submittedAt;
+    const dateLabel = declaration.submitted_at;
     const experience = String(booking.experience_name || "FiiViu booking");
+    const declarationText = copy.declaration;
     const text = [
-      "FiiViu – acknowledgement of receipt of online withdrawal declaration",
-      "",
-      "Name: " + customerName,
-      "Booking reference: " + bookingId,
-      "Experience: " + experience,
-      "Contract scope: " + scopeLabel,
-      "Declaration: I hereby unequivocally declare that I withdraw from the selected contract(s), to the extent a statutory right of withdrawal applies.",
-      "Additional statement: " + (statement || "None"),
-      "Submitted at (UTC): " + dateLabel,
-      "",
-      "This email confirms receipt of your declaration. It is not a decision on the legal applicability of the withdrawal right or on any refund."
+      "FiiViu – " + copy.title, "",
+      copy.name + ": " + customerName,
+      copy.booking + ": " + bookingId,
+      copy.experience + ": " + experience,
+      copy.scope + ": " + labels,
+      declarationText,
+      copy.statement + ": " + (statement || copy.none),
+      copy.submitted + ": " + dateLabel,
+      "", copy.disclaimer
     ].join("\n");
     const html = "<div style='font-family:Arial,sans-serif;line-height:1.6;color:#171717;max-width:640px;margin:auto'>" +
-      "<h1>FiiViu – Acknowledgement of withdrawal declaration</h1>" +
-      "<p>We acknowledge receipt of your online withdrawal declaration.</p>" +
-      "<dl><dt>Name</dt><dd>" + safe(customerName) + "</dd>" +
-      "<dt>Booking reference</dt><dd>" + safe(bookingId) + "</dd>" +
-      "<dt>Experience</dt><dd>" + safe(experience) + "</dd>" +
-      "<dt>Contract scope</dt><dd>" + safe(scopeLabel) + "</dd>" +
-      "<dt>Declaration</dt><dd>I hereby unequivocally declare that I withdraw from the selected contract(s), to the extent a statutory right of withdrawal applies.</dd>" +
-      "<dt>Additional statement</dt><dd>" + safe(statement || "None") + "</dd>" +
-      "<dt>Submitted at (UTC)</dt><dd>" + safe(dateLabel) + "</dd></dl>" +
-      "<p>This email confirms receipt of your declaration. It is not a decision on the legal applicability of the withdrawal right or on any refund.</p>" +
-      "<p>FiiViu · <a href='https://fiiviu.ro'>fiiviu.ro</a></p></div>";
+      "<h1>FiiViu – " + safe(copy.title) + "</h1><p>" + safe(copy.received) + "</p>" +
+      "<dl><dt>" + safe(copy.name) + "</dt><dd>" + safe(customerName) + "</dd>" +
+      "<dt>" + safe(copy.booking) + "</dt><dd>" + safe(bookingId) + "</dd>" +
+      "<dt>" + safe(copy.experience) + "</dt><dd>" + safe(experience) + "</dd>" +
+      "<dt>" + safe(copy.scope) + "</dt><dd>" + safe(labels) + "</dd>" +
+      "<dt>" + safe(copy.declaration) + "</dt><dd></dd>" +
+      "<dt>" + safe(copy.statement) + "</dt><dd>" + safe(statement || copy.none) + "</dd>" +
+      "<dt>" + safe(copy.submitted) + "</dt><dd>" + safe(dateLabel) + "</dd></dl>" +
+      "<p>" + safe(copy.disclaimer) + "</p><p>FiiViu · <a href='https://fiiviu.ro'>fiiviu.ro</a></p></div>";
 
+    // The declaration is retained first. Email claims use conditional updates so a
+    // repeated click cannot create multiple acknowledgements for the same request ID.
     if (!declaration.confirmation_email_id) {
-      const receipt = await sendResendEmailWithRetry(env, {
-        from: "FiiViu <noreply@fiiviu.ro>",
-        to: [customerEmail],
-        subject: language === "ro" ? "FiiViu – Confirmare de primire a declarației de retragere" :
-          language === "de" ? "FiiViu – Eingangsbestätigung deiner Rücktrittserklärung" :
-          "FiiViu – Acknowledgement of withdrawal declaration",
-        html,
-        text
-      }, "consumer_withdrawal_receipt");
-      await env.DB.prepare(
-        "UPDATE consumer_withdrawal_declarations SET confirmation_email_id=? WHERE id=? AND confirmation_email_id IS NULL"
-      ).bind(String(receipt?.id || "accepted"), requestId).run();
+      const claim = await env.DB.prepare(
+        "UPDATE consumer_withdrawal_declarations SET confirmation_email_id='__SENDING__' WHERE id=? AND confirmation_email_id IS NULL"
+      ).bind(requestId).run();
+      if (Number(claim?.meta?.changes || 0) === 1) {
+        try {
+          const receipt = await sendResendEmailWithRetry(env, {
+            from: "FiiViu <noreply@fiiviu.ro>", to: [customerEmail],
+            subject: copy.subject, html, text
+          }, "consumer_withdrawal_receipt");
+          await env.DB.prepare(
+            "UPDATE consumer_withdrawal_declarations SET confirmation_email_id=? WHERE id=? AND confirmation_email_id='__SENDING__'"
+          ).bind(String(receipt?.id || "accepted"), requestId).run();
+        } catch (emailError) {
+          await env.DB.prepare(
+            "UPDATE consumer_withdrawal_declarations SET confirmation_email_id=NULL WHERE id=? AND confirmation_email_id='__SENDING__'"
+          ).bind(requestId).run();
+          throw emailError;
+        }
+      } else {
+        const latest = await env.DB.prepare("SELECT confirmation_email_id FROM consumer_withdrawal_declarations WHERE id=?").bind(requestId).first();
+        if (!latest?.confirmation_email_id || latest.confirmation_email_id === "__SENDING__") {
+          return json({ success: false, pending: true, message: "Declaration received; acknowledgement is being processed." }, 202, { "Cache-Control": "no-store" });
+        }
+      }
+    }
+
+    // Notify the experience provider when the declaration covers the provider
+    // contract. The consumer's acknowledgement remains independent of this notice.
+    let providerNoticeStatus = "not_required";
+    if (contractScope !== "fiiviu_service" && !declaration.provider_notification_email_id) {
+      const provider = booking.provider_ref ? await env.DB.prepare(
+        "SELECT contact_email FROM providers WHERE provider_ref=? LIMIT 1"
+      ).bind(booking.provider_ref).first() : null;
+      const providerEmail = String(provider?.contact_email || "").trim();
+      if (providerEmail) {
+        const claim = await env.DB.prepare(
+          "UPDATE consumer_withdrawal_declarations SET provider_notification_email_id='__SENDING__' WHERE id=? AND provider_notification_email_id IS NULL"
+        ).bind(requestId).run();
+        if (Number(claim?.meta?.changes || 0) === 1) {
+          try {
+            const providerNotice = await sendResendEmailWithRetry(env, {
+              from: "FiiViu <noreply@fiiviu.ro>", to: [providerEmail],
+              subject: "FiiViu – Consumer withdrawal declaration for booking " + bookingId,
+              text: text + "\n\nCustomer email: " + customerEmail,
+              html: html.replace("</div>", "<p>Customer email: " + safe(customerEmail) + "</p></div>")
+            }, "consumer_withdrawal_provider_notice");
+            await env.DB.prepare(
+              "UPDATE consumer_withdrawal_declarations SET provider_notification_email_id=? WHERE id=? AND provider_notification_email_id='__SENDING__'"
+            ).bind(String(providerNotice?.id || "accepted"), requestId).run();
+            providerNoticeStatus = "sent";
+          } catch (providerError) {
+            await env.DB.prepare(
+              "UPDATE consumer_withdrawal_declarations SET provider_notification_email_id=NULL WHERE id=? AND provider_notification_email_id='__SENDING__'"
+            ).bind(requestId).run();
+            providerNoticeStatus = "failed";
+            console.error("FiiViu withdrawal provider notice failed", { requestId, message: providerError?.message || "unknown" });
+          }
+        }
+      } else {
+        providerNoticeStatus = "missing_provider_email";
+      }
     }
 
     if (!declaration.admin_notification_email_id) {
-      try {
-        const internal = await sendResendEmailWithRetry(env, {
-          from: "FiiViu <noreply@fiiviu.ro>",
-          to: ["info@fiiviu.ro"],
-          subject: "FiiViu – New consumer withdrawal declaration " + bookingId,
-          text: text + "\n\nCustomer email: " + customerEmail,
-          html: html.replace("</div>", "<p>Customer email: " + safe(customerEmail) + "</p></div>")
-        }, "consumer_withdrawal_internal_notice");
-        await env.DB.prepare(
-          "UPDATE consumer_withdrawal_declarations SET admin_notification_email_id=? WHERE id=? AND admin_notification_email_id IS NULL"
-        ).bind(String(internal?.id || "accepted"), requestId).run();
-      } catch (notificationError) {
-        console.error("FiiViu withdrawal internal notification failed", {
-          requestId,
-          message: notificationError?.message || "unknown"
-        });
+      const claim = await env.DB.prepare(
+        "UPDATE consumer_withdrawal_declarations SET admin_notification_email_id='__SENDING__' WHERE id=? AND admin_notification_email_id IS NULL"
+      ).bind(requestId).run();
+      if (Number(claim?.meta?.changes || 0) === 1) {
+        try {
+          const internal = await sendResendEmailWithRetry(env, {
+            from: "FiiViu <noreply@fiiviu.ro>", to: ["info@fiiviu.ro"],
+            subject: "FiiViu – New consumer withdrawal declaration " + bookingId,
+            text: text + "\n\nCustomer email: " + customerEmail + "\nProvider notice: " + providerNoticeStatus,
+            html: html.replace("</div>", "<p>Customer email: " + safe(customerEmail) + "</p><p>Provider notice: " + safe(providerNoticeStatus) + "</p></div>")
+          }, "consumer_withdrawal_internal_notice");
+          await env.DB.prepare(
+            "UPDATE consumer_withdrawal_declarations SET admin_notification_email_id=? WHERE id=? AND admin_notification_email_id='__SENDING__'"
+          ).bind(String(internal?.id || "accepted"), requestId).run();
+        } catch (notificationError) {
+          await env.DB.prepare(
+            "UPDATE consumer_withdrawal_declarations SET admin_notification_email_id=NULL WHERE id=? AND admin_notification_email_id='__SENDING__'"
+          ).bind(requestId).run();
+          console.error("FiiViu withdrawal internal notification failed", { requestId, message: notificationError?.message || "unknown" });
+        }
       }
     }
 
