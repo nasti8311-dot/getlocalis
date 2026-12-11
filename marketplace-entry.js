@@ -167,6 +167,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
   let body;
   try{ body=await request.json(); }catch(_){ return json({error:"Invalid JSON payload"},400); }
   if(!env.DB)return json({error:"D1 database not configured"},500);
+  let capacityReservationBookingId="";
 
   let experienceId=String(body.experienceId||body.tourKey||body.experienceKey||body.experience_id||"").trim().toLowerCase();
   const offerIdRaw=String(body.offerId||"").trim();
@@ -315,10 +316,11 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       return json({error:"Die gewählte Uhrzeit ist für dieses Erlebnis nicht verfügbar."},409);
     }
 
-    const capacity=Number(experience.capacity);
+    const capacity=capacityForOfferDate(experience,bookingDate);
     if(Number.isInteger(capacity)&&capacity>0&&experience.offer_id){
       const booked=await countPaidOfferGuests(env,Number(experience.offer_id),bookingDate,bookingTime);
-      const remaining=Math.max(capacity-booked,0);
+      const held=await countActiveOfferReservationGuests(env,Number(experience.offer_id),bookingDate,bookingTime);
+      const remaining=Math.max(capacity-booked-held,0);
       if(remaining<guests)return json({error:remaining<=0?"Dieser Termin ist ausgebucht.":"Für diesen Termin sind nur noch "+remaining+" Plätze verfügbar."},409);
     }
     const unitPrice=Number(experience.price_cents);
@@ -335,7 +337,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     // forged ID cannot collide with or interfere with an existing booking.
     body.bookingId = "FV-" + crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
     body.experienceId=experienceId;
-    body.offerId=offerIdRaw || (experienceId.startsWith("offer-") ? experienceId.slice(6) : "");
+    body.offerId=Number.isInteger(Number(experience.offer_id))&&Number(experience.offer_id)>0 ? String(Number(experience.offer_id)) : (offerIdRaw || (experienceId.startsWith("offer-") ? experienceId.slice(6) : ""));
     body.providerConnectAccountId=validProviderAccount;
     body.providerRef=String(activeProvider.provider_ref||"");
     body.providerName=String(bodyProviderName||experience.provider_name||"");
@@ -357,8 +359,40 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     body.meetingLatitude=String(experience.meeting_latitude||"");
     body.meetingLongitude=String(experience.meeting_longitude||"");
 
-    return baseWorker.fetch(new Request(request,{method:"POST",headers:request.headers,body:JSON.stringify(body)}),env,ctx);
+    if(Number.isInteger(capacity)&&capacity>0&&experience.offer_id){
+      const reserved=await reserveOfferCapacity(env,{
+        bookingId:body.bookingId,offerId:Number(experience.offer_id),date:bookingDate,time:bookingTime,
+        guests,capacity
+      });
+      if(!reserved)return json({error:"Die letzten Plätze wurden gerade vergeben. Bitte aktualisiere die Verfügbarkeit und versuche es erneut."},409);
+      capacityReservationBookingId=body.bookingId;
+      body.capacityHoldRequired=true;
+    }else{
+      body.capacityHoldRequired=false;
+    }
+
+    const response=await baseWorker.fetch(new Request(request,{method:"POST",headers:request.headers,body:JSON.stringify(body)}),env,ctx);
+    if(!response.ok){
+      if(capacityReservationBookingId)await releaseOfferCapacityReservation(env,capacityReservationBookingId);
+      capacityReservationBookingId="";
+      return response;
+    }
+    const paymentResult=await response.clone().json().catch(()=>null);
+    if(!paymentResult?.paymentIntentId){
+      if(capacityReservationBookingId)await releaseOfferCapacityReservation(env,capacityReservationBookingId);
+      capacityReservationBookingId="";
+      return response;
+    }
+    if(capacityReservationBookingId){
+      await env.DB.prepare("UPDATE offer_capacity_reservations SET payment_intent_id=?,updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='pending'")
+        .bind(String(paymentResult.paymentIntentId),capacityReservationBookingId).run();
+      capacityReservationBookingId="";
+    }
+    return response;
   }catch(error){
+    if(capacityReservationBookingId){
+      try{await releaseOfferCapacityReservation(env,capacityReservationBookingId);}catch(releaseError){console.error("FiiViu capacity reservation release failed",releaseError);}
+    }
     console.error("FiiViu marketplace payment routing failed",error);
     return json({error:error?.message||"Marketplace payment routing failed"},500);
   }
@@ -432,6 +466,37 @@ function normalizeAvailabilityTime(value){
   const match=raw.match(/(?:^|\b)(\d{1,2})[:.](\d{2})(?::\d{2}(?:\.\d+)?)?(?:\s*(?:uhr|h))?(?:\b|$)/i);
   return match ? String(Number(match[1])).padStart(2,"0")+":"+match[2] : raw;
 }
+function capacityForOfferDate(experience,date){
+  let capacity=Number(experience?.capacity);
+  try{
+    const rules=JSON.parse(String(experience?.availability_rules||"{}"));
+    const override=rules?.capacityOverrides?.[date];
+    if(Number.isInteger(Number(override))&&Number(override)>0)capacity=Number(override);
+  }catch(_){}
+  return capacity;
+}
+async function countActiveOfferReservationGuests(env,offerId,date,time,excludeBookingId=""){
+  const row=await env.DB.prepare("SELECT COALESCE(SUM(guests),0) AS guests FROM offer_capacity_reservations WHERE offer_id=? AND booking_date=? AND booking_time=? AND status IN ('pending','manual_review','consumed') AND expires_at>CURRENT_TIMESTAMP AND booking_id<>?")
+    .bind(offerId,date,normalizeAvailabilityTime(time),String(excludeBookingId||"")).first();
+  return Math.max(0,Number(row?.guests||0));
+}
+async function reserveOfferCapacity(env,{bookingId,offerId,date,time,guests,capacity}){
+  const booked=await countPaidOfferGuests(env,offerId,date,time);
+  const result=await env.DB.prepare(`
+    INSERT INTO offer_capacity_reservations
+      (booking_id,offer_id,booking_date,booking_time,guests,status,expires_at,created_at,updated_at)
+    SELECT ?,?,?,?,?, 'pending',datetime('now','+15 minutes'),CURRENT_TIMESTAMP,CURRENT_TIMESTAMP
+    WHERE (? - ? - COALESCE((
+      SELECT SUM(guests) FROM offer_capacity_reservations
+      WHERE offer_id=? AND booking_date=? AND booking_time=?
+        AND status IN ('pending','manual_review','consumed') AND expires_at>CURRENT_TIMESTAMP
+    ),0)) >= ?
+  `).bind(bookingId,offerId,date,normalizeAvailabilityTime(time),guests,capacity,booked,offerId,date,normalizeAvailabilityTime(time),guests).run();
+  return Number(result?.meta?.changes||0)===1;
+}
+async function releaseOfferCapacityReservation(env,bookingId){
+  await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='pending'").bind(String(bookingId||"")).run();
+}
 async function countPaidOfferGuests(env,offerId,date,time){
   const offer=await env.DB.prepare(
     "SELECT title,title_en,title_ro FROM offers WHERE id=? LIMIT 1"
@@ -442,7 +507,7 @@ async function countPaidOfferGuests(env,offerId,date,time){
     .filter(Boolean);
   const uniqueTitles=[...new Set(titles)];
   const rows=await env.DB.prepare(
-    "SELECT guests,booking_date,booking_time,offer_id,experience_name,customer_language,status,payment_status FROM bookings WHERE (payment_status='paid' OR status='confirmed') AND status NOT IN ('cancelled','canceled','refunded')"
+    "SELECT b.guests,b.booking_date,b.booking_time,b.offer_id,b.experience_name,b.customer_language,b.status,b.payment_status FROM bookings b WHERE (b.payment_status='paid' OR b.status='confirmed') AND b.payment_status<>'refunded' AND b.status NOT IN ('cancelled','canceled','refunded') AND NOT EXISTS (SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed')"
   ).all();
 
   const targetDate=normalizeAvailabilityDate(date);
@@ -506,7 +571,9 @@ async function handleOfferAvailability(request,env){
       slots[normalized]={capacity:null,booked:0,remaining:null,soldOut:false};
       continue;
     }
-    const booked=await countPaidOfferGuests(env,offerId,date,normalized);
+    const paid=await countPaidOfferGuests(env,offerId,date,normalized);
+    const held=await countActiveOfferReservationGuests(env,offerId,date,normalized);
+    const booked=paid+held;
     const remaining=Math.max(capacity-booked,0);
     slots[normalized]={capacity,booked,remaining,soldOut:remaining<=0};
   }

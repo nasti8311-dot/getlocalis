@@ -1,5 +1,6 @@
 import { calculateSettlementReleaseAt, releaseDueProviderSettlements } from "../stripe-webhook.js";
 import { getCancellationState, parseBookingDateTime } from "../worker-entry.js";
+import { providerLoginRateLimitKeys } from "../provider-auth.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -1356,6 +1357,121 @@ test("settlement claims use only schema-supported states and recover stale attem
 });
 
 
+test("offer checkout reserves capacity atomically before creating a Stripe PaymentIntent", () => {
+  const marketplace = read("marketplace-entry.js");
+  const worker = read("worker-entry.js");
+  const start = marketplace.indexOf("async function createMarketplacePaymentIntent");
+  const end = marketplace.indexOf("function normalizeMarketplaceBookingTime", start);
+  const checkout = marketplace.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(checkout, /reserveOfferCapacity\(env/);
+  assert.match(checkout, /capacityHoldRequired=true/);
+  assert.match(checkout, /body\.offerId=Number\.isInteger\(Number\(experience\.offer_id\)\)/);
+  assert.match(marketplace, /INSERT INTO offer_capacity_reservations[\s\S]*?SELECT \?,\?,\?,\?,\?/);
+  assert.match(marketplace, /datetime\('now','\+15 minutes'\)/);
+  assert.match(marketplace, /status IN \('pending','manual_review','consumed'\)/);
+  assert.match(marketplace, /function capacityForOfferDate\(experience,date\)/);
+  assert.match(marketplace, /capacityOverrides\?\.\[date\]/);
+  assert.match(checkout, /releaseOfferCapacityReservation\(env,capacityReservationBookingId\)/);
+  assert.match(worker, /metadata\[capacity_hold_required\]/);
+});
+
+test("availability includes active capacity holds and paid finalization claims its slot before booking insert", () => {
+  const marketplace = read("marketplace-entry.js");
+  const availabilityStart = marketplace.indexOf("async function handleOfferAvailability");
+  const availabilityEnd = marketplace.indexOf("function offerDateAllowed", availabilityStart);
+  const availability = marketplace.slice(availabilityStart, availabilityEnd);
+  assert.ok(availabilityStart >= 0 && availabilityEnd > availabilityStart);
+  assert.match(availability, /countActiveOfferReservationGuests/);
+  assert.match(marketplace, /status IN \('pending','manual_review','consumed'\)/);
+  assert.match(marketplace, /NOT EXISTS \(SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed'\)/);
+
+  const worker = read("worker-entry.js");
+  const finalizerStart = worker.indexOf("export async function finalizePaidBooking");
+  const finalizerEnd = worker.indexOf("async function sendProviderBookingNotification", finalizerStart);
+  const finalizer = worker.slice(finalizerStart, finalizerEnd);
+  const terminalStateGuard = finalizer.indexOf("existingStatus");
+  const claim = finalizer.indexOf("INSERT INTO offer_capacity_reservations");
+  const bookingInsert = finalizer.indexOf("INSERT INTO bookings");
+  assert.ok(terminalStateGuard >= 0 && terminalStateGuard < claim, "cancelled/refunded bookings must not be reactivated by duplicate webhook events");
+  assert.ok(claim >= 0 && bookingInsert > claim, "paid slot must be claimed before booking insert");
+  assert.match(finalizer, /cancellation_processing/);
+  assert.match(finalizer, /existingPaymentStatus==="refunded"/);
+  assert.match(finalizer, /SELECT status FROM offer_capacity_reservations WHERE booking_id=\?/);
+  assert.match(finalizer, /existingReservation\?\.status\|\|""\)\.toLowerCase\(\)==="released"/);
+  assert.match(finalizer, /SELECT refund_id FROM stripe_refund_events WHERE payment_intent_id=\?/);
+  assert.match(finalizer, /'manual_review'/);
+  assert.match(finalizer, /status IN \('pending','manual_review'\)/);
+  assert.match(finalizer, /status='consumed'/);
+  assert.match(finalizer, /expires_at='9999-12-31 23:59:59'/);
+  assert.match(finalizer, /expires_at>CURRENT_TIMESTAMP/);
+  assert.match(finalizer, /sameOfferByName/);
+  assert.match(finalizer, /offerTitles/);
+  assert.match(finalizer, /b\.payment_status='paid' OR b\.status='confirmed'/);
+  assert.match(finalizer, /status IN \('pending','manual_review','consumed'\)/);
+  assert.match(finalizer, /NOT EXISTS \(SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed'\)/);
+  assert.match(finalizer, /payment_status<>'refunded'/);
+  assert.match(worker, /UPDATE offer_capacity_reservations SET status='released'[\s\S]*?WHERE booking_id=/);
+  const webhook = read("stripe-webhook.js");
+  assert.match(webhook, /UPDATE offer_capacity_reservations SET status='released'[\s\S]*?WHERE payment_intent_id=/);
+  assert.match(webhook, /Re-apply after refund reconciliation/);
+});
+
+test("capacity reservation migration is applied before the production Worker deploy", () => {
+  const migration = read("migrations/025_offer_capacity_reservations.sql");
+  assert.match(migration, /booking_id TEXT PRIMARY KEY/);
+  assert.match(migration, /CHECK \(guests > 0\)/);
+  assert.match(migration, /'pending','consumed','released','manual_review'/);
+  const apply = read(".github/workflows/apply-booking-email-migration.yml");
+  assert.match(apply, /migrations\/025_offer_capacity_reservations\.sql/);
+  const deploy = read(".github/workflows/deploy-production.yml");
+  assert.match(deploy, /SELECT booking_id,payment_intent_id,offer_id,booking_date,booking_time,guests,status,expires_at FROM offer_capacity_reservations LIMIT 0/);
+  assert.match(deploy, /github\.event_name == 'workflow_dispatch' \|\| github\.event\.workflow_run\.conclusion == 'success'/);
+});
+
+test("provider login rate limits use hashed IP and email keys with separate thresholds", async () => {
+  const request = new Request("https://fiiviu.ro/api/provider-login", {
+    method: "POST",
+    headers: { "CF-Connecting-IP": "203.0.113.42" }
+  });
+  const keys = await providerLoginRateLimitKeys(request, "Vendor@example.com");
+  assert.equal(keys.length, 2);
+  assert.deepEqual(keys.map(item => item.maxAttempts), [25, 8]);
+  assert.match(keys[0].key, /^ip:[a-f0-9]{64}$/);
+  assert.match(keys[1].key, /^email:[a-f0-9]{64}$/);
+  assert.ok(keys.every(item => !item.key.includes("203.0.113.42") && !item.key.includes("vendor@example.com")));
+});
+
+test("provider login checks lockout before account lookup and clears counters after success", () => {
+  const auth = read("provider-auth.js");
+  const worker = read("worker-entry.js");
+  const start = worker.indexOf("async function handleProviderLogin(request,env){");
+  const end = worker.indexOf("async function handleProviderSession", start);
+  const login = worker.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(login.indexOf("checkProviderLoginRateLimit(env,rateLimitKeys)") < login.indexOf("SELECT a.provider_ref"));
+  assert.match(login, /recordProviderLoginFailure\(env,rateLimitKeys\)/);
+  assert.match(login, /clearProviderLoginRateLimit\(env,rateLimitKeys\)/);
+  assert.match(login, /response\.headers\.set\("Retry-After"/);
+  assert.match(login, /fiiviu-provider-login-dummy-salt-v1/);
+  assert.match(login, /email\.length>254\|\|password\.length>4096/);
+  assert.match(auth, /DELETE FROM provider_login_rate_limits WHERE updated_at<=datetime\(/);
+  assert.match(auth, /datetime\('now','-15 minutes'\)/);
+  assert.match(auth, /datetime\('now','\+15 minutes'\)/);
+  assert.match(auth, /provider_login_rate_limits/);
+});
+
+test("provider login rate-limit migration is applied and verified before production deploy", () => {
+  const migration = read("migrations/026_provider_login_rate_limits.sql");
+  assert.match(migration, /rate_key TEXT PRIMARY KEY/);
+  assert.match(migration, /max_attempts INTEGER NOT NULL/);
+  const apply = read(".github/workflows/apply-booking-email-migration.yml");
+  assert.match(apply, /migrations\/026_provider_login_rate_limits\.sql/);
+  const deploy = read(".github/workflows/deploy-production.yml");
+  assert.match(deploy, /SELECT rate_key,attempts,max_attempts,window_started_at,blocked_until FROM provider_login_rate_limits LIMIT 0/);
+  assert.match(deploy, /SELECT refund_id,payment_intent_id,charge_id,amount,status,event_type FROM stripe_refund_events LIMIT 0/);
+});
+
 test("direct 20/80 webhook checkout is finalized only by the canonical webhook handler", () => {
   const worker = read("worker-entry.js");
   const stripe = read("stripe-webhook.js");
@@ -1369,4 +1485,14 @@ test("direct 20/80 webhook checkout is finalized only by the canonical webhook h
   assert.match(stripe.slice(directBranchStart, directBranchEnd), /await finalizePaidBooking\(env, paymentIntent\)/);
   assert.match(route, /else if \(!directPaymentModel\) \{[\s\S]*?ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
   assert.doesNotMatch(route, /else \{\s*ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
+});
+
+
+test("admin partner action handlers safely serialize provider-controlled strings", () => {
+  const admin = read("admin.html");
+  assert.ok(admin.includes("function inlineArg(value){return escapeHtml(JSON.stringify(String(value??'')));}"));
+  assert.ok(admin.includes("openEdit(${p.id},${inlineArg(p.name)},${inlineArg(p.type)}"));
+  assert.ok(admin.includes("printQr(${inlineArg(qr)},${inlineArg(p.name)},${inlineArg(p.partner_ref)})"));
+  assert.ok(admin.includes("generatePartnerLogin(${inlineArg(p.partner_ref)},${inlineArg(p.contact_email||'')})"));
+  assert.ok(!admin.includes("escapeJs("));
 });
