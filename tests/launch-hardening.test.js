@@ -1726,3 +1726,18 @@ test("admin provider directory is authenticated and verification decisions are a
     assert.match(html, /Buchungshistorie/);
   }
 });
+
+test("public catalogue fails closed and only maps verified API categories to real UI sections", () => {
+  const home = read("index.html");
+  const marketplace = read("marketplace-entry.js");
+  assert.match(home, /Never expose the bundled demo catalogue/);
+  assert.match(home, /Object\.values\(categoriesData\)\.forEach\(category => \{ category\.items = \[\]; \}\)/);
+  assert.match(home, /Fail closed: no bundled demo provider or offer is shown/);
+  assert.match(home, /return "adventure"/);
+  assert.match(home, /return "relax"/);
+  assert.match(home, /explore: \[\], relax: \[\], nightlife: \[\], adventure: \[\], vip: \[\]/);
+  assert.match(marketplace, /p\.verification_status='verified'/);
+  assert.match(marketplace, /p\.registered_address/);
+  assert.match(home, /id="detail-provider-legal"/);
+  assert.match(home, /id="checkout-provider-legal"/);
+});
