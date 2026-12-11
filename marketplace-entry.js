@@ -337,7 +337,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     // forged ID cannot collide with or interfere with an existing booking.
     body.bookingId = "FV-" + crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
     body.experienceId=experienceId;
-    body.offerId=offerIdRaw || (experienceId.startsWith("offer-") ? experienceId.slice(6) : "");
+    body.offerId=Number.isInteger(Number(experience.offer_id))&&Number(experience.offer_id)>0 ? String(Number(experience.offer_id)) : (offerIdRaw || (experienceId.startsWith("offer-") ? experienceId.slice(6) : ""));
     body.providerConnectAccountId=validProviderAccount;
     body.providerRef=String(activeProvider.provider_ref||"");
     body.providerName=String(bodyProviderName||experience.provider_name||"");
