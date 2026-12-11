@@ -1,6 +1,6 @@
 import legacyWorker from "./worker.js";
 import { VAPID_PUBLIC_KEY, sendWebPush } from "./web-push.js";
-import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
+import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest,providerLoginRateLimitKeys,checkProviderLoginRateLimit,recordProviderLoginFailure,clearProviderLoginRateLimit} from "./provider-auth.js";
 // FiiViu deployment sync: EmailJS private-key sender
 
 const EMAILJS_SERVICE_ID = "service_0fqphlf";
@@ -3496,12 +3496,28 @@ async function handleProviderLogin(request,env){
     await ensureProvidersTable(env); await ensureProviderAuthTables(env);
     const body=await request.json(),email=clean(body.email).toLowerCase(),password=String(body.password||"");
     if(!email||!password)return json({error:"Adresa de e-mail și parola sunt obligatorii."},400);
+    const rateLimitKeys=await providerLoginRateLimitKeys(request,email);
+    const rateLimit=await checkProviderLoginRateLimit(env,rateLimitKeys);
+    if(rateLimit.limited){
+      const response=json({error:"Prea multe încercări de autentificare. Încearcă din nou peste câteva minute."},429);
+      response.headers.set("Retry-After",String(rateLimit.retryAfter));
+      response.headers.set("Cache-Control","no-store");
+      return response;
+    }
     const account=await env.DB.prepare("SELECT a.provider_ref,a.password_salt,a.password_hash,a.active,p.name,p.connect_account_id,p.active AS provider_active FROM provider_accounts a JOIN providers p ON p.provider_ref=a.provider_ref WHERE lower(a.email)=? LIMIT 1").bind(email).first();
-    if(!account||Number(account.active)!==1||Number(account.provider_active)!==1)return json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
-    if(await hashProviderPassword(password,account.password_salt)!==String(account.password_hash||""))return json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
+    if(!account||Number(account.active)!==1||Number(account.provider_active)!==1){
+      await recordProviderLoginFailure(env,rateLimitKeys);
+      return json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
+    }
+    if(await hashProviderPassword(password,account.password_salt)!==String(account.password_hash||"")){
+      await recordProviderLoginFailure(env,rateLimitKeys);
+      return json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
+    }
+    await clearProviderLoginRateLimit(env,rateLimitKeys);
     const session=await createProviderSession(env,String(account.provider_ref));
     const response=json({success:true,providerRef:String(account.provider_ref),provider:{name:account.name,connectAccountId:account.connect_account_id}});
     response.headers.set("Set-Cookie",providerSessionCookie(session.raw));
+    response.headers.set("Cache-Control","no-store");
     return response;
   }catch(error){return json({error:error?.message||"Autentificarea nu a reușit."},500)}
 }
