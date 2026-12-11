@@ -1535,5 +1535,6 @@ test("admin UI uses a rate-limited HttpOnly session on the actual /admin route",
   assert.match(worker, /providerLoginRateLimitKeys\(request, "admin-login"\)/);
   assert.match(worker, /constantTimeStringEqual\(supplied, expected\)/);
   assert.match(worker, /hasAdminSession\(request, env\)/);
+  assert.match(worker, /if \(origin && !allowed\.has\(origin\)\) return json\(\{ error: "Origin not allowed\." \}, 403\)/);
   assert.match(secure, /url\.pathname\.startsWith\("\/api\/admin\/"\)/);
 });
