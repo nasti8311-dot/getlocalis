@@ -1636,3 +1636,13 @@ test("Romanian operator identity placeholders are visible before offer booking a
   assert.match(home, /\[NUMĂR ONRC\]/);
   assert.match(home, /id="checkout-provider-name"/);
 });
+
+test("Withdrawal declaration retries reuse the same request ID and provider routing uses booking provider_ref", () => {
+  const page = read("withdraw-contract.html");
+  const worker = read("worker-entry.js");
+  assert.match(page, /let withdrawalRequestId=crypto\.randomUUID\(\)/);
+  assert.match(page, /requestId:withdrawalRequestId/);
+  assert.match(page, /withdrawalRequestId=crypto\.randomUUID\(\)/);
+  assert.match(worker, /SELECT booking_id,customer_name,customer_email,experience_name,provider_ref,booking_date,booking_time FROM bookings/);
+  assert.match(worker, /booking\.provider_ref \? await env\.DB\.prepare/);
+});
