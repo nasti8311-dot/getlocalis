@@ -1396,6 +1396,7 @@ test("availability includes active capacity holds and paid finalization claims i
   assert.match(finalizer, /'manual_review'/);
   assert.match(finalizer, /status IN \('pending','manual_review'\)/);
   assert.match(finalizer, /status='consumed'/);
+  assert.match(finalizer, /expires_at='9999-12-31 23:59:59'/);
   assert.match(finalizer, /expires_at>CURRENT_TIMESTAMP/);
   assert.match(finalizer, /sameOfferByName/);
   assert.match(finalizer, /offerTitles/);
