@@ -328,6 +328,7 @@ export default {
         params.set("metadata[experience_id]",String(data.experienceId||""));
         params.set("metadata[guests]",String(data.guests||1));
         params.set("metadata[offer_id]",String(data.offerId||""));
+        params.set("metadata[capacity_hold_required]",data.capacityHoldRequired===true?"1":"0");
         params.set("metadata[customer_name]",String(data.customerName||""));
         params.set("metadata[customer_email]",String(data.customerEmail||""));
         params.set("metadata[customer_note]",String(data.customerNote||"").slice(0,500));
@@ -1781,10 +1782,14 @@ export async function finalizePaidBooking(
             if(normalizeCapacityBookingTime(row?.booking_time)!==targetTime)return sum;
             return sum+Math.max(0,Number(row?.guests||0));
           },0);
-          if(booked+guests>capacity){
-            // Never create an automatic refund while recovering a paid booking.
-            // Keep the successful payment intact and surface the capacity conflict
-            // for a human decision instead of moving money without approval.
+          const activeHolds=await env.DB.prepare("SELECT COALESCE(SUM(guests),0) AS guests FROM offer_capacity_reservations WHERE offer_id=? AND booking_date=? AND booking_time=? AND status IN ('pending','manual_review') AND expires_at>CURRENT_TIMESTAMP AND booking_id<>?")
+            .bind(offerId,targetDate,targetTime,bookingId).first();
+          const held=Number(activeHolds?.guests||0);
+          if(booked+held+guests>capacity){
+            // Keep a paid-but-unconfirmed reservation visible in capacity until
+            // an operator resolves the conflict. Never auto-refund here.
+            await env.DB.prepare("UPDATE offer_capacity_reservations SET status='manual_review',expires_at='9999-12-31 23:59:59',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='pending'")
+              .bind(bookingId).run();
             throw new Error("Kapazität für diesen Termin überschritten. Zahlung bleibt unangetastet; manuelle Prüfung erforderlich.");
           }
         }
@@ -1908,6 +1913,10 @@ export async function finalizePaidBooking(
       .run();
 
     bookingCreated = true;
+    if(Number.isInteger(offerId)&&offerId>0){
+      await env.DB.prepare("UPDATE offer_capacity_reservations SET payment_intent_id=?,status='consumed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review')")
+        .bind(paymentIntent.id,bookingId).run();
+    }
 
     const booking = await env.DB
       .prepare(
