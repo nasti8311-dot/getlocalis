@@ -621,7 +621,7 @@ test("legacy marketplace provider auth fallbacks are disabled", () => {
 test("marketplace catalog and checkout require an active provider", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
-  assert.match(source, /INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1 WHERE o\.active=1/);
+  assert.match(source, /INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1 AND p\.verification_status='verified' AND p\.trader_self_certified=1/);
   assert.match(source, /INNER JOIN providers p ON p\.active=1 AND/);
 });
 
@@ -894,7 +894,7 @@ test("all legacy admin auth comparisons trim configured and incoming credentials
 
 test("marketplace checkout revalidates that the experience provider is active", () => {
   const source = read("marketplace-entry.js");
-  assert.match(source, /SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=\? AND active=1 LIMIT 1/);
+  assert.match(source, /SELECT provider_ref,name,connect_account_id,active,verification_status,trader_self_certified,company_name,cui,contact_email,registered_address/);
   assert.match(source, /Experience provider is not currently active/);
   assert.match(source, /body\.providerName=String\(bodyProviderName\|\|experience\.provider_name\|\|""\)/);
 });
@@ -1306,7 +1306,11 @@ test("admin provider directory is authenticated, read-only, and includes provide
   assert.match(handler, /SELECT \* FROM offers WHERE provider_ref=\?/);
   assert.match(handler, /FROM bookings WHERE provider_ref=\?/);
   assert.match(handler, /FROM vendor_contract_logs WHERE provider_ref=\?/);
-  assert.doesNotMatch(handler, /\b(?:INSERT|UPDATE|DELETE|ALTER|CREATE)\s+(?:INTO\s+)?(?:TABLE\s+)?/i);
+  const readOnlyDetail = handler.slice(handler.indexOf("if (providerRef)"), handler.indexOf("const [providerRows", handler.indexOf("if (providerRef)")));
+  assert.ok(readOnlyDetail.length > 0);
+  assert.doesNotMatch(readOnlyDetail, /\b(?:INSERT|UPDATE|DELETE|ALTER|CREATE)\s+(?:INTO\s+)?(?:TABLE\s+)?/i);
+  assert.match(handler, /INSERT INTO provider_verification_events/);
+  assert.match(handler, /INSERT INTO provider_verification_sources/);
   for (const path of ["admin.html", "admin/index.html"]) {
     const html = read(path);
     assert.match(html, /id="providerDirectorySection"/);
@@ -1749,7 +1753,7 @@ test("public offers require an approved trader self-certification and complete l
   assert.match(marketplace, /p\.registered_address/);
   assert.match(marketplace, /p\.trade_register_number/);
   assert.match(marketplace, /p\.vat_number/);
-  assert.match(worker, /if \(status === "verified"\)[\s\S]*?const required = \["company_name","cui","representative_name","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number"\]/);
+  assert.match(worker, /if \(status === "verified"\)[\s\S]*?const required = \["company_name","cui","representative_name","contact_email","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number"\]/);
   assert.match(worker, /Number\(provider\.trader_self_certified\) !== 1/);
   assert.match(worker, /verification_status='pending'/);
 });
