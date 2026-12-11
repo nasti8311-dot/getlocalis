@@ -45,9 +45,17 @@ input:focus,select:focus,textarea:focus{outline:2px solid #e86f2d;outline-offset
 <div class="field wide"><label for="companyName">Denumirea firmei (S.R.L. / PFA) *</label><input id="companyName" name="company_name" autocomplete="organization" required maxlength="180"></div>
 <div class="field"><label for="cui">Cod unic de identificare / CUI *</label><input id="cui" name="cui" required maxlength="24" autocomplete="off" placeholder="de ex. RO12345678"></div>
 <div class="field"><label for="representative">Reprezentant legal *</label><input id="representative" name="representative_name" autocomplete="name" required maxlength="160"></div>
+<div class="field wide"><label for="registeredAddress">Adresă sediu social (stradă, număr, detalii) *</label><input id="registeredAddress" name="registered_address" autocomplete="street-address" required maxlength="240"></div>
+<div class="field"><label for="registeredPostalCode">Cod poștal *</label><input id="registeredPostalCode" name="registered_postal_code" autocomplete="postal-code" required maxlength="20"></div>
+<div class="field"><label for="registeredCity">Localitate *</label><input id="registeredCity" name="registered_city" autocomplete="address-level2" required maxlength="100"></div>
+<div class="field"><label for="registeredCountry">Țară *</label><input id="registeredCountry" name="registered_country" value="Romania" autocomplete="country-name" required maxlength="80"></div>
+<div class="field"><label for="businessPhone">Telefon companie *</label><input id="businessPhone" name="business_phone" type="tel" autocomplete="tel" required maxlength="40"></div>
+<div class="field"><label for="tradeRegisterNumber">Nr. Registrul Comerțului *</label><input id="tradeRegisterNumber" name="trade_register_number" required maxlength="80" placeholder="de ex. J40/1234/2020"></div>
+<div class="field"><label for="vatNumber">Cod TVA (dacă există)</label><input id="vatNumber" name="vat_number" maxlength="24" placeholder="RO…"></div>
 <div class="field wide"><label for="email">Adresă de e-mail profesională *</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="254"></div>
 <div class="field wide"><label for="password">Parolă *</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required><small>Minimum 12 caractere. Folosește o parolă unică.</small></div>
 </div>
+<div class="check"><input id="traderSelfCertified" name="trader_self_certified" type="checkbox" required aria-label="Declar că serviciile oferite sunt legale"><span><label for="traderSelfCertified" class="inline font-normal">Declar că informațiile despre companie sunt corecte și că ofer numai servicii legale, pentru care dețin sau voi deține înainte de publicare toate autorizațiile, licențele, calificările și asigurările obligatorii. Înțeleg că FiiViu va verifica datele companiei înainte de publicarea ofertelor.</label></span></div>
 <div class="check"><input id="acceptContract" name="accept_contract" type="checkbox" required aria-label="Accept contractul de parteneriat"><span><label for="acceptContract" class="inline font-normal">Confirm că sunt reprezentantul legal al companiei, am citit și accept <a href="/legal/termeni-furnizori" target="_blank" rel="noopener noreferrer" class="underline text-orange-700">contractul de parteneriat</a> (versiunea v1.2) și condițiile privind comisionul. În modelul 20/80, avansul online de 20% plătit de client reprezintă comisionul integral FiiViu; restul de 80% îl încasez direct de la client. Nu există taxe fixe de înregistrare, configurare, listare sau abonament în programul actual.</label></span></div>
 <button id="submitButton" type="submit">Înregistrare și acceptarea contractului</button>
 <div id="message" role="status" aria-live="polite"></div>
@@ -64,13 +72,13 @@ const form=document.getElementById('registerForm'),button=document.getElementByI
 form.addEventListener('submit',async event=>{
  event.preventDefault(); if(!form.reportValidity())return;
  button.disabled=true;button.textContent='Se procesează înregistrarea…';message.className='message';message.style.display='none';
- const payload={company_name:form.company_name.value.trim(),cui:form.cui.value.trim(),representative_name:form.representative_name.value.trim(),email:form.email.value.trim(),password:form.password.value,accept_contract:document.getElementById('acceptContract').checked};
+  const payload={company_name:form.company_name.value.trim(),cui:form.cui.value.trim(),representative_name:form.representative_name.value.trim(),registered_address:form.registered_address.value.trim(),registered_postal_code:form.registered_postal_code.value.trim(),registered_city:form.registered_city.value.trim(),registered_country:form.registered_country.value.trim(),business_phone:form.business_phone.value.trim(),trade_register_number:form.trade_register_number.value.trim(),vat_number:form.vat_number.value.trim(),trader_self_certified:document.getElementById('traderSelfCertified').checked,email:form.email.value.trim(),password:form.password.value,accept_contract:document.getElementById('acceptContract').checked};
  try{
   const response=await fetch('/api/provider-register',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(payload)});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(data.error||'Înregistrarea a eșuat.');
   message.className='message '+(data.emailSent?'ok':'error');message.style.display='block';
-  message.textContent=data.emailSent?'Înregistrare reușită. Contractul de parteneriat acceptat a fost trimis în format PDF prin e-mail. Te poți autentifica acum.':('Contul a fost creat și acceptarea contractului a fost înregistrată, însă trimiterea contractului PDF prin e-mail a eșuat. Contactează info@fiiviu.ro. Referință: '+(data.providerRef||'necunoscut'));
+  message.textContent=data.emailSent?'Înregistrare primită. Datele companiei vor fi verificate înainte ca ofertele să poată fi publicate. Contractul acceptat a fost trimis în format PDF.':('Înregistrarea a fost salvată, dar trimiterea contractului PDF a eșuat. Publicarea ofertelor rămâne blocată până la verificarea companiei. Contactează info@fiiviu.ro. Referință: '+(data.providerRef||'necunoscut'));
   if(data.emailSent){form.reset();setTimeout(()=>location.href='/autentificare-furnizor',1600);}
  }catch(error){message.className='message error';message.style.display='block';message.textContent=error.message;}
  finally{button.disabled=false;button.textContent='Înregistrare și acceptarea contractului';}

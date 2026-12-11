@@ -199,6 +199,62 @@ test("provider self-registration requires explicit contract acceptance and store
   assert.match(migration, /pay_on_site_card/);
 });
 
+test("new provider registrations collect trader data and remain unpublished until admin verification", () => {
+  const worker = read("worker-entry.js");
+  const marketplace = read("marketplace-entry.js");
+  const page = read("anbieter-register.html");
+  const admin = read("admin.html");
+  const migration = read("migrations/027_provider_trader_verification.sql");
+  const migrationWorkflow = read(".github/workflows/apply-booking-email-migration.yml");
+  assert.match(worker, /verificationStatus:"pending"/);
+  assert.match(worker, /trader_self_certified/);
+  assert.match(worker, /registered_address/);
+  assert.match(worker, /trade_register_number/);
+  assert.match(worker, /provider_verification_events/);
+  assert.match(worker, /Die Anbieterfirma muss zuerst im Anbieterprofil verifiziert werden/);
+  assert.match(worker, /verification_status=\?,verification_reviewed_at=CURRENT_TIMESTAMP/);
+  assert.match(worker, /UPDATE offers SET active=0,approval_status='rejected'/);
+  assert.match(marketplace, /Die Anbieterfirma muss vor einer Buchung verifiziert werden/);
+  assert.ok(marketplace.includes("AND p.verification_status='verified'"));
+  assert.match(page, /id="traderSelfCertified"/);
+  assert.match(page, /name="registered_address"/);
+  assert.match(page, /name="trade_register_number"/);
+  assert.match(admin, /api\/admin\/provider-directory\?ref=/);
+  assert.match(admin, /Als geprüft markieren/);
+  assert.match(admin, /Prüfprotokoll/);
+  assert.match(worker, /SELECT id,status,note,actor,created_at FROM provider_verification_events/);
+  assert.match(worker, /provider_verification_sources/);
+  assert.match(worker, /sourceUrl.protocol !== "https:"/);
+  assert.match(worker, /source_checked_at/);
+  assert.match(admin, /providerVerificationSourceUrl/);
+  assert.match(admin, /Prüfquellen/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS provider_verification_events/);
+  assert.match(migrationWorkflow, /verification_status/);
+  assert.match(migration, /status IN \('pending','verified','rejected'\)/);
+});
+
+test("provider verification source validation uses strict date and hostname regexes", () => {
+  const worker = read("worker-entry.js");
+  assert.ok(worker.includes("/^\\d{4}-\\d{2}-\\d{2}$/"));
+  assert.ok(worker.includes("/^(?:\\d{1,3}\\.){3}\\d{1,3}$/"));
+  assert.ok(worker.includes("/\\.(?:localhost|local|internal|test|example|invalid)$/"));
+});
+
+test("existing providers can securely resubmit company data for verification", () => {
+  const worker = read("worker-entry.js");
+  const portal = read("provider.html");
+  assert.match(worker, /url\.pathname === "\/api\/provider\/profile"/);
+  assert.match(worker, /async function handleProviderProfile\(request,env\)/);
+  assert.match(worker, /const providerRef=await providerRefFromSession\(request,env\)/);
+  assert.match(worker, /verification_status='pending',verification_submitted_at/);
+  assert.match(worker, /INSERT INTO provider_verification_events/);
+  assert.match(worker, /SELECT provider_ref,company_name,cui,representative_name/);
+  assert.match(portal, /id="providerProfilePanel"/);
+  assert.match(portal, /id="providerProfileForm"/);
+  assert.match(portal, /fetch\('\/api\/provider\/profile'/);
+  assert.match(portal, /Trimite datele pentru verificare/);
+});
+ 
 test("provider registration routes are reachable while the public catalog is gated", () => {
   const secure = read("secure-entry.js");
   assert.ok(secure.includes('url.pathname === "/api/provider-register"'));
@@ -615,7 +671,7 @@ test("legacy marketplace provider auth fallbacks are disabled", () => {
 test("marketplace catalog and checkout require an active provider", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
-  assert.match(source, /INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1 WHERE o\.active=1/);
+  assert.ok(source.includes("AND p.verification_status='verified' WHERE o.active=1"));
   assert.match(source, /INNER JOIN providers p ON p\.active=1 AND/);
 });
 
@@ -785,6 +841,7 @@ test("marketplace checkout requires a published experience and active provider",
   assert.match(source, /String\(experience\.status\)!=="published"/);
   assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
   assert.match(source, /Experience provider is not currently active/);
+  assert.match(source, /Die Anbieterfirma muss vor einer Buchung verifiziert werden/);
 });
 
 
@@ -888,7 +945,7 @@ test("all legacy admin auth comparisons trim configured and incoming credentials
 
 test("marketplace checkout revalidates that the experience provider is active", () => {
   const source = read("marketplace-entry.js");
-  assert.match(source, /SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=\? AND active=1 LIMIT 1/);
+  assert.match(source, /SELECT provider_ref,name,connect_account_id,active,verification_status FROM providers WHERE connect_account_id=\? AND active=1 LIMIT 1/);
   assert.match(source, /Experience provider is not currently active/);
   assert.match(source, /body\.providerName=String\(bodyProviderName\|\|experience\.provider_name\|\|""\)/);
 });
@@ -1288,7 +1345,7 @@ test("admin provider directory formats cent totals as major currency units", () 
   }
 });
 
-test("admin provider directory is authenticated, read-only, and includes provider, experience, booking, and contract details", () => {
+test("admin provider directory is authenticated and verification decisions are audited", () => {
   const source = read("worker-entry.js");
   const start = source.indexOf("async function handleAdminProviderDirectory");
   const end = source.indexOf("async function handleAdminBookings", start);
@@ -1300,7 +1357,9 @@ test("admin provider directory is authenticated, read-only, and includes provide
   assert.match(handler, /SELECT \* FROM offers WHERE provider_ref=\?/);
   assert.match(handler, /FROM bookings WHERE provider_ref=\?/);
   assert.match(handler, /FROM vendor_contract_logs WHERE provider_ref=\?/);
-  assert.doesNotMatch(handler, /\b(?:INSERT|UPDATE|DELETE|ALTER|CREATE)\s+(?:INTO\s+)?(?:TABLE\s+)?/i);
+  assert.match(handler, /if \(request\.method === "PATCH"\)/);
+  assert.match(handler, /UPDATE providers SET verification_status/);
+  assert.match(handler, /INSERT INTO provider_verification_events/);
   for (const path of ["admin.html", "admin/index.html"]) {
     const html = read(path);
     assert.match(html, /id="providerDirectorySection"/);
