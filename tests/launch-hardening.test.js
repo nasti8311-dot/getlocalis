@@ -1520,3 +1520,21 @@ test("admin partner action handlers safely serialize provider-controlled strings
   assert.ok(admin.includes("generatePartnerLogin(${inlineArg(p.partner_ref)},${inlineArg(p.contact_email||'')})"));
   assert.ok(!admin.includes("escapeJs("));
 });
+
+
+test("admin UI uses a rate-limited HttpOnly session on the actual /admin route", () => {
+  const admin = read("admin.html");
+  const worker = read("worker-entry.js");
+  const secure = read("secure-entry.js");
+
+  assert.match(admin, /\/api\/admin\/session/);
+  assert.match(admin, /credentials:'same-origin'/);
+  assert.doesNotMatch(admin, /['"]Authorization['"]/);
+  assert.match(worker, /__Host-fiiviu_admin_session=/);
+  assert.match(worker, /HttpOnly; Secure; SameSite=Strict/);
+  assert.match(worker, /providerLoginRateLimitKeys\(request, "admin-login"\)/);
+  assert.match(worker, /constantTimeStringEqual\(supplied, expected\)/);
+  assert.match(worker, /hasAdminSession\(request, env\)/);
+  assert.match(worker, /if \(origin && !allowed\.has\(origin\)\) return json\(\{ error: "Origin not allowed\." \}, 403\)/);
+  assert.match(secure, /url\.pathname\.startsWith\("\/api\/admin\/"\)/);
+});

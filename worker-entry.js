@@ -23,6 +23,54 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    if (url.pathname === "/api/admin/session") {
+      const origin = String(request.headers.get("Origin") || "").replace(/\/$/, "");
+      const allowed = new Set([String(env.PUBLIC_APP_URL || DEFAULT_APP_URL).replace(/\/$/, ""), DEFAULT_APP_URL, "https://www.fiiviu.ro"]);
+      const cors = { "Cache-Control": "no-store", "Vary": "Origin" };
+      if (origin && !allowed.has(origin)) return json({ error: "Origin not allowed." }, 403, cors);
+      if (origin) cors["Access-Control-Allow-Origin"] = origin;
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type" } });
+      if (request.method === "POST") {
+        if (!env.DB) return json({ error: "Admin login is not configured." }, 503, cors);
+        const body = await request.json().catch(() => null);
+        const supplied = String(body?.key || "").trim();
+        const expected = String(env.ADMIN_PAYOUT_KEY || "").trim();
+        if (!supplied || supplied.length > 512 || !expected) return json({ error: "Ungültiger Admin-Schlüssel." }, 401, cors);
+        try {
+          await ensureProviderAuthTables(env);
+          const keys = await providerLoginRateLimitKeys(request, "admin-login");
+          const limit = await checkProviderLoginRateLimit(env, keys);
+          if (limit.limited) return new Response(JSON.stringify({ error: "Zu viele Anmeldeversuche. Bitte später erneut versuchen." }), { status: 429, headers: { ...cors, "Content-Type": "application/json", "Retry-After": String(limit.retryAfter) } });
+          if (!constantTimeStringEqual(supplied, expected)) {
+            await recordProviderLoginFailure(env, keys);
+            return json({ error: "Ungültiger Admin-Schlüssel." }, 401, cors);
+          }
+          await clearProviderLoginRateLimit(env, keys);
+          const exp = Math.floor(Date.now() / 1000) + 8 * 60 * 60;
+          const payload = btoa(JSON.stringify({ exp })).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+          const signature = await signAdminSession(payload, expected);
+          return new Response(JSON.stringify({ success: true, expiresAt: exp }), { status: 200, headers: { "Content-Type": "application/json", ...cors, "Set-Cookie": "__Host-fiiviu_admin_session=" + payload + "." + signature + "; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=Strict" } });
+        } catch (error) {
+          console.error("FiiViu admin session login failed", { message: error?.message || "unknown" });
+          return json({ error: "Admin-Anmeldung ist derzeit nicht verfügbar." }, 503, cors);
+        }
+      }
+      if (request.method === "DELETE") return new Response(JSON.stringify({ success: true }), { status: 200, headers: { "Content-Type": "application/json", ...cors, "Set-Cookie": "__Host-fiiviu_admin_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict" } });
+      if (request.method === "GET") return json({ authenticated: await hasAdminSession(request, env) }, 200, cors);
+      return json({ error: "Method Not Allowed" }, 405, cors);
+    }
+
+    const adminProtectedPath = url.pathname.startsWith("/api/admin/") || url.pathname === "/api/partner-stats";
+    const adminSession = adminProtectedPath ? await hasAdminSession(request, env) : false;
+    if (adminSession && adminProtectedPath) {
+      const origin = String(request.headers.get("Origin") || "").replace(/\/$/, "");
+      const allowed = new Set([String(env.PUBLIC_APP_URL || DEFAULT_APP_URL).replace(/\/$/, ""), DEFAULT_APP_URL]);
+      if (origin && !allowed.has(origin)) return json({ error: "Origin not allowed." }, 403);
+      const headers = new Headers(request.headers);
+      headers.set("Authorization", "Bearer " + String(env.ADMIN_PAYOUT_KEY || ""));
+      request = new Request(request, { headers });
+    }
+
     if (url.pathname === "/api/booking") return handleBookingAccess(request, env);
     if (url.pathname === "/api/booking-proof") return handleBookingProof(request, env);
     if (url.pathname === "/api/cancel-booking") return handleCancellation(request, env);
@@ -4337,6 +4385,34 @@ async function handleAdminProviderPayout(request, env) {
     console.error("FiiViu admin provider payout failed", error);
     return json({ error: error?.message || "Organizer-Auszahlung fehlgeschlagen." }, 500);
   }
+}
+
+function constantTimeStringEqual(left, right) {
+  const a = String(left || ""), b = String(right || "");
+  let diff = a.length ^ b.length;
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return diff === 0;
+}
+async function signAdminSession(payload, secret) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)));
+  return btoa(String.fromCharCode(...signature)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+async function hasAdminSession(request, env) {
+  const secret = String(env.ADMIN_PAYOUT_KEY || "").trim();
+  if (!secret) return false;
+  const cookie = String(request.headers.get("Cookie") || "");
+  const match = cookie.match(/(?:^|;\\s*)__Host-fiiviu_admin_session=([^;]+)/);
+  if (!match) return false;
+  const parts = match[1].split(".");
+  if (parts.length !== 2) return false;
+  try {
+    const payload = parts[0];
+    const data = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+    if (!Number.isFinite(data.exp) || data.exp <= Math.floor(Date.now() / 1000)) return false;
+    return constantTimeStringEqual(await signAdminSession(payload, secret), parts[1]);
+  } catch { return false; }
 }
 
 function isAdminRequest(request, env) {
