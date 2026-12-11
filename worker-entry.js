@@ -1789,7 +1789,7 @@ export async function finalizePaidBooking(
             ON CONFLICT(booking_id) DO UPDATE SET
               payment_intent_id=excluded.payment_intent_id,
               status=CASE WHEN offer_capacity_reservations.status='consumed' THEN 'consumed' ELSE 'manual_review' END,
-              expires_at=CASE WHEN offer_capacity_reservations.status='consumed' THEN offer_capacity_reservations.expires_at ELSE '9999-12-31 23:59:59' END,
+              expires_at='9999-12-31 23:59:59',
               updated_at=CURRENT_TIMESTAMP
           `).bind(bookingId,paymentIntent.id,offerId,targetDate,targetTime,guests).run();
           const offerTitles=[offer.title,offer.title_en,offer.title_ro]
@@ -1939,7 +1939,7 @@ export async function finalizePaidBooking(
 
     bookingCreated = true;
     if(Number.isInteger(offerId)&&offerId>0){
-      await env.DB.prepare("UPDATE offer_capacity_reservations SET payment_intent_id=?,status='consumed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review')")
+      await env.DB.prepare("UPDATE offer_capacity_reservations SET payment_intent_id=?,status='consumed',expires_at='9999-12-31 23:59:59',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review')")
         .bind(paymentIntent.id,bookingId).run();
     }
 
