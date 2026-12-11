@@ -44,3 +44,56 @@ export async function authenticateProviderSession(request,env){
   if(!row||Number(row.active)!==1)return null;
   return String(row.provider_ref||"");
 }
+
+
+export async function providerLoginRateLimitKeys(request,email){
+  const ip=String(request?.headers?.get("CF-Connecting-IP")||"unknown").trim().toLowerCase();
+  const normalizedEmail=String(email||"").trim().toLowerCase();
+  return [
+    {key:"ip:"+await hashProviderSession(ip),maxAttempts:25},
+    {key:"email:"+await hashProviderSession(normalizedEmail),maxAttempts:8}
+  ];
+}
+
+export async function checkProviderLoginRateLimit(env,keys){
+  if(!env.DB)throw new Error("D1 database is required for provider login rate limiting.");
+  const rows=await env.DB.prepare(
+    "SELECT rate_key,blocked_until,MAX(0,CAST(unixepoch(blocked_until)-unixepoch('now') AS INTEGER)) AS retry_after FROM provider_login_rate_limits WHERE rate_key IN (?,?) AND blocked_until>CURRENT_TIMESTAMP"
+  ).bind(keys[0].key,keys[1].key).all();
+  const active=rows.results||[];
+  if(!active.length)return {limited:false,retryAfter:0};
+  return {limited:true,retryAfter:Math.max(1,...active.map(row=>Number(row.retry_after)||1))};
+}
+
+export async function recordProviderLoginFailure(env,keys){
+  const statement=env.DB.prepare(`
+    INSERT INTO provider_login_rate_limits
+      (rate_key,attempts,max_attempts,window_started_at,blocked_until,updated_at)
+    VALUES (?,1,?,CURRENT_TIMESTAMP,NULL,CURRENT_TIMESTAMP)
+    ON CONFLICT(rate_key) DO UPDATE SET
+      attempts=CASE
+        WHEN datetime(provider_login_rate_limits.window_started_at)<=datetime('now','-15 minutes') THEN 1
+        ELSE provider_login_rate_limits.attempts+1
+      END,
+      max_attempts=excluded.max_attempts,
+      window_started_at=CASE
+        WHEN datetime(provider_login_rate_limits.window_started_at)<=datetime('now','-15 minutes') THEN CURRENT_TIMESTAMP
+        ELSE provider_login_rate_limits.window_started_at
+      END,
+      blocked_until=CASE
+        WHEN (CASE
+          WHEN datetime(provider_login_rate_limits.window_started_at)<=datetime('now','-15 minutes') THEN 1
+          ELSE provider_login_rate_limits.attempts+1
+        END)>=excluded.max_attempts THEN datetime('now','+15 minutes')
+        ELSE provider_login_rate_limits.blocked_until
+      END,
+      updated_at=CURRENT_TIMESTAMP
+  `);
+  await env.DB.batch(keys.map(item=>statement.bind(item.key,item.maxAttempts)));
+}
+
+export async function clearProviderLoginRateLimit(env,keys){
+  await env.DB.batch(keys.map(item=>env.DB.prepare(
+    "DELETE FROM provider_login_rate_limits WHERE rate_key=?"
+  ).bind(item.key)));
+}
