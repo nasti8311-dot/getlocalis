@@ -1399,6 +1399,7 @@ test("availability includes active capacity holds and paid finalization claims i
   assert.match(finalizer, /existingPaymentStatus==="refunded"/);
   assert.match(finalizer, /SELECT status FROM offer_capacity_reservations WHERE booking_id=\?/);
   assert.match(finalizer, /existingReservation\?\.status\|\|""\)\.toLowerCase\(\)==="released"/);
+  assert.match(finalizer, /SELECT refund_id FROM stripe_refund_events WHERE payment_intent_id=\?/);
   assert.match(finalizer, /'manual_review'/);
   assert.match(finalizer, /status IN \('pending','manual_review'\)/);
   assert.match(finalizer, /status='consumed'/);
@@ -1413,6 +1414,7 @@ test("availability includes active capacity holds and paid finalization claims i
   assert.match(worker, /UPDATE offer_capacity_reservations SET status='released'[\s\S]*?WHERE booking_id=/);
   const webhook = read("stripe-webhook.js");
   assert.match(webhook, /UPDATE offer_capacity_reservations SET status='released'[\s\S]*?WHERE payment_intent_id=/);
+  assert.match(webhook, /Re-apply after refund reconciliation/);
 });
 
 test("capacity reservation migration is applied before the production Worker deploy", () => {
@@ -1467,6 +1469,7 @@ test("provider login rate-limit migration is applied and verified before product
   assert.match(apply, /migrations\/026_provider_login_rate_limits\.sql/);
   const deploy = read(".github/workflows/deploy-production.yml");
   assert.match(deploy, /SELECT rate_key,attempts,max_attempts,window_started_at,blocked_until FROM provider_login_rate_limits LIMIT 0/);
+  assert.match(deploy, /SELECT refund_id,payment_intent_id,charge_id,amount,status,event_type FROM stripe_refund_events LIMIT 0/);
 });
 
 test("direct 20/80 webhook checkout is finalized only by the canonical webhook handler", () => {
