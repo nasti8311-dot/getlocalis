@@ -228,6 +228,21 @@ test("new provider registrations collect trader data and remain unpublished unti
   assert.match(migration, /status IN \('pending','verified','rejected'\)/);
 });
 
+test("existing providers can securely resubmit company data for verification", () => {
+  const worker = read("worker-entry.js");
+  const portal = read("provider.html");
+  assert.match(worker, /url\.pathname === "\/api\/provider\/profile"/);
+  assert.match(worker, /async function handleProviderProfile\(request,env\)/);
+  assert.match(worker, /const providerRef=await providerRefFromSession\(request,env\)/);
+  assert.match(worker, /verification_status='pending',verification_submitted_at/);
+  assert.match(worker, /INSERT INTO provider_verification_events/);
+  assert.match(worker, /SELECT provider_ref,company_name,cui,representative_name/);
+  assert.match(portal, /id="providerProfilePanel"/);
+  assert.match(portal, /id="providerProfileForm"/);
+  assert.match(portal, /fetch\('\/api\/provider\/profile'/);
+  assert.match(portal, /Trimite datele pentru verificare/);
+});
+ 
 test("provider registration routes are reachable while the public catalog is gated", () => {
   const secure = read("secure-entry.js");
   assert.ok(secure.includes('url.pathname === "/api/provider-register"'));
