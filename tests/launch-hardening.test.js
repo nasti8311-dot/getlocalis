@@ -1403,6 +1403,10 @@ test("availability includes active capacity holds and paid finalization claims i
   const availability = marketplace.slice(availabilityStart, availabilityEnd);
   assert.ok(availabilityStart >= 0 && availabilityEnd > availabilityStart);
   assert.match(availability, /countActiveOfferReservationGuests/);
+  assert.match(availability, /const linkedOfferId=offerId>0\?offerId:/);
+  assert.match(availability, /capacityOfferId=linkedOfferId/);
+  assert.match(availability, /countPaidOfferGuests\(env,effectiveOfferId,date,normalized\)/);
+  assert.match(availability, /countActiveOfferReservationGuests\(env,effectiveOfferId,date,normalized\)/);
   assert.match(marketplace, /status IN \('pending','manual_review','consumed'\)/);
   assert.match(marketplace, /NOT EXISTS \(SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed'\)/);
 

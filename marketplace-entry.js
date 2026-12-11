@@ -538,6 +538,7 @@ async function handleOfferAvailability(request,env){
   const params=new URL(request.url).searchParams;
   const offerId=Number(params.get("offerId")||0);
   const experienceId=String(params.get("experienceId")||"").trim().toLowerCase();
+  const linkedOfferId=offerId>0?offerId:(/^offer-\d+$/.test(experienceId)?Number(experienceId.slice(6)):0);
   const date=String(params.get("date")||"").trim();
   const time=String(params.get("time")||"").trim();
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return json({error:"Ungültiges Datum."},400);
@@ -545,15 +546,17 @@ async function handleOfferAvailability(request,env){
 
   let times=[];
   let capacity=null;
+  let capacityOfferId=0;
   let responseIdentity={};
-  if(Number.isInteger(offerId)&&offerId>0){
-    const offer=await env.DB.prepare("SELECT id,capacity,available_times,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
+  if(Number.isInteger(linkedOfferId)&&linkedOfferId>0){
+    const offer=await env.DB.prepare("SELECT id,capacity,available_times,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(linkedOfferId).first();
     if(!offer||Number(offer.active)!==1)return json({error:"Inserat nicht gefunden."},404);
-    if(!offerDateAllowed(offer.availability_rules,date))return json({offerId,date,available:false,slots:{}});
+    if(!offerDateAllowed(offer.availability_rules,date))return json({offerId:linkedOfferId,experienceId,date,available:false,slots:{}});
     times=normalizeAvailableTimes(offer.available_times);
     capacity=Number(offer.capacity);
     try{const rules=JSON.parse(String(offer.availability_rules||'{}'));const override=rules?.capacityOverrides?.[date];if(Number.isInteger(Number(override))&&Number(override)>0)capacity=Number(override);}catch(_){}
-    responseIdentity={offerId};
+    capacityOfferId=linkedOfferId;
+    responseIdentity=offerId>0?{offerId}:{experienceId,offerId:linkedOfferId};
   }else{
     const experience=await env.DB.prepare("SELECT e.id,e.experience_id,e.available_times,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.experience_id=? AND e.status='published' LIMIT 1").bind(experienceId).first();
     if(!experience)return json({error:"Erlebnis nicht gefunden."},404);
@@ -571,8 +574,9 @@ async function handleOfferAvailability(request,env){
       slots[normalized]={capacity:null,booked:0,remaining:null,soldOut:false};
       continue;
     }
-    const paid=await countPaidOfferGuests(env,offerId,date,normalized);
-    const held=await countActiveOfferReservationGuests(env,offerId,date,normalized);
+    const effectiveOfferId=capacityOfferId||offerId;
+    const paid=await countPaidOfferGuests(env,effectiveOfferId,date,normalized);
+    const held=await countActiveOfferReservationGuests(env,effectiveOfferId,date,normalized);
     const booked=paid+held;
     const remaining=Math.max(capacity-booked,0);
     slots[normalized]={capacity,booked,remaining,soldOut:remaining<=0};
