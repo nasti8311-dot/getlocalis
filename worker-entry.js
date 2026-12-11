@@ -617,14 +617,34 @@ async function handleAdminProviderDirectory(request, env) {
       const ref = providerRef || String(body.provider_ref || "").trim();
       const status = String(body.verification_status || "").trim().toLowerCase();
       const note = String(body.note || "").trim().slice(0,1000);
+      const sourceLabel = String(body.source_label || "").trim().slice(0,120);
+      const sourceCheckedAt = String(body.source_checked_at || "").trim();
+      const sourceExpiresAt = String(body.source_expires_at || "").trim();
+      const sourceUrlInput = String(body.source_url || "").trim();
       if (!ref || !["verified","rejected"].includes(status)) return json({error:"Anbieter oder Prüfentscheidung ungültig."},400);
       if (note.length < 10) return json({error:"Bitte dokumentieren Sie die Prüfung mit mindestens 10 Zeichen."},400);
+      if (!sourceLabel || !sourceUrlInput || !/^\\d{4}-\\d{2}-\\d{2}$/.test(sourceCheckedAt)) return json({error:"Bitte Quelle, HTTPS-Link und Prüfdatum strukturiert erfassen."},400);
+      let sourceUrl;
+      try {
+        sourceUrl = new URL(sourceUrlInput);
+        if (sourceUrl.protocol !== "https:" || sourceUrl.username || sourceUrl.password || !sourceUrl.hostname || sourceUrl.hostname === "localhost" || sourceUrl.hostname.endsWith(".localhost") || sourceUrl.hostname.endsWith(".local")) throw new Error("invalid");
+        sourceUrl.search = "";
+        sourceUrl.hash = "";
+      } catch {
+        return json({error:"Die Quellenadresse muss eine gültige öffentliche HTTPS-Adresse ohne Zugangsdaten sein."},400);
+      }
+      const checkedDate = new Date(sourceCheckedAt + "T00:00:00.000Z");
+      const today = new Date(new Date().toISOString().slice(0,10) + "T00:00:00.000Z");
+      if (Number.isNaN(checkedDate.getTime()) || checkedDate.toISOString().slice(0,10) !== sourceCheckedAt || checkedDate > today) return json({error:"Das Prüfdatum ist ungültig oder liegt in der Zukunft."},400);
+      if (sourceExpiresAt && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(sourceExpiresAt) || Number.isNaN(new Date(sourceExpiresAt + "T00:00:00.000Z").getTime()) || sourceExpiresAt < sourceCheckedAt)) return json({error:"Das Ablaufdatum ist ungültig oder liegt vor dem Prüfdatum."},400);
       const provider = await env.DB.prepare("SELECT provider_ref,verification_status FROM providers WHERE provider_ref=? LIMIT 1").bind(ref).first();
       if (!provider) return json({error:"Erlebnisanbieter nicht gefunden."},404);
       const eventId = crypto.randomUUID();
+      const sourceId = crypto.randomUUID();
       await env.DB.batch([
         env.DB.prepare("UPDATE providers SET verification_status=?,verification_reviewed_at=CURRENT_TIMESTAMP,verification_reviewed_by='admin',verification_note=? WHERE provider_ref=?").bind(status,note,ref),
         env.DB.prepare("INSERT INTO provider_verification_events (id,provider_ref,status,note,actor,created_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(eventId,ref,status,note,"admin"),
+        env.DB.prepare("INSERT INTO provider_verification_sources (id,event_id,provider_ref,label,url,checked_at,expires_at,created_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)").bind(sourceId,eventId,ref,sourceLabel,sourceUrl.toString(),sourceCheckedAt,sourceExpiresAt||null),
         env.DB.prepare("UPDATE offers SET active=0,approval_status='rejected',updated_at=CURRENT_TIMESTAMP WHERE provider_ref=? AND ?='rejected' AND active=1").bind(ref,status)
       ]);
       return json({success:true,providerRef:ref,verificationStatus:status});
@@ -635,7 +655,7 @@ async function handleAdminProviderDirectory(request, env) {
       ).bind(providerRef).first();
       if (!provider) return json({ error: "Erlebnisanbieter nicht gefunden." }, 404);
 
-      const [experiences, bookings, contracts, verificationEvents] = await Promise.all([
+      const [experiences, bookings, contracts, verificationEvents, verificationSources] = await Promise.all([
         env.DB.prepare("SELECT * FROM offers WHERE provider_ref=? ORDER BY id DESC").bind(providerRef).all(),
         env.DB.prepare(`
           SELECT booking_id,experience_name,customer_name,customer_email,customer_phone,
@@ -650,7 +670,8 @@ async function handleAdminProviderDirectory(request, env) {
           SELECT id,accepted_at,ip_address,user_agent,contract_version,contract_sha256,created_at
           FROM vendor_contract_logs WHERE provider_ref=? ORDER BY accepted_at DESC,id DESC
         `).bind(providerRef).all(),
-        env.DB.prepare("SELECT id,status,note,actor,created_at FROM provider_verification_events WHERE provider_ref=? ORDER BY created_at DESC,id DESC").bind(providerRef).all()
+        env.DB.prepare("SELECT id,status,note,actor,created_at FROM provider_verification_events WHERE provider_ref=? ORDER BY created_at DESC,id DESC").bind(providerRef).all(),
+        env.DB.prepare("SELECT id,event_id,label,url,checked_at,expires_at,created_at FROM provider_verification_sources WHERE provider_ref=? ORDER BY checked_at DESC,id DESC").bind(providerRef).all()
       ]);
 
       const bookingRows = bookings.results || [];
@@ -667,6 +688,7 @@ async function handleAdminProviderDirectory(request, env) {
         bookings: bookingRows,
         contracts: contracts.results || [],
         verificationEvents: verificationEvents.results || [],
+        verificationSources: verificationSources.results || [],
         metrics: {
           experienceCount: (experiences.results || []).length,
           bookingCount: bookingRows.length,
