@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="ro">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FiiViu – Cookie-Richtlinie</title>
@@ -32,7 +32,7 @@ const pages = {
 de: {
 title:"Cookie-Richtlinie und ähnliche Technologien",
 back:"← Zurück zu FiiViu",
-updated:"Letzte Aktualisierung: 6. November 2026",
+updated:"Letzte Aktualisierung: 11. Dezember 2026",
 intro:"Diese Richtlinie erklärt, wie FiiViu Cookies und vergleichbare Technologien auf der öffentlichen Website verwendet. Sie ergänzt die Datenschutzerklärung und beschreibt den aktuellen technischen Stand der Website.",
 sections:[
 ["1. Was sind Cookies und ähnliche Technologien?","Cookies sind kleine Dateien, die eine Website im Browser speichern kann. Vergleichbare Technologien sind beispielsweise localStorage oder sessionStorage. Auch das Laden externer Inhalte kann technische Daten wie IP-Adresse, Browserinformationen und den Referrer an den jeweiligen Anbieter übertragen; eine solche Übertragung ist nicht automatisch ein Cookie."],
@@ -49,7 +49,7 @@ sections:[
 en: {
 title:"Cookie Policy and Similar Technologies",
 back:"← Back to FiiViu",
-updated:"Last updated: 6 November 2026",
+updated:"Last updated: 11 December 2026",
 intro:"This policy explains how FiiViu uses cookies and similar technologies on its public website. It supplements the Privacy Policy and describes the website's current technical setup.",
 sections:[
 ["1. Cookies and similar technologies","Cookies are small files a website may store in your browser. Similar technologies include localStorage and sessionStorage. Loading third-party content may also transmit technical data such as your IP address, browser information and referrer to that provider; such a transfer is not automatically a cookie."],
@@ -66,7 +66,7 @@ sections:[
 ro: {
 title:"Politica privind cookie-urile și tehnologiile similare",
 back:"← Înapoi la FiiViu",
-updated:"Ultima actualizare: 6 noiembrie 2026",
+updated:"Ultima actualizare: 11 decembrie 2026",
 intro:"Această politică explică modul în care FiiViu utilizează cookie-uri și tehnologii similare pe site-ul public. Completează Politica de confidențialitate și descrie configurația tehnică actuală a site-ului.",
 sections:[
 ["1. Cookie-uri și tehnologii similare","Cookie-urile sunt fișiere mici pe care un site le poate stoca în browser. Tehnologiile similare includ localStorage și sessionStorage. Încărcarea conținutului de la terți poate transmite furnizorului date tehnice precum adresa IP, informații despre browser și referer; o asemenea transmitere nu reprezintă automat un cookie."],
@@ -91,8 +91,8 @@ function setLanguage(lang) {
     page.sections.map(section => "<h2>" + section[0] + "</h2><p>" + section[1] + "</p>").join("");
   document.querySelectorAll(".lang button").forEach(button => button.classList.toggle("active", button.dataset.lang === lang));
 }
-const requestedLanguage = new URLSearchParams(location.search).get("lang") || "de";
-setLanguage(["de","en","ro"].includes(requestedLanguage) ? requestedLanguage : "de");
+const requestedLanguage = new URLSearchParams(location.search).get("lang") || "ro";
+setLanguage(["de","en","ro"].includes(requestedLanguage) ? requestedLanguage : "ro");
 </script>
 <script src="/assets/js/fiiviu-consent.js" defer></script>
 </body>

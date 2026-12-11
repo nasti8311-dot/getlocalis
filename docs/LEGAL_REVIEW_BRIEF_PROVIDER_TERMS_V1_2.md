@@ -1,8 +1,8 @@
 # External legal and accounting review brief — provider terms v1.2
 
-**Purpose:** obtain written Romanian legal and accounting review before enabling public provider registration or the strict trader-verification gate. This is a question list and evidence pack, not a legal opinion or a statement of compliance.
+**Purpose:** obtain written Romanian legal and accounting review before commercial provider onboarding and activation of any real-provider trader-verification process. All currently seeded providers are synthetic test data; no verification, outreach or identity collection is required for them. This is a question list and evidence pack, not a legal opinion or a statement of compliance.
 
-**Current technical source of truth:** `main` at commit `b6747d5c7b685840bb9eaeece055ed220cd8a289`. The provider registration page currently references contract v1.2; the Worker stores a versioned acceptance snapshot and generates a v1.2 PDF. Older PRs #179 (v1.1 terms) and #180 (older Romanian portal) were closed as superseded; neither was merged.
+**Current technical source of truth:** use the current `main` branch, not the historical commit cited in earlier drafts. For the broader Romanian commercial-launch review, see [`ROMANIA_COMMERCIAL_LAUNCH_LEGAL_REGISTER.md`](./ROMANIA_COMMERCIAL_LAUNCH_LEGAL_REGISTER.md). The provider registration page currently references contract v1.2; the Worker stores a versioned acceptance snapshot and generates a v1.2 PDF. Older PRs #179 (v1.1 terms) and #180 (older Romanian portal) were closed as superseded; neither was merged.
 
 ## 1. Business and platform facts to confirm
 
@@ -28,7 +28,7 @@ Please determine whether FiiViu qualifies as a micro or small enterprise and whe
 
 If DSA Article 30 applies, assess the implementation against the required trader information, including (where applicable) trader name, address, telephone and email; identity document or equivalent electronic identification; payment-account details; trade-register details; and trader self-certification. Article 30 also requires best-efforts reliability/completeness checks, clear public presentation of specified trader information, and secure retention for six months after the trader relationship ends followed by deletion.
 
-**Current implementation gap to resolve:** the provider onboarding/verification data model captures company name, CUI, legal representative, registered address, postcode, city/country, business phone, trade-register number, optional VAT and self-certification. The draft verification workflow captures public source references and check dates. It does not currently collect an identity document/e-ID or a provider payment-account detail. Counsel must decide whether these are required for FiiViu, whether an exemption applies, and if required design a secure, minimised collection/storage process. A public source URL alone is not proof of verification; the reviewer must inspect the source independently.
+**Draft-only design gap to resolve before real-provider onboarding:** PR #286 proposes collecting company name, CUI, legal representative, registered address, postcode, city/country, business phone, Trade Register number, optional VAT and self-certification, plus public source references and check dates. That PR remains unmerged and is not the deployed production workflow. It does not collect an identity document/e-ID or provider payment-account detail. Counsel must decide whether any such data is legally required for FiiViu and whether an exemption applies; if required, design a secure, minimised process. A public source URL alone is not proof of verification; the reviewer must inspect the source independently.
 
 Also assess DSA Article 31 (compliance by design), Article 20/21 complaint handling and Article 16 notice-and-action requirements to the extent applicable to FiiViu.
 
@@ -86,8 +86,8 @@ Set an approved retention schedule, deletion/anonymisation process, legal-hold e
 - Current production payment model is 20% online to FiiViu / 80% directly to provider at venue.
 - Stripe Live has never been enabled; payout automation is guarded off.
 - Provider registration currently presents contract v1.2 and stores an acceptance snapshot/PDF.
-- Existing provider inventory last checked: 4 provider records; 3 had missing core legacy identity fields. No provider outreach was sent.
-- Trader-verification implementation PRs #279/#280 remain drafts and have not been deployed. Activating the strict gate before existing providers are contacted and verified would hide their public offers.
+- The four provider records in the last production inventory are synthetic/fantasy test records; three lacked legacy identity fields because they are test data. No provider outreach was sent, and none is required for these records.
+- The strict trader-verification work remains unmerged/draft. All current providers are synthetic test records, so there is no existing-provider outreach or verification to perform. Before onboarding actual providers, approve the legal basis, required fields, review process and public disclosure; do not activate a strict gate against synthetic records.
 - The verification workflow currently has shared-admin identity limitations and no approved retention schedule.
 - Payment return hardening is merged and deployed (#284), but no full end-to-end Stripe test-mode checkout, Revolut Pay redirect, cancellation or refund cycle has yet been confirmed.
 - The Stripe connector currently exposes a single Sandbox account; its list operation returned no PaymentIntents or active payment-method configurations. This connector account has not been proven to be the same account used by the production Worker. A proper test must first establish the Worker key's mode/account without exposing the secret.
@@ -113,4 +113,10 @@ Please return a written response with:
 
 ## 6. Release rule
 
-No public registration launch, strict trader-verification gate activation or Stripe Live enablement based solely on this brief. Require written legal/accounting sign-off, completed company disclosures, existing-provider outreach and verification, named reviewer identity, retention approval, and a successful isolated Stripe test-mode end-to-end run first.
+No commercial launch, real-provider registration, strict trader-verification gate activation or Stripe Live enablement based solely on this brief. Require written legal/accounting sign-off, completed company disclosures, an approved real-provider onboarding and verification process (only when real providers are introduced), named reviewer identity, retention approval, and a successful isolated Stripe test-mode end-to-end run first.
+
+## Additional mandatory Romanian commercial-launch review
+
+The provider-terms review must be read together with [the full Romania commercial-launch legal remediation register](./ROMANIA_COMMERCIAL_LAUNCH_LEGAL_REGISTER.md). In particular, counsel/accountant must also review OUG 34/2014 Art. 6^1 marketplace disclosures and Art. 8 checkout button/confirmation, ANPC Order 225/2023 placement, P2B Regulation (EU) 2019/1150, DSA Regulation (EU) 2022/2065 and Law 50/2024, GDPR/cookies, DAC7 under Law 207/2015 Art. 291^5 as amended by OG 16/2023, VAT/RO e-Factura, Law 209/2019 payment-services classification and the affiliate tax/invoice flow.
+
+Do not treat this brief or the register as a legal opinion. No real-provider verification is required for synthetic test providers. The strict public verification gate must not be activated against test data or before the real-provider onboarding policy is approved.

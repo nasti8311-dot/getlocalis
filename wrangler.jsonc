@@ -41,6 +41,12 @@
     "zone_name": "fiiviu.ro"
   },
   "vars": {
-    "UNDER_CONSTRUCTION": "false"
+    "UNDER_CONSTRUCTION": "true"
+  },
+  "previews": {
+    "vars": {
+      "UNDER_CONSTRUCTION": "true",
+      "STRIPE_SECRET_KEY": "sk_test_preview_not_configured"
+    }
   }
 }

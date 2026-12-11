@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="ro">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -908,6 +908,7 @@
             <div id="featured-grid"
                  class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
             </div>
+            <p id="featured-ranking-disclosure" class="text-xs text-gray-500 mt-4 leading-relaxed"></p>
 
         </div>
     </section>
@@ -1053,6 +1054,7 @@
 
     </div>
 
+    <p id="ranking-disclosure" class="text-xs text-gray-500 mb-5 leading-relaxed"></p>
     <div id="category-items-grid"
          class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
     </div>
@@ -1099,6 +1101,7 @@
                     </h1>
 
                     <div id="detail-provider" class="hidden text-sm text-gray-500 mt-2 font-semibold"></div>
+                    <div id="detail-provider-legal" class="hidden mt-2 text-xs leading-relaxed text-gray-600 whitespace-pre-line"></div>
 
 
                 </div>
@@ -1137,6 +1140,7 @@
                     <div class="bg-white rounded-2xl border border-black/5 shadow-sm p-5">
                         <h3 class="text-xl font-black mb-4" data-i18n="trust_title">Gut zu wissen</h3>
                         <div id="detail-trust-grid" class="grid sm:grid-cols-2 gap-3"></div>
+                        <p class="mt-3 text-xs leading-relaxed text-gray-600" data-i18n="operator_identity_notice">Operatorul platformei: [DENUMIREA JURIDICĂ COMPLETĂ], [FORMA JURIDICĂ], [ADRESA COMPLETĂ A SEDIULUI SOCIAL], CUI [CUI], Registrul Comerțului [NUMĂR ONRC], telefon [TELEFON DE CONTACT]. Acești substituenți vor fi înlocuiți cu date verificate înainte de lansarea comercială.</p>
                         <div class="mt-5 pt-5 border-t border-black/5 space-y-3 text-sm text-gray-600">
                             <div class="flex items-start gap-3"><i class="fa-solid fa-shield-halved text-fii-orange mt-0.5"></i><span data-i18n="trust_stripe">Sichere Zahlung über Stripe.</span></div>
                             <div class="flex items-start gap-3"><i class="fa-solid fa-ticket text-fii-orange mt-0.5"></i><span data-i18n="trust_after_booking">Nach erfolgreicher Zahlung erhältst du deine Buchungsbestätigung per E-Mail mit den Buchungs- und Treffpunktdetails.</span></div>
@@ -1317,7 +1321,9 @@
                      class="mt-3 text-sm text-gray-600">
                     <span class="font-semibold" data-i18n="provider_label">Veranstalter:</span>
                     <span id="checkout-provider-name"></span>
+                    <p id="checkout-provider-legal" class="mt-1 text-xs text-gray-500 whitespace-pre-line"></p>
                 </div>
+                <p class="mt-2 text-xs leading-relaxed text-gray-500" data-i18n="operator_identity_notice">Operatorul platformei: [DENUMIREA JURIDICĂ COMPLETĂ], [FORMA JURIDICĂ], [ADRESA COMPLETĂ A SEDIULUI SOCIAL], CUI [CUI], Registrul Comerțului [NUMĂR ONRC], telefon [TELEFON DE CONTACT]. Acești substituenți vor fi înlocuiți cu date verificate înainte de lansarea comercială.</p>
 
             </div>
 
@@ -1462,12 +1468,15 @@
                         Die Zahlungsabwicklung erfolgt sicher über Stripe.
                     </p>
 
-                    <label class="mt-4 flex items-start gap-3 text-xs text-gray-600 leading-relaxed">
+                    <label class="mt-4 flex items-start gap-3 text-xs text-gray-700 leading-relaxed">
                         <input type="checkbox" id="legal-acceptance" required class="mt-0.5 h-4 w-4 rounded border-gray-300 text-fii-orange focus:ring-fii-orange">
                         <span data-i18n="legal_acceptance">
-                            Ich akzeptiere die AGB & Buchungsbedingungen und die für dieses Erlebnis geltenden Storno- und Rückerstattungsbedingungen. Ich habe die Datenschutzerklärung gelesen.
+                            Ich akzeptiere die AGB & Buchungsbedingungen sowie die für dieses Erlebnis geltenden Storno- und Rückerstattungsbedingungen.
                         </span>
                     </label>
+                    <p class="mt-2 text-xs text-gray-600 leading-relaxed" data-i18n="privacy_checkout_notice">
+                        Informationen zur Verarbeitung deiner personenbezogenen Daten findest du in unserer Datenschutzerklärung.
+                    </p>
 
                 </div>
 
@@ -1709,6 +1718,7 @@
                     Besondere Erlebnisse in Bukarest – kuratiert für Menschen,
                     für alle, die ihre Freizeit gerne besonders gestalten.
                 </p>
+                <p class="text-white/45 text-xs mt-4 leading-relaxed" data-i18n="operator_identity_notice">Operatorul platformei: [DENUMIREA JURIDICĂ COMPLETĂ], [FORMA JURIDICĂ], [ADRESA COMPLETĂ A SEDIULUI SOCIAL], CUI [CUI], Registrul Comerțului [NUMĂR ONRC], telefon [TELEFON DE CONTACT]. Datele vor fi completate din documentele oficiale înainte de activitatea comercială.</p>
 
             </div>
 
@@ -1787,6 +1797,7 @@
 </a>
 
                     <a href="/legal/politica-cookie.html" class="block hover:text-white" data-i18n="cookies_link">Cookie-Richtlinie</a>
+                    <a href="/retragere-contract" class="block hover:text-white font-semibold" data-i18n="withdraw_contract">Retrageți-vă din contract aici</a>
                 </div>
 
             </div>
@@ -2351,10 +2362,13 @@ const translations = {
         payment_split_body: "Bei der Buchung werden 20 % des Gesamtpreises online bezahlt. Die übrigen 80 % bezahlst du später direkt vor Ort beim Erlebnisanbieter – nicht jetzt online.",
         payment_note: "Die restlichen 80 % werden direkt vor Ort beim Erlebnisanbieter bezahlt.",
         pay_book: "Jetzt 20 % zahlen & verbindlich buchen",
-        legal_acceptance: 'Ich akzeptiere die <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">AGB &amp; Buchungsbedingungen</a> und die für dieses Erlebnis geltenden Storno- und Rückerstattungsbedingungen. Ich habe die <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Datenschutzerklärung</a> gelesen.',
+        legal_acceptance: 'Ich akzeptiere die <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">AGB &amp; Buchungsbedingungen</a> sowie die für dieses Erlebnis geltenden Storno- und Rückerstattungsbedingungen.',
+        privacy_checkout_notice: 'Informationen zur Verarbeitung deiner personenbezogenen Daten findest du in unserer <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Datenschutzerklärung</a>.',
         provider_notice: "Die Leistung wird vom jeweiligen Erlebnisanbieter erbracht. FiiViu vermittelt die Buchung.",
+        operator_identity_notice: "Plattformbetreiber: [VOLLSTÄNDIGER JURISTISCHER FIRMENNAME], [RECHTSFORM], Sitz [VOLLSTÄNDIGE EINGETRAGENE ANSCHRIFT], CUI [CUI], ONRC [NUMMER], USt-ID [FALLS ANWENDBAR], gesetzlicher Vertreter [NAME], CAEN Rev. 3 [TÄTIGKEITSCODES], Geschäftstelefon [GESCHÄFTSTELEFON], Genehmigungen [FALLS ANWENDBAR], E-Mail info@fiiviu.ro. Diese Platzhalter werden vor dem kommerziellen Start durch verifizierte Angaben ersetzt.",
         cancellation_notice: "Bei Stornierung mindestens 24 Stunden vorher wird die Onlinegebühr von 20 % erstattet. Bei späterer Stornierung bleibt sie bei FiiViu. Wenn der Anbieter storniert, erhältst du die 20 % vollständig zurück.",
         terms_link: "AGB & Buchungsbedingungen",
+        withdraw_contract: "Hier vom Vertrag zurücktreten",
         refund_link: "Storno & Rückerstattung",
         privacy_link: "Datenschutz",
         legal_required: "Bitte bestätige vor der Zahlung die Buchungsbedingungen.",
@@ -2471,11 +2485,14 @@ const translations = {
         payment_split_title: "Important: You only pay 20% now.",
         payment_split_body: "At the time of booking, 20% of the total price is paid online. The remaining 80% is paid later, directly to the experience provider in person – not online now.",
         payment_note: "The remaining 80% is paid directly to the experience provider in person.",
-        pay_book: "Pay 20% now & confirm booking",
-        legal_acceptance: 'I accept the <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Terms &amp; Booking Conditions</a> and the cancellation and refund conditions applicable to this experience. I have read the <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Privacy Policy</a>.',
+        pay_book: "Pay 20% now – place binding order",
+        legal_acceptance: 'I accept the <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Terms &amp; Booking Conditions</a> and the cancellation and refund conditions applicable to this experience.',
+        privacy_checkout_notice: 'Information about how we process your personal data is available in our <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Privacy Policy</a>.',
         provider_notice: "The service is provided by the respective experience provider. FiiViu acts as intermediary for the booking.",
+        operator_identity_notice: "Platform operator: [FULL LEGAL COMPANY NAME], [LEGAL FORM], registered office [FULL REGISTERED ADDRESS], CUI [CUI], ONRC [NUMBER], VAT ID [IF APPLICABLE], legal representative [NAME], CAEN Rev. 3 [ACTIVITY CODES], business telephone [BUSINESS TELEPHONE], authorisations [IF APPLICABLE], email info@fiiviu.ro. These placeholders will be replaced with verified details before commercial launch.",
         cancellation_notice: "Cancel at least 24 hours ahead for a refund of the 20% online fee. Later cancellations are non-refundable. If the provider cancels, the 20% is fully refunded.",
         terms_link: "Terms & Booking Conditions",
+        withdraw_contract: "Withdraw from your contract here",
         refund_link: "Cancellation & Refunds",
         privacy_link: "Privacy Policy",
         legal_required: "Please confirm the booking conditions before payment.",
@@ -2591,11 +2608,14 @@ const translations = {
         payment_split_title: "Important: Plătești doar 20% acum.",
         payment_split_body: "La rezervare plătești online 20% din prețul total. Restul de 80% îl plătești ulterior, direct operatorului experienței, la fața locului – nu online acum.",
         payment_note: "Restul de 80% se plătește direct operatorului experienței, la fața locului.",
-        pay_book: "Plătește 20% acum și confirmă rezervarea",
-        legal_acceptance: 'Accept <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Termenii și condițiile de rezervare</a> și condițiile de anulare și rambursare aplicabile acestei experiențe. Am citit <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Politica de confidențialitate</a>.',
+        pay_book: "Plătește 20% acum – comandă cu obligație de plată",
+        legal_acceptance: 'Accept <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Termenii și condițiile de rezervare</a> și condițiile de anulare și rambursare aplicabile acestei experiențe.',
+        privacy_checkout_notice: 'Informații despre prelucrarea datelor tale personale sunt disponibile în <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Politica de confidențialitate</a>.',
         provider_notice: "Serviciul este furnizat de operatorul experienței. FiiViu acționează ca intermediar al rezervării.",
+        operator_identity_notice: "Operatorul platformei: [DENUMIREA JURIDICĂ COMPLETĂ], [FORMA JURIDICĂ], sediul social [ADRESA COMPLETĂ ÎNREGISTRATĂ], CUI [CUI], ONRC [NUMĂR], cod TVA [DACĂ ESTE CAZUL], reprezentant legal [NUME], CAEN Rev. 3 [CODURI DE ACTIVITATE], telefon [TELEFON DE CONTACT], autorizații [DACĂ ESTE CAZUL], e-mail info@fiiviu.ro. Acești substituenți vor fi înlocuiți cu date oficiale verificate înainte de lansarea comercială.",
         cancellation_notice: "Dacă anulezi cu cel puțin 24 de ore înainte, primești înapoi taxa online de 20%. Anulările mai târzii nu sunt rambursabile. Dacă operatorul anulează, primești integral înapoi cei 20%.",
         terms_link: "Termeni și condiții",
+        withdraw_contract: "Retrageți-vă din contract aici",
         refund_link: "Anulare și rambursare",
         privacy_link: "Politica de confidențialitate",
         legal_required: "Confirmă condițiile de rezervare înainte de plată.",
@@ -2786,20 +2806,24 @@ function localizeOfferFallback(value, lang) {
 
 function normalizePublicCategory(value) {
     const category = String(value || "").trim().toLowerCase();
-    if (["explore", "adventure", "action", "action-adventure"].includes(category)) return "action-adventure";
-    if (["relax", "wellness", "beauty", "wellness-beauty"].includes(category)) return "wellness-beauty";
-    if (["nightlife", "vip", "secret-menus", "kids"].includes(category)) return category;
-    return "action-adventure";
+    if (["explore", "city", "culture", "tours"].includes(category)) return "explore";
+    if (["adventure", "action", "action-adventure"].includes(category)) return "adventure";
+    if (["relax", "wellness", "beauty", "wellness-beauty"].includes(category)) return "relax";
+    if (category === "nightlife") return "nightlife";
+    if (["vip", "secret-menus"].includes(category)) return "vip";
+    if (category === "kids") return "explore";
+    return "explore";
 }
 
 function mapPublicOffer(offer) {
     const categoryKey = normalizePublicCategory(offer.category);
     const title = String(offer.title || "FiiViu Erlebnis").trim();
     const description = String(offer.description || "").trim() || "Ein besonderes Erlebnis in Bukarest.";
-    const fallbackImage = categoryFallbackImages[categoryKey];
+    const presentationKey = categoryKey === "adventure" ? "action-adventure" : categoryKey === "relax" ? "wellness-beauty" : categoryKey;
+    const fallbackImage = categoryFallbackImages[presentationKey] || categoryFallbackImages["action-adventure"];
     const imageUrl = safeImageUrl(offer.image_url);
     const galleryUrls = String(offer.gallery_urls || "")
-        .split(/\\r?\\n|,/)
+        .split(/\r?\n|,/)
         .map(url => safeImageUrl(url))
         .filter(Boolean);
     const image = imageUrl || galleryUrls[0] || fallbackImage;
@@ -2811,7 +2835,17 @@ function mapPublicOffer(offer) {
         experienceId: offer.source === "experience" ? String(offer.experience_id || "") : "",
         providerRef: String(offer.provider_ref || ""),
         providerName: String(offer.provider_name || "").trim(),
-        badge: categoryBadges[categoryKey],
+        providerLegal: {
+            companyName: String(offer.company_name || offer.provider_name || "").trim(),
+            address: [offer.registered_address, offer.registered_postal_code, offer.registered_city, offer.registered_country].filter(Boolean).join(", "),
+            phone: String(offer.business_phone || offer.phone || "").trim(),
+            email: String(offer.contact_email || "").trim(),
+            cui: String(offer.cui || "").trim(),
+            tradeRegisterNumber: String(offer.trade_register_number || "").trim(),
+            vatNumber: String(offer.vat_number || "").trim(),
+            verifiedTrader: String(offer.verification_status || "") === "verified" && Number(offer.trader_self_certified) === 1
+        },
+        badge: categoryBadges[presentationKey] || categoryBadges[categoryKey] || categoryBadges["action-adventure"],
         // Never fall back to German content for an explicitly selected language.
         // Missing translations stay empty instead of silently mixing languages.
         title: {
@@ -2862,35 +2896,33 @@ function mapPublicOffer(offer) {
 }
 
 async function loadPublicOffers() {
+    // Never expose the bundled demo catalogue as if it were a live marketplace.
+    // Only offers returned by the API from active, verified providers may appear.
+    Object.values(categoriesData).forEach(category => { category.items = []; });
+    const grouped = {
+        explore: [], relax: [], nightlife: [], adventure: [], vip: []
+    };
     try {
         const response = await fetch(PUBLIC_API_BASE + "/api/offers", {
             method: "GET",
-            headers: { "Accept": "application/json" }
+            headers: { "Accept": "application/json" },
+            cache: "no-store"
         });
         if (!response.ok) return;
-
         const data = await response.json();
         const offers = Array.isArray(data.offers) ? data.offers : [];
-        if (!offers.length) return;
-
-        const grouped = {
-            "wellness-beauty": [], nightlife: [], "action-adventure": [],
-            "secret-menus": [], vip: [], kids: []
-        };
-
         offers.forEach(offer => {
-            const item = mapPublicOffer(offer);
             const categoryKey = normalizePublicCategory(offer.category);
-            grouped[categoryKey].push(item);
+            if (!grouped[categoryKey]) return;
+            grouped[categoryKey].push(mapPublicOffer(offer));
         });
-
         Object.keys(grouped).forEach(categoryKey => {
-            if (grouped[categoryKey].length) {
-                categoriesData[categoryKey].items = grouped[categoryKey];
-            }
+            if (categoriesData[categoryKey]) categoriesData[categoryKey].items = grouped[categoryKey];
         });
     } catch (error) {
-        // The existing built-in catalog remains the safe fallback.
+        // Fail closed: no bundled demo provider or offer is shown when the live
+        // verified catalogue cannot be loaded.
+        console.error("FiiViu verified catalogue unavailable.", error);
     }
 }
 
@@ -2900,7 +2932,7 @@ async function loadPublicOffers() {
 
 function applyInitialQueryRoute() {
     const params = new URLSearchParams(window.location.search);
-    const requestedLanguage = params.get("lang") || "en";
+    const requestedLanguage = params.get("lang") || "ro";
     const requestedCategory = params.get("category");
 
     if (["de", "en", "ro"].includes(requestedLanguage)) {
@@ -3150,16 +3182,29 @@ function renderFeatured() {
 
     container.innerHTML = "";
 
-    getFeaturedItems().forEach(featured => {
-
-        const card = createExperienceCard(
-            featured.item,
-            featured.category
-        );
-
+    const featuredRanking = document.getElementById("featured-ranking-disclosure");
+    if (featuredRanking) {
+        featuredRanking.textContent = currentLang === "ro"
+            ? "Cardurile evidențiate ale categoriilor sunt prezentate într-o ordine fixă; nu există plasări plătite."
+            : currentLang === "en"
+                ? "Featured category cards are displayed in a fixed order; there are no paid placements."
+                : "Hervorgehobene Kategorie-Karten werden in fester Reihenfolge angezeigt; es gibt keine bezahlten Platzierungen.";
+    }
+    const featuredItems = getFeaturedItems();
+    featuredItems.forEach(featured => {
+        const card = createExperienceCard(featured.item, featured.category);
         container.appendChild(card);
-
     });
+    if (!featuredItems.length) {
+        const empty = document.createElement("p");
+        empty.className = "col-span-full text-center text-sm text-gray-500 py-8";
+        empty.textContent = currentLang === "ro"
+            ? "Ofertele verificate vor apărea aici în curând."
+            : currentLang === "en"
+                ? "Verified offers will appear here as soon as providers are approved."
+                : "Verifizierte Angebote erscheinen hier, sobald Anbieter freigegeben sind.";
+        container.appendChild(empty);
+    }
 
 }
 
@@ -3175,6 +3220,14 @@ function showCategory(categoryKey, { pushHistory = true } = {}) {
     if (!category) return;
 
     currentCategoryKey = categoryKey;
+    const rankingDisclosure = document.getElementById("ranking-disclosure");
+    if (rankingDisclosure) {
+        rankingDisclosure.textContent = currentLang === "ro"
+            ? "Ordinea listelor publice urmează identificatorul intern al ofertei/experienței, descrescător. Nu există poziții plătite sau scoruri ponderate de relevanță, preț, calitate ori cerere."
+            : currentLang === "en"
+                ? "Public lists follow the internal offer/experience ID in descending order. There are no paid placements or weighted relevance, price, quality or demand scores."
+                : "Öffentliche Listen folgen der internen Angebots-/Erlebnis-ID in absteigender Reihenfolge. Es gibt keine bezahlten Platzierungen und keine gewichteten Relevanz-, Preis-, Qualitäts- oder Nachfrage-Scores.";
+    }
 
     document.getElementById("category-eyebrow").innerText =
         category.eyebrow[currentLang] || category.eyebrow.de;
@@ -3190,15 +3243,19 @@ function showCategory(categoryKey, { pushHistory = true } = {}) {
     grid.innerHTML = "";
 
     category.items.forEach(item => {
-
-        const card = createExperienceCard(
-            item,
-            categoryKey
-        );
-
+        const card = createExperienceCard(item, categoryKey);
         grid.appendChild(card);
-
     });
+    if (!category.items.length) {
+        const empty = document.createElement("p");
+        empty.className = "col-span-full text-center text-sm text-gray-500 py-10";
+        empty.textContent = currentLang === "ro"
+            ? "Nu există încă oferte verificate disponibile în această categorie."
+            : currentLang === "en"
+                ? "There are no verified offers available in this category yet."
+                : "In dieser Kategorie sind derzeit keine verifizierten Angebote verfügbar.";
+        grid.appendChild(empty);
+    }
 
     showView("category-view");
 
@@ -3466,6 +3523,24 @@ function showDetail(categoryKey, itemId, { pushHistory = true } = {}) {
             ? (currentLang === "ro" ? "Furnizor: " : currentLang === "en" ? "Provider: " : "Anbieter: ") + detailProviderName
             : "";
         detailProviderEl.classList.toggle("hidden", !detailProviderName);
+
+        const legal = item.providerLegal || {};
+        const legalLines = [
+            legal.verifiedTrader ? (currentLang === "ro" ? "Furnizor profesionist (comerciant)" : currentLang === "en" ? "Professional provider (trader)" : "Gewerblicher Anbieter (Unternehmer)") : "",
+            legal.companyName,
+            legal.address,
+            legal.phone ? (currentLang === "ro" ? "Telefon: " : currentLang === "en" ? "Phone: " : "Telefon: ") + legal.phone : "",
+            legal.email ? "E-Mail: " + legal.email : "",
+            legal.cui ? "CUI: " + legal.cui : "",
+            legal.tradeRegisterNumber ? (currentLang === "ro" ? "Registrul Comerțului: " : currentLang === "en" ? "Trade Register: " : "Handelsregister: ") + legal.tradeRegisterNumber : "",
+            legal.vatNumber ? "TVA: " + legal.vatNumber : ""
+        ].filter(Boolean);
+        const legalEl = document.getElementById("detail-provider-legal");
+        if (legalEl) {
+            legalEl.textContent = legalLines.join("\\n");
+            legalEl.classList.toggle("hidden", legalLines.length === 0);
+        }
+
     }
 
     document.getElementById("detail-price").innerText =
@@ -4025,6 +4100,22 @@ function proceedToCheckout({ pushHistory = true } = {}) {
     }
 
     checkoutProviderEl?.classList.toggle("hidden", !checkoutProviderName);
+    const checkoutProviderLegalEl = document.getElementById("checkout-provider-legal");
+    if (checkoutProviderLegalEl) {
+        const legal = item.providerLegal || {};
+        const lines = [
+            legal.verifiedTrader ? (currentLang === "ro" ? "Furnizor profesionist (comerciant)" : currentLang === "en" ? "Professional provider (trader)" : "Gewerblicher Anbieter (Unternehmer)") : "",
+            legal.companyName,
+            legal.address,
+            legal.phone ? "Phone / Telefon: " + legal.phone : "",
+            legal.email ? "E-Mail: " + legal.email : "",
+            legal.cui ? "CUI: " + legal.cui : "",
+            legal.tradeRegisterNumber ? "Trade Register / Registrul Comerțului: " + legal.tradeRegisterNumber : "",
+            legal.vatNumber ? "VAT / TVA: " + legal.vatNumber : ""
+        ].filter(Boolean);
+        checkoutProviderLegalEl.textContent = lines.join("\\n");
+    }
+
 
     document.getElementById("checkout-summary-title").innerText =
         title;
