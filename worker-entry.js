@@ -60,8 +60,12 @@ export default {
       return json({ error: "Method Not Allowed" }, 405, cors);
     }
 
-    const adminSession = await hasAdminSession(request, env);
-    if (adminSession && (url.pathname.startsWith("/api/admin/") || url.pathname === "/api/partner-stats")) {
+    const adminProtectedPath = url.pathname.startsWith("/api/admin/") || url.pathname === "/api/partner-stats";
+    const adminSession = adminProtectedPath ? await hasAdminSession(request, env) : false;
+    if (adminSession && adminProtectedPath) {
+      const origin = String(request.headers.get("Origin") || "").replace(/\/$/, "");
+      const allowed = new Set([String(env.PUBLIC_APP_URL || DEFAULT_APP_URL).replace(/\/$/, ""), DEFAULT_APP_URL]);
+      if (origin && !allowed.has(origin)) return json({ error: "Origin not allowed." }, 403);
       const headers = new Headers(request.headers);
       headers.set("Authorization", "Bearer " + String(env.ADMIN_PAYOUT_KEY || ""));
       request = new Request(request, { headers });
