@@ -82,7 +82,7 @@ form.addEventListener('submit',async event=>{
   message.textContent=data.emailSent?'Înregistrare primită. Datele companiei vor fi verificate înainte ca ofertele să poată fi publicate. Contractul acceptat a fost trimis în format PDF.':('Înregistrarea a fost salvată, dar trimiterea contractului PDF a eșuat. Publicarea ofertelor rămâne blocată până la verificarea companiei. Contactează info@fiiviu.ro. Referință: '+(data.providerRef||'necunoscut'));
   if(data.emailSent){form.reset();setTimeout(()=>location.href='/autentificare-furnizor',1600);}
  }catch(error){message.className='message error';message.style.display='block';message.textContent=error.message;}
- finally{button.disabled=false;button.textContent='Înregistrare și acceptarea contractului';}
+ finally{button.disabled=false;button.textContent='Trimite solicitarea și acceptă condițiile';}
 });
 </script><script src="/assets/js/fiiviu-consent.js" defer></script>
 </body></html>
