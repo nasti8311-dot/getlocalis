@@ -2804,17 +2804,21 @@ function localizeOfferFallback(value, lang) {
 
 function normalizePublicCategory(value) {
     const category = String(value || "").trim().toLowerCase();
-    if (["explore", "adventure", "action", "action-adventure"].includes(category)) return "action-adventure";
-    if (["relax", "wellness", "beauty", "wellness-beauty"].includes(category)) return "wellness-beauty";
-    if (["nightlife", "vip", "secret-menus", "kids"].includes(category)) return category;
-    return "action-adventure";
+    if (["explore", "city", "culture", "tours"].includes(category)) return "explore";
+    if (["adventure", "action", "action-adventure"].includes(category)) return "adventure";
+    if (["relax", "wellness", "beauty", "wellness-beauty"].includes(category)) return "relax";
+    if (category === "nightlife") return "nightlife";
+    if (["vip", "secret-menus"].includes(category)) return "vip";
+    if (category === "kids") return "explore";
+    return "explore";
 }
 
 function mapPublicOffer(offer) {
     const categoryKey = normalizePublicCategory(offer.category);
     const title = String(offer.title || "FiiViu Erlebnis").trim();
     const description = String(offer.description || "").trim() || "Ein besonderes Erlebnis in Bukarest.";
-    const fallbackImage = categoryFallbackImages[categoryKey];
+    const presentationKey = categoryKey === "adventure" ? "action-adventure" : categoryKey === "relax" ? "wellness-beauty" : categoryKey;
+    const fallbackImage = categoryFallbackImages[presentationKey] || categoryFallbackImages["action-adventure"];
     const imageUrl = safeImageUrl(offer.image_url);
     const galleryUrls = String(offer.gallery_urls || "")
         .split(/\r?\n|,/)
@@ -2839,7 +2843,7 @@ function mapPublicOffer(offer) {
             vatNumber: String(offer.vat_number || "").trim(),
             verifiedTrader: String(offer.verification_status || "") === "verified" && Number(offer.trader_self_certified) === 1
         },
-        badge: categoryBadges[categoryKey],
+        badge: categoryBadges[presentationKey] || categoryBadges[categoryKey] || categoryBadges["action-adventure"],
         // Never fall back to German content for an explicitly selected language.
         // Missing translations stay empty instead of silently mixing languages.
         title: {
@@ -2890,35 +2894,33 @@ function mapPublicOffer(offer) {
 }
 
 async function loadPublicOffers() {
+    // Never expose the bundled demo catalogue as if it were a live marketplace.
+    // Only offers returned by the API from active, verified providers may appear.
+    Object.values(categoriesData).forEach(category => { category.items = []; });
+    const grouped = {
+        explore: [], relax: [], nightlife: [], adventure: [], vip: []
+    };
     try {
         const response = await fetch(PUBLIC_API_BASE + "/api/offers", {
             method: "GET",
-            headers: { "Accept": "application/json" }
+            headers: { "Accept": "application/json" },
+            cache: "no-store"
         });
         if (!response.ok) return;
-
         const data = await response.json();
         const offers = Array.isArray(data.offers) ? data.offers : [];
-        if (!offers.length) return;
-
-        const grouped = {
-            "wellness-beauty": [], nightlife: [], "action-adventure": [],
-            "secret-menus": [], vip: [], kids: []
-        };
-
         offers.forEach(offer => {
-            const item = mapPublicOffer(offer);
             const categoryKey = normalizePublicCategory(offer.category);
-            grouped[categoryKey].push(item);
+            if (!grouped[categoryKey]) return;
+            grouped[categoryKey].push(mapPublicOffer(offer));
         });
-
         Object.keys(grouped).forEach(categoryKey => {
-            if (grouped[categoryKey].length) {
-                categoriesData[categoryKey].items = grouped[categoryKey];
-            }
+            if (categoriesData[categoryKey]) categoriesData[categoryKey].items = grouped[categoryKey];
         });
     } catch (error) {
-        // The existing built-in catalog remains the safe fallback.
+        // Fail closed: no bundled demo provider or offer is shown when the live
+        // verified catalogue cannot be loaded.
+        console.error("FiiViu verified catalogue unavailable.", error);
     }
 }
 
@@ -3178,16 +3180,21 @@ function renderFeatured() {
 
     container.innerHTML = "";
 
-    getFeaturedItems().forEach(featured => {
-
-        const card = createExperienceCard(
-            featured.item,
-            featured.category
-        );
-
+    const featuredItems = getFeaturedItems();
+    featuredItems.forEach(featured => {
+        const card = createExperienceCard(featured.item, featured.category);
         container.appendChild(card);
-
     });
+    if (!featuredItems.length) {
+        const empty = document.createElement("p");
+        empty.className = "col-span-full text-center text-sm text-gray-500 py-8";
+        empty.textContent = currentLang === "ro"
+            ? "Ofertele verificate vor apărea aici în curând."
+            : currentLang === "en"
+                ? "Verified offers will appear here as soon as providers are approved."
+                : "Verifizierte Angebote erscheinen hier, sobald Anbieter freigegeben sind.";
+        container.appendChild(empty);
+    }
 
 }
 
@@ -3218,15 +3225,19 @@ function showCategory(categoryKey, { pushHistory = true } = {}) {
     grid.innerHTML = "";
 
     category.items.forEach(item => {
-
-        const card = createExperienceCard(
-            item,
-            categoryKey
-        );
-
+        const card = createExperienceCard(item, categoryKey);
         grid.appendChild(card);
-
     });
+    if (!category.items.length) {
+        const empty = document.createElement("p");
+        empty.className = "col-span-full text-center text-sm text-gray-500 py-10";
+        empty.textContent = currentLang === "ro"
+            ? "Nu există încă oferte verificate disponibile în această categorie."
+            : currentLang === "en"
+                ? "There are no verified offers available in this category yet."
+                : "In dieser Kategorie sind derzeit keine verifizierten Angebote verfügbar.";
+        grid.appendChild(empty);
+    }
 
     showView("category-view");
 
