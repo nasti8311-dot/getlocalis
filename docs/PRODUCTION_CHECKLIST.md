@@ -32,9 +32,11 @@ The public Stripe.js key belongs in the customer frontend and must match the sam
 
 Before go-live, use Stripe **test/sandbox mode** for all launch verification.
 
-The current production configuration has deliberately remained in Stripe sandbox mode. Do not switch to live mode until the authorized operator has completed the final live-account configuration and explicitly approved the change.
+FiiViu has only been used with Stripe test/sandbox credentials; Stripe Live has never been enabled. Treat all existing Stripe payment and settlement records as test history, not evidence of real customer funds or provider liabilities.
 
-Never use or modify existing test settlements as part of verification.
+The Worker accepts only a well-formed standard `sk_test_…` or `sk_live_…` secret key. Unknown/malformed key modes and webhook/PaymentIntent mode mismatches fail closed before booking or ledger processing. Do not switch to live mode until the authorized operator has completed the final live-account configuration and explicitly approved the change.
+
+Keep test and future live Stripe accounts, webhook endpoints/secrets, and verification records separate. Never replay, pay, or convert historical test settlements into live transfers.
 
 ## 4. Marketplace checkout
 
@@ -88,7 +90,7 @@ Current runtime split:
 The scheduler:
 
 - releases settlements only when `release_at` is due;
-- uses an atomic `releasing` claim;
+- uses an atomic timestamp-based claim with a stale-claim retry window;
 - skips rows that already have a real provider transfer;
 - skips sandbox rows that already have `settlement_test_transfer_id`;
 - uses Stripe idempotency keys for provider transfers;
