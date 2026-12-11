@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="ro">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FiiViu – Cookie-Richtlinie</title>
@@ -91,8 +91,8 @@ function setLanguage(lang) {
     page.sections.map(section => "<h2>" + section[0] + "</h2><p>" + section[1] + "</p>").join("");
   document.querySelectorAll(".lang button").forEach(button => button.classList.toggle("active", button.dataset.lang === lang));
 }
-const requestedLanguage = new URLSearchParams(location.search).get("lang") || "de";
-setLanguage(["de","en","ro"].includes(requestedLanguage) ? requestedLanguage : "de");
+const requestedLanguage = new URLSearchParams(location.search).get("lang") || "ro";
+setLanguage(["de","en","ro"].includes(requestedLanguage) ? requestedLanguage : "ro");
 </script>
 <script src="/assets/js/fiiviu-consent.js" defer></script>
 </body>
