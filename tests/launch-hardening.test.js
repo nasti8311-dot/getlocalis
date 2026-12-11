@@ -1741,3 +1741,15 @@ test("public catalogue fails closed and only maps verified API categories to rea
   assert.match(home, /id="detail-provider-legal"/);
   assert.match(home, /id="checkout-provider-legal"/);
 });
+
+test("public offers require an approved trader self-certification and complete legal identity", () => {
+  const marketplace = read("marketplace-entry.js");
+  const worker = read("worker-entry.js");
+  assert.match(marketplace, /p\.verification_status='verified' AND p\.trader_self_certified=1/);
+  assert.match(marketplace, /p\.registered_address/);
+  assert.match(marketplace, /p\.trade_register_number/);
+  assert.match(marketplace, /p\.vat_number/);
+  assert.match(worker, /if \(status === "verified"\)[\s\S]*?const required = \["company_name","cui","representative_name","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number"\]/);
+  assert.match(worker, /Number\(provider\.trader_self_certified\) !== 1/);
+  assert.match(worker, /verification_status='pending'/);
+});
