@@ -235,9 +235,9 @@ test("new provider registrations collect trader data and remain unpublished unti
 
 test("provider verification source validation uses strict date and hostname regexes", () => {
   const worker = read("worker-entry.js");
-  assert.ok(worker.includes(String.raw`/^\d{4}-\d{2}-\d{2}$/`));
-  assert.ok(worker.includes(String.raw`/^(?:\d{1,3}\\.){3}\d{1,3}$/`));
-  assert.ok(worker.includes(String.raw`/\\.(?:localhost|local|internal|test|example|invalid)$/`));
+  assert.ok(worker.includes("/^\\d{4}-\\d{2}-\\d{2}$/"));
+  assert.ok(worker.includes("/^(?:\\d{1,3}\\.){3}\\d{1,3}$/"));
+  assert.ok(worker.includes("/\\.(?:localhost|local|internal|test|example|invalid)$/"));
 });
 
 test("existing providers can securely resubmit company data for verification", () => {
