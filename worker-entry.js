@@ -1793,7 +1793,7 @@ export async function finalizePaidBooking(
           const offerTitles=[offer.title,offer.title_en,offer.title_ro]
             .map(value=>String(value||"").trim().toLowerCase().replace(/\\s+/g," "))
             .filter(Boolean);
-          const bookedRows=await env.DB.prepare("SELECT guests,booking_date,booking_time,customer_language,payment_status,status,offer_id,experience_name FROM bookings WHERE (payment_status='paid' OR status='confirmed') AND status NOT IN ('cancelled','canceled','refunded') AND payment_intent_id<>?").bind(paymentIntent.id).all();
+          const bookedRows=await env.DB.prepare("SELECT b.guests,b.booking_date,b.booking_time,b.customer_language,b.payment_status,b.status,b.offer_id,b.experience_name FROM bookings b WHERE (b.payment_status='paid' OR b.status='confirmed') AND b.payment_status<>'refunded' AND b.status NOT IN ('cancelled','canceled','refunded') AND b.payment_intent_id<>? AND NOT EXISTS (SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed')").bind(paymentIntent.id).all();
           const booked=(bookedRows.results||[]).reduce((sum,row)=>{
             if(normalizeCapacityBookingDate(row?.booking_date,row?.customer_language)!==targetDate)return sum;
             if(normalizeCapacityBookingTime(row?.booking_time)!==targetTime)return sum;
@@ -1807,7 +1807,7 @@ export async function finalizePaidBooking(
             if(!sameOfferById&&!sameOfferByName)return sum;
             return sum+Math.max(0,Number(row?.guests||0));
           },0);
-          const activeHolds=await env.DB.prepare("SELECT COALESCE(SUM(guests),0) AS guests FROM offer_capacity_reservations WHERE offer_id=? AND booking_date=? AND booking_time=? AND status IN ('pending','manual_review') AND expires_at>CURRENT_TIMESTAMP AND booking_id<>?")
+          const activeHolds=await env.DB.prepare("SELECT COALESCE(SUM(guests),0) AS guests FROM offer_capacity_reservations WHERE offer_id=? AND booking_date=? AND booking_time=? AND status IN ('pending','manual_review','consumed') AND expires_at>CURRENT_TIMESTAMP AND booking_id<>?")
             .bind(offerId,targetDate,targetTime,bookingId).first();
           const held=Number(activeHolds?.guests||0);
           if(booked+held+guests>capacity){
