@@ -199,6 +199,31 @@ test("provider self-registration requires explicit contract acceptance and store
   assert.match(migration, /pay_on_site_card/);
 });
 
+test("new provider registrations collect trader data and remain unpublished until admin verification", () => {
+  const worker = read("worker-entry.js");
+  const marketplace = read("marketplace-entry.js");
+  const page = read("anbieter-register.html");
+  const admin = read("admin.html");
+  const migration = read("migrations/027_provider_trader_verification.sql");
+  const migrationWorkflow = read(".github/workflows/apply-booking-email-migration.yml");
+  assert.match(worker, /verificationStatus:"pending"/);
+  assert.match(worker, /trader_self_certified/);
+  assert.match(worker, /registered_address/);
+  assert.match(worker, /trade_register_number/);
+  assert.match(worker, /provider_verification_events/);
+  assert.match(worker, /Die Anbieterfirma muss zuerst im Anbieterprofil verifiziert werden/);
+  assert.match(worker, /verification_status=\?,verification_reviewed_at=CURRENT_TIMESTAMP/);
+  assert.match(marketplace, /COALESCE\(p\.verification_status,'legacy_unverified'\) IN \('verified','legacy_unverified'\)/);
+  assert.match(page, /id="traderSelfCertified"/);
+  assert.match(page, /name="registered_address"/);
+  assert.match(page, /name="trade_register_number"/);
+  assert.match(admin, /api\/admin\/provider-directory\?ref=/);
+  assert.match(admin, /Als geprüft markieren/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS provider_verification_events/);
+  assert.match(migrationWorkflow, /verification_status/);
+  assert.match(migration, /status IN \('pending','verified','rejected'\)/);
+});
+
 test("provider registration routes are reachable while the public catalog is gated", () => {
   const secure = read("secure-entry.js");
   assert.ok(secure.includes('url.pathname === "/api/provider-register"'));
