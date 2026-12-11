@@ -476,7 +476,7 @@ function capacityForOfferDate(experience,date){
   return capacity;
 }
 async function countActiveOfferReservationGuests(env,offerId,date,time,excludeBookingId=""){
-  const row=await env.DB.prepare("SELECT COALESCE(SUM(guests),0) AS guests FROM offer_capacity_reservations WHERE offer_id=? AND booking_date=? AND booking_time=? AND status IN ('pending','manual_review') AND expires_at>CURRENT_TIMESTAMP AND booking_id<>?")
+  const row=await env.DB.prepare("SELECT COALESCE(SUM(guests),0) AS guests FROM offer_capacity_reservations WHERE offer_id=? AND booking_date=? AND booking_time=? AND status IN ('pending','manual_review','consumed') AND expires_at>CURRENT_TIMESTAMP AND booking_id<>?")
     .bind(offerId,date,normalizeAvailabilityTime(time),String(excludeBookingId||"")).first();
   return Math.max(0,Number(row?.guests||0));
 }
@@ -507,7 +507,7 @@ async function countPaidOfferGuests(env,offerId,date,time){
     .filter(Boolean);
   const uniqueTitles=[...new Set(titles)];
   const rows=await env.DB.prepare(
-    "SELECT guests,booking_date,booking_time,offer_id,experience_name,customer_language,status,payment_status FROM bookings WHERE (payment_status='paid' OR status='confirmed') AND status NOT IN ('cancelled','canceled','refunded')"
+    "SELECT b.guests,b.booking_date,b.booking_time,b.offer_id,b.experience_name,b.customer_language,b.status,b.payment_status FROM bookings b WHERE (b.payment_status='paid' OR b.status='confirmed') AND b.payment_status<>'refunded' AND b.status NOT IN ('cancelled','canceled','refunded') AND NOT EXISTS (SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed')"
   ).all();
 
   const targetDate=normalizeAvailabilityDate(date);
