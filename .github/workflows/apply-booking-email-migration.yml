@@ -104,3 +104,4 @@ jobs:
           add_column verification_reviewed_by "TEXT"
           add_column verification_note "TEXT"
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/027_provider_trader_verification.sql
+          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/028_provider_verification_sources.sql
