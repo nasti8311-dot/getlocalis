@@ -385,7 +385,8 @@ export default {
       ["/legal/affiliate-bedingungen.html", "/legal/affiliate-bedingungen.html"],
       ["/legal/date-identificare", "/legal/impressum.html"],
       ["/legal/impressum.html", "/legal/impressum.html"],
-      ["/retragere-contract", "/withdraw-contract.html"],\n      ["/withdraw-contract.html", "/withdraw-contract.html"]
+      ["/retragere-contract", "/withdraw-contract.html"],
+      ["/withdraw-contract.html", "/withdraw-contract.html"]
     ]);
     if (request.method === "GET" && publicPageAssets.has(url.pathname)) {
       if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") {
