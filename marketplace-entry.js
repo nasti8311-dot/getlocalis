@@ -489,7 +489,7 @@ async function reserveOfferCapacity(env,{bookingId,offerId,date,time,guests,capa
     WHERE (? - ? - COALESCE((
       SELECT SUM(guests) FROM offer_capacity_reservations
       WHERE offer_id=? AND booking_date=? AND booking_time=?
-        AND status IN ('pending','manual_review') AND expires_at>CURRENT_TIMESTAMP
+        AND status IN ('pending','manual_review','consumed') AND expires_at>CURRENT_TIMESTAMP
     ),0)) >= ?
   `).bind(bookingId,offerId,date,normalizeAvailabilityTime(time),guests,capacity,booked,offerId,date,normalizeAvailabilityTime(time),guests).run();
   return Number(result?.meta?.changes||0)===1;
