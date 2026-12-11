@@ -633,7 +633,7 @@ async function handleAdminProviderDirectory(request, env) {
       ).bind(providerRef).first();
       if (!provider) return json({ error: "Erlebnisanbieter nicht gefunden." }, 404);
 
-      const [experiences, bookings, contracts] = await Promise.all([
+      const [experiences, bookings, contracts, verificationEvents] = await Promise.all([
         env.DB.prepare("SELECT * FROM offers WHERE provider_ref=? ORDER BY id DESC").bind(providerRef).all(),
         env.DB.prepare(`
           SELECT booking_id,experience_name,customer_name,customer_email,customer_phone,
@@ -647,7 +647,8 @@ async function handleAdminProviderDirectory(request, env) {
         env.DB.prepare(`
           SELECT id,accepted_at,ip_address,user_agent,contract_version,contract_sha256,created_at
           FROM vendor_contract_logs WHERE provider_ref=? ORDER BY accepted_at DESC,id DESC
-        `).bind(providerRef).all()
+        `).bind(providerRef).all(),
+        env.DB.prepare("SELECT id,status,note,actor,created_at FROM provider_verification_events WHERE provider_ref=? ORDER BY created_at DESC,id DESC").bind(providerRef).all()
       ]);
 
       const bookingRows = bookings.results || [];
@@ -663,6 +664,7 @@ async function handleAdminProviderDirectory(request, env) {
         experiences: experiences.results || [],
         bookings: bookingRows,
         contracts: contracts.results || [],
+        verificationEvents: verificationEvents.results || [],
         metrics: {
           experienceCount: (experiences.results || []).length,
           bookingCount: bookingRows.length,
