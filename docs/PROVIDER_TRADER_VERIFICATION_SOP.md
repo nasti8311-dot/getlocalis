@@ -58,7 +58,7 @@ For each decision record only:
 - Which activity-specific licences or evidence were checked, if applicable.
 - Concise decision rationale and any follow-up required.
 
-The application currently stores the decision, note, actor label and timestamp. It does **not** yet store structured source references, evidence expiry dates, reviewer-specific identity, or a separate escalation workflow. Treat these as operational gaps to close before relying on the process at scale.
+The application stores the decision, note, actor label and timestamp, plus a structured source label, public HTTPS URL, check date and optional expiry date linked to the decision event. URLs are stored without query strings or fragments. Do not put credentials, private portal links, identity documents or unnecessary personal data in a source URL. A single source entry is currently captured per decision; reviewers must describe any additional cross-checks concisely in the review note. Reviewer-specific identity and a separate escalation workflow are still not implemented.
 
 ## 6. Re-checks and changes
 
@@ -75,7 +75,7 @@ Do not upload or retain evidence that is not necessary. Restrict access to the a
 - Romanian counsel reviews the provider role, trader-verification duties, activity-specific requirements, notice wording and evidence requirements.
 - Reviewer access is individual, least-privilege and auditable; no shared admin credentials.
 - Reviewer identity is stored on each decision.
-- Sources, review date and any evidence expiry are recorded in a structured way.
+- Structured public source, check date and any evidence expiry are recorded for each decision.
 - A retention/deletion schedule and secure evidence channel are approved.
 - Existing providers are contacted and verified individually; no automatic grandfathering.
 - Test one pending, one verified, one rejected, and one resubmitted provider in a non-production environment.
