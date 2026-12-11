@@ -1579,3 +1579,20 @@ test("Stripe Payment Element validates before confirmation and safely handles re
   assert.ok(returnPage.includes("replaceChildren"));
   assert.doesNotMatch(returnPage, /sk_live_|pk_live_/);
 });
+
+
+test("public Romanian partner/provider/legal URLs are explicitly served by Worker assets", () => {
+  const secure = read("secure-entry.js");
+  for (const [route, asset] of [
+    ["/devino-partener", "/partner-werden.html"],
+    ["/inregistrare-furnizor", "/anbieter-register.html"],
+    ["/autentificare-furnizor", "/provider.html"],
+    ["/legal/termeni-furnizori", "/legal/anbieter-bedingungen.html"],
+    ["/legal/termeni-afiliere", "/legal/affiliate-bedingungen.html"],
+    ["/legal/date-identificare", "/legal/impressum.html"]
+  ]) {
+    assert.ok(secure.includes('["' + route + '", "' + asset + '"]'), route + " must resolve to " + asset);
+  }
+  assert.match(read("wrangler.jsonc"), /"run_worker_first": true/);
+  assert.match(secure, /env\.ASSETS\.fetch/);
+});
