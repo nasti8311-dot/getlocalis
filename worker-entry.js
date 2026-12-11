@@ -1073,12 +1073,15 @@ async function handleConsumerWithdrawal(request, env) {
       "<dt>" + safe(copy.experience) + "</dt><dd>" + safe(experience) + "</dd>" +
       "<dt>" + safe(copy.scope) + "</dt><dd>" + safe(labels) + "</dd>" +
       "<dt>" + safe(copy.declaration) + "</dt><dd></dd>" +
-      "<dt>" + safe(copy.statement) + "</dt><dd>" + safe(statement || copy.none) + "</dd>" +
+      "<dt>" + safe(copy.statement) + "</dt><dd>" + safe(statementStored || copy.none) + "</dd>" +
       "<dt>" + safe(copy.submitted) + "</dt><dd>" + safe(dateLabel) + "</dd></dl>" +
       "<p>" + safe(copy.disclaimer) + "</p><p>FiiViu · <a href='https://fiiviu.ro'>fiiviu.ro</a></p></div>";
 
     // The declaration is retained first. Email claims use conditional updates so a
     // repeated click cannot create multiple acknowledgements for the same request ID.
+    if (declaration.confirmation_email_id === "__SENDING__") {
+      return json({ success: false, pending: true, message: "Declaration received; acknowledgement is being processed." }, 202, { "Cache-Control": "no-store" });
+    }
     if (!declaration.confirmation_email_id) {
       const claim = await env.DB.prepare(
         "UPDATE consumer_withdrawal_declarations SET confirmation_email_id='__SENDING__' WHERE id=? AND confirmation_email_id IS NULL"
