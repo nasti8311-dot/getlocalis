@@ -58,7 +58,7 @@ For each decision record only:
 - Which activity-specific licences or evidence were checked, if applicable.
 - Concise decision rationale and any follow-up required.
 
-The application stores the decision, note, actor label and timestamp, plus a structured source label, public HTTPS URL, check date and optional expiry date linked to the decision event. URLs are stored without query strings or fragments. Do not put credentials, private portal links, identity documents or unnecessary personal data in a source URL. A single source entry is currently captured per decision; reviewers must describe any additional cross-checks concisely in the review note. Reviewer-specific identity and a separate escalation workflow are still not implemented.
+The application stores the decision, note, actor label and timestamp, plus a structured source label, public HTTPS URL, check date and optional expiry date linked to the decision event. URLs are stored without query strings or fragments. Do not put credentials, private portal links, identity documents or unnecessary personal data in a source URL. A single source entry is currently captured per decision; reviewers must describe any additional cross-checks concisely in the review note. Reviewer-specific identity and a separate escalation workflow are still not implemented. The application stores the URL as an audit reference only; it does not fetch, crawl, or certify the source content. The reviewer must independently open the authoritative register, confirm the record and capture the result in the review note. A syntactically valid public URL is not evidence that the underlying claim is true.
 
 ## 6. Re-checks and changes
 
