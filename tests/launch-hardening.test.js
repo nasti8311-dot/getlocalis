@@ -1390,9 +1390,13 @@ test("availability includes active capacity holds and paid finalization claims i
   const finalizerStart = worker.indexOf("export async function finalizePaidBooking");
   const finalizerEnd = worker.indexOf("async function sendProviderBookingNotification", finalizerStart);
   const finalizer = worker.slice(finalizerStart, finalizerEnd);
+  const terminalStateGuard = finalizer.indexOf("existingStatus");
   const claim = finalizer.indexOf("INSERT INTO offer_capacity_reservations");
   const bookingInsert = finalizer.indexOf("INSERT INTO bookings");
+  assert.ok(terminalStateGuard >= 0 && terminalStateGuard < claim, "cancelled/refunded bookings must not be reactivated by duplicate webhook events");
   assert.ok(claim >= 0 && bookingInsert > claim, "paid slot must be claimed before booking insert");
+  assert.match(finalizer, /cancellation_processing/);
+  assert.match(finalizer, /existingPaymentStatus==="refunded"/);
   assert.match(finalizer, /'manual_review'/);
   assert.match(finalizer, /status IN \('pending','manual_review'\)/);
   assert.match(finalizer, /status='consumed'/);
