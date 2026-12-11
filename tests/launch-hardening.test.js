@@ -434,20 +434,23 @@ test("marketplace checkout rejects invalid or past booking times", () => {
 });
 
 
-test("settlement release uses an atomic releasing claim and restores pending on failure", () => {
+test("settlement release uses an atomic timestamp claim and restores pending on failure", () => {
   const source = read("stripe-webhook.js");
-  assert.match(source, /settlement_status='releasing'/);
+  assert.doesNotMatch(source, /settlement_status='releasing'/);
+  assert.match(source, /settlement_last_attempt_at=CURRENT_TIMESTAMP/);
+  assert.match(source, /settlement_last_attempt_at<=datetime\('now','-15 minutes'\)/);
   assert.match(source, /WHERE id=\? AND settlement_status='pending' AND provider_transfer_id IS NULL AND settlement_test_transfer_id IS NULL/);
-  assert.match(source, /settlement_status='pending',settlement_error=.*WHERE id=\? AND settlement_status='releasing'/);
+  assert.match(source, /settlement_status='pending',settlement_error=.*WHERE id=\? AND settlement_status='pending'/);
   assert.match(source, /Idempotency-Key.*provider-transfer-\$\{paymentIntentId\}/s);
 });
 
 test("settlement release checks refunds before provider transfer", () => {
   const source = read("stripe-webhook.js");
-  const claim = source.indexOf("settlement_status='releasing'");
+  const claim = source.indexOf("settlement_last_attempt_at=CURRENT_TIMESTAMP");
   const transfer = source.indexOf("createProviderTransfer", claim);
   const refund = source.indexOf("Refund detected before provider transfer", claim);
   assert.ok(claim >= 0 && refund >= 0 && transfer > refund);
+});
 });
 
 
@@ -607,7 +610,7 @@ test("marketplace catalog and checkout require an active provider", () => {
 test("sandbox settlement rows with a test transfer are not reprocessed", () => {
   const source = read("stripe-webhook.js");
   assert.match(source, /settlement_status='pending'.*provider_transfer_id IS NULL.*settlement_test_transfer_id IS NULL/);
-  assert.match(source, /settlement_test_transfer_id IS NULL ORDER BY id ASC LIMIT 50/);
+  assert.ok(source.includes("settlement_test_transfer_id IS NULL AND (settlement_last_attempt_at IS NULL OR settlement_last_attempt_at<=datetime('now','-15 minutes')) ORDER BY id ASC LIMIT 50"));
 });
 
 
