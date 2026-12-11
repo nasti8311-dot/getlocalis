@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS consumer_withdrawal_declarations (
   submitted_at TEXT NOT NULL,
   confirmation_email_id TEXT,
   admin_notification_email_id TEXT,
+  provider_notification_email_id TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
