@@ -358,21 +358,51 @@ export default {
       return new Response("Admin UI asset is not configured.", { status: 503 });
     }
 
-    if (request.method === "GET" && url.pathname === "/anbieter/login") {
-      const target = new URL(request.url);
-      target.pathname = "/autentificare-furnizor";
-      return Response.redirect(target.toString(), 301);
-    }
-
-    if (request.method === "GET" && ["/anbieter/register","/anbieter/register/","/autentificare-furnizor","/anbieter/login","/anbieter/login/","/anbieter/dashboard","/anbieter/dashboard/","/anbieter/dashboard/buchungen","/anbieter/dashboard/buchungen/","/anbieter/angebote/neu","/anbieter/angebote/neu/","/legal/anbieter-bedingungen.html"].includes(url.pathname)) {
-      if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") return new Response("Anbieterportal ist nicht konfiguriert.", { status: 503 });
+    // Public partner/provider/legal pages are served explicitly by the Worker.
+    // The Worker is configured with run_worker_first=true, so do not rely on
+    // Pages _redirects for these paths: map every canonical and legacy URL to
+    // its existing asset while preserving the original query string.
+    const publicPageAssets = new Map([
+      ["/devino-partener", "/partner-werden.html"],
+      ["/partner-werden", "/partner-werden.html"],
+      ["/partner-werden.html", "/partner-werden.html"],
+      ["/inregistrare-furnizor", "/anbieter-register.html"],
+      ["/anbieter/register", "/anbieter-register.html"],
+      ["/anbieter/register/", "/anbieter-register.html"],
+      ["/anbieter-register.html", "/anbieter-register.html"],
+      ["/autentificare-furnizor", "/provider.html"],
+      ["/anbieter/login", "/provider.html"],
+      ["/anbieter/login/", "/provider.html"],
+      ["/anbieter/dashboard", "/provider.html"],
+      ["/anbieter/dashboard/", "/provider.html"],
+      ["/anbieter/dashboard/buchungen", "/provider.html"],
+      ["/anbieter/dashboard/buchungen/", "/provider.html"],
+      ["/anbieter/angebote/neu", "/provider.html"],
+      ["/anbieter/angebote/neu/", "/provider.html"],
+      ["/legal/termeni-furnizori", "/legal/anbieter-bedingungen.html"],
+      ["/legal/anbieter-bedingungen.html", "/legal/anbieter-bedingungen.html"],
+      ["/legal/termeni-afiliere", "/legal/affiliate-bedingungen.html"],
+      ["/legal/affiliate-bedingungen.html", "/legal/affiliate-bedingungen.html"],
+      ["/legal/date-identificare", "/legal/impressum.html"],
+      ["/legal/impressum.html", "/legal/impressum.html"]
+    ]);
+    if (request.method === "GET" && publicPageAssets.has(url.pathname)) {
+      if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") {
+        return new Response("Website-Seite ist nicht konfiguriert.", { status: 503 });
+      }
       const assetUrl = new URL(request.url);
-      assetUrl.pathname = url.pathname === "/legal/anbieter-bedingungen.html" ? "/legal/anbieter-bedingungen.html" : (url.pathname.startsWith("/anbieter/register") ? "/anbieter-register.html" : "/provider.html");
-      const assetResponse = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: "GET", headers: request.headers }));
+      assetUrl.pathname = publicPageAssets.get(url.pathname);
+      const assetResponse = await env.ASSETS.fetch(new Request(assetUrl.toString(), {
+        method: "GET",
+        headers: request.headers
+      }));
       const headers = new Headers(assetResponse.headers);
       headers.set("Cache-Control", "no-store");
-      headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-      return new Response(assetResponse.body, { status: assetResponse.status, statusText: assetResponse.statusText, headers });
+      return new Response(assetResponse.body, {
+        status: assetResponse.status,
+        statusText: assetResponse.statusText,
+        headers
+      });
     }
 
     if (url.pathname === "/api/booking" || url.pathname === "/api/cancel-booking" || url.pathname === "/api/booking-proof") {
