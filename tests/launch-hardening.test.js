@@ -451,7 +451,6 @@ test("settlement release checks refunds before provider transfer", () => {
   const refund = source.indexOf("Refund detected before provider transfer", claim);
   assert.ok(claim >= 0 && refund >= 0 && transfer > refund);
 });
-});
 
 
 test("worker JSON responses do not default to wildcard CORS", () => {
