@@ -1563,3 +1563,19 @@ test("admin UI uses a rate-limited HttpOnly session on the actual /admin route",
   assert.match(worker, /if \(origin && !allowed\.has\(origin\)\) return json\(\{ error: "Origin not allowed\." \}, 403\)/);
   assert.match(secure, /url\.pathname\.startsWith\("\/api\/admin\/"\)/);
 });
+
+
+test("Stripe Payment Element validates before confirmation and safely handles redirect returns", () => {
+  const checkout = read("index.html");
+  const returnPage = read("payment-return.html");
+  assert.ok(checkout.includes("stripeElements.submit()"));
+  assert.ok(checkout.includes("stripe.confirmPayment("));
+  assert.ok(checkout.includes('return_url: window.location.origin + "/payment-return.html"'));
+  assert.ok(returnPage.includes("payment_intent_client_secret"));
+  assert.ok(returnPage.includes('redirectStatus !== "succeeded"'));
+  assert.ok(returnPage.includes("/api/finalize-booking"));
+  assert.ok(returnPage.includes('credentials: "omit"'));
+  assert.ok(returnPage.includes('referrerPolicy: "no-referrer"'));
+  assert.ok(returnPage.includes("replaceChildren"));
+  assert.doesNotMatch(returnPage, /sk_live_|pk_live_/);
+});
