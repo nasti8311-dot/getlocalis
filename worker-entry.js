@@ -623,13 +623,13 @@ async function handleAdminProviderDirectory(request, env) {
       const sourceUrlInput = String(body.source_url || "").trim();
       if (!ref || !["verified","rejected"].includes(status)) return json({error:"Anbieter oder Prüfentscheidung ungültig."},400);
       if (note.length < 10) return json({error:"Bitte dokumentieren Sie die Prüfung mit mindestens 10 Zeichen."},400);
-      if (!sourceLabel || !sourceUrlInput || !/^\\d{4}-\\d{2}-\\d{2}$/.test(sourceCheckedAt)) return json({error:"Bitte Quelle, HTTPS-Link und Prüfdatum strukturiert erfassen."},400);
+      if (!sourceLabel || !sourceUrlInput || !/^\d{4}-\d{2}-\d{2}$/.test(sourceCheckedAt)) return json({error:"Bitte Quelle, HTTPS-Link und Prüfdatum strukturiert erfassen."},400);
       let sourceUrl;
       try {
         sourceUrl = new URL(sourceUrlInput);
         const host = sourceUrl.hostname.toLowerCase();
-        const isIpLiteral = /^(?:\\d{1,3}\\.){3}\\d{1,3}$/.test(host) || host.startsWith("[");
-        if (sourceUrl.protocol !== "https:" || sourceUrl.username || sourceUrl.password || !host || isIpLiteral || host === "localhost" || /\\.(?:localhost|local|internal|test|example|invalid)$/.test(host)) throw new Error("invalid");
+        const isIpLiteral = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) || host.startsWith("[");
+        if (sourceUrl.protocol !== "https:" || sourceUrl.username || sourceUrl.password || !host || isIpLiteral || host === "localhost" || /\.(?:localhost|local|internal|test|example|invalid)$/.test(host)) throw new Error("invalid");
         sourceUrl.search = "";
         sourceUrl.hash = "";
       } catch {
@@ -640,7 +640,7 @@ async function handleAdminProviderDirectory(request, env) {
       if (Number.isNaN(checkedDate.getTime()) || checkedDate.toISOString().slice(0,10) !== sourceCheckedAt || checkedDate > today) return json({error:"Das Prüfdatum ist ungültig oder liegt in der Zukunft."},400);
       if (sourceExpiresAt) {
         const expiresDate = new Date(sourceExpiresAt + "T00:00:00.000Z");
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(sourceExpiresAt) || Number.isNaN(expiresDate.getTime()) || expiresDate.toISOString().slice(0,10) !== sourceExpiresAt || sourceExpiresAt < sourceCheckedAt) return json({error:"Das Ablaufdatum ist ungültig oder liegt vor dem Prüfdatum."},400);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(sourceExpiresAt) || Number.isNaN(expiresDate.getTime()) || expiresDate.toISOString().slice(0,10) !== sourceExpiresAt || sourceExpiresAt < sourceCheckedAt) return json({error:"Das Ablaufdatum ist ungültig oder liegt vor dem Prüfdatum."},400);
       }
       const provider = await env.DB.prepare("SELECT provider_ref,verification_status FROM providers WHERE provider_ref=? LIMIT 1").bind(ref).first();
       if (!provider) return json({error:"Erlebnisanbieter nicht gefunden."},404);
@@ -4084,7 +4084,7 @@ async function handleProviderImageRead(request,env){
 async function notifyAdminExperienceSubmission(env, provider, experience, isUpdate) {
   try {
     const recipient = String(env.ADMIN_EXPERIENCE_EMAIL || env.ADMIN_BOOKING_EMAIL || "info@fiiviu.ro").trim();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)) throw new Error("Admin notification recipient is invalid.");
+    if (!/^[^\\s@]+@[^\\s@]+\.[^\\s@]+$/.test(recipient)) throw new Error("Admin notification recipient is invalid.");
     if (!env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not configured.");
     const title = String(experience?.title || "Erlebnis").trim();
     const subject = (isUpdate ? "Erlebnis zur erneuten Prüfung" : "Neues Erlebnis zur Freigabe") + " – " + title;
