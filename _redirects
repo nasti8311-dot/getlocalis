@@ -1,9 +1,17 @@
-# Romanian public URLs -> existing page files (internal rewrites)
+# Romanian public URLs -> existing page files / worker routes
 /inregistrare-furnizor /anbieter-register.html 200
 /devino-partener /partner-werden.html 200
+/autentificare-furnizor /anbieter/login 200
+/legal/termeni-furnizori /legal/anbieter-bedingungen.html 200
+/legal/termeni-afiliere /legal/affiliate-bedingungen.html 200
+/legal/date-identificare /legal/impressum.html 200
 
-# Preserve old URLs with permanent redirects
+# Preserve old public URLs with permanent redirects
 /anbieter/register /inregistrare-furnizor 301
 /anbieter-register.html /inregistrare-furnizor 301
 /partner-werden /devino-partener 301
 /partner-werden.html /devino-partener 301
+/anbieter/login /autentificare-furnizor 301
+/legal/anbieter-bedingungen.html /legal/termeni-furnizori 301
+/legal/affiliate-bedingungen.html /legal/termeni-afiliere 301
+/legal/impressum.html /legal/date-identificare 301
