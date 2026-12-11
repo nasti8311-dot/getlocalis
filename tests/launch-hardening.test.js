@@ -1486,3 +1486,13 @@ test("direct 20/80 webhook checkout is finalized only by the canonical webhook h
   assert.match(route, /else if \(!directPaymentModel\) \{[\s\S]*?ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
   assert.doesNotMatch(route, /else \{\s*ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
 });
+
+
+test("admin partner action handlers safely serialize provider-controlled strings", () => {
+  const admin = read("admin.html");
+  assert.match(admin, /function inlineArg\\(value\\)\\{return escapeHtml\\(JSON\\.stringify\\(String\\(value\\?\\?''\\)\\)\\);\\}/);
+  assert.match(admin, /openEdit\\(\\$\\{p\\.id\\},\\$\\{inlineArg\\(p\\.name\\)\\},\\$\\{inlineArg\\(p\\.type\\)\\}/);
+  assert.match(admin, /printQr\\(\\$\\{inlineArg\\(qr\\)\\},\\$\\{inlineArg\\(p\\.name\\)\\},\\$\\{inlineArg\\(p\\.partner_ref\\)\\}\\)/);
+  assert.match(admin, /generatePartnerLogin\\(\\$\\{inlineArg\\(p\\.partner_ref\\)\\},\\$\\{inlineArg\\(p\\.contact_email\\|\\|''\\)\\}\\)/);
+  assert.doesNotMatch(admin, /escapeJs\\(/);
+});
