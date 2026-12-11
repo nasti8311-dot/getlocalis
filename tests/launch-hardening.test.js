@@ -1369,7 +1369,7 @@ test("offer checkout reserves capacity atomically before creating a Stripe Payme
   assert.match(checkout, /body\.offerId=Number\.isInteger\(Number\(experience\.offer_id\)\)/);
   assert.match(marketplace, /INSERT INTO offer_capacity_reservations[\s\S]*?SELECT \?,\?,\?,\?,\?/);
   assert.match(marketplace, /datetime\('now','\+15 minutes'\)/);
-  assert.match(marketplace, /status IN \('pending','manual_review'\)/);
+  assert.match(marketplace, /status IN \('pending','manual_review','consumed'\)/);
   assert.match(marketplace, /function capacityForOfferDate\(experience,date\)/);
   assert.match(marketplace, /capacityOverrides\?\.\[date\]/);
   assert.match(checkout, /releaseOfferCapacityReservation\(env,capacityReservationBookingId\)/);
@@ -1399,7 +1399,7 @@ test("availability includes active capacity holds and paid finalization claims i
   assert.match(finalizer, /expires_at>CURRENT_TIMESTAMP/);
   assert.match(finalizer, /sameOfferByName/);
   assert.match(finalizer, /offerTitles/);
-  assert.match(finalizer, /b\\.payment_status='paid' OR b\\.status='confirmed'/);
+  assert.match(finalizer, /b\.payment_status='paid' OR b\.status='confirmed'/);
   assert.match(finalizer, /status IN \('pending','manual_review','consumed'\)/);
   assert.match(finalizer, /NOT EXISTS \(SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed'\)/);
   assert.match(finalizer, /payment_status<>'refunded'/);
