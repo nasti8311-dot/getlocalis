@@ -1363,7 +1363,10 @@ test("direct 20/80 webhook checkout is finalized only by the canonical webhook h
   const routeEnd = worker.indexOf('if (request.method === "POST" && url.pathname === "/api/create-payment-intent")', routeStart);
   assert.ok(routeStart >= 0 && routeEnd > routeStart);
   const route = worker.slice(routeStart, routeEnd);
-  assert.match(stripe, /else if \(directPaymentModel\) \{\s*\/\/ Stripe Connect settlement skipped[\s\S]*?await finalizePaidBooking\(env, paymentIntent\)/);
+  const directBranchStart = stripe.indexOf("} else if (directPaymentModel) {");
+  const directBranchEnd = stripe.indexOf("} else {", directBranchStart + 1);
+  assert.ok(directBranchStart >= 0 && directBranchEnd > directBranchStart);
+  assert.match(stripe.slice(directBranchStart, directBranchEnd), /await finalizePaidBooking\(env, paymentIntent\)/);
   assert.match(route, /else if \(!directPaymentModel\) \{[\s\S]*?ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
   assert.doesNotMatch(route, /else \{\s*ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
 });
