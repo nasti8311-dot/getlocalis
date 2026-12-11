@@ -1767,3 +1767,14 @@ test("provider verification requires a customer-facing contact email and feature
   assert.match(home, /id="featured-ranking-disclosure"/);
   assert.match(home, /Featured category cards are displayed in a fixed order/);
 });
+
+test("online withdrawal requires an explicit declaration and records that confirmation", () => {
+  const page = read("withdraw-contract.html");
+  const worker = read("worker-entry.js");
+  const migration = read("migrations/029_consumer_withdrawal_declarations.sql");
+  assert.match(page, /name="declarationConfirmed"[^>]*required/);
+  assert.match(page, /declarationConfirmed:data\.declarationConfirmed==="on"/);
+  assert.match(worker, /body\?\.declarationConfirmed !== true/);
+  assert.match(worker, /declaration_confirmed/);
+  assert.match(migration, /declaration_confirmed INTEGER NOT NULL DEFAULT 0/);
+});
