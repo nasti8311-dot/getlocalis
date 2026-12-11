@@ -99,6 +99,7 @@ async function recordRefundEvent(env,event){
     : ["charge.refund.updated","refund.created","refund.updated"].includes(event.type) && String(o.status||"").toLowerCase()==="succeeded";
   if(refundSucceeded&&paymentIntentId){
     await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='paid'").bind(paymentIntentId).run();
+    await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND status IN ('pending','manual_review','consumed')").bind(paymentIntentId).run();
   }
   if(!env.STRIPE_SECRET_KEY)return;
   const chargeId=["charge.refunded","charge.refund.updated"].includes(event.type)?String(o.id||"").trim():String(o.charge||"").trim();
