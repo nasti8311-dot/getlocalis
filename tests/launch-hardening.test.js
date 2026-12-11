@@ -1356,6 +1356,54 @@ test("settlement claims use only schema-supported states and recover stale attem
 });
 
 
+test("offer checkout reserves capacity atomically before creating a Stripe PaymentIntent", () => {
+  const marketplace = read("marketplace-entry.js");
+  const worker = read("worker-entry.js");
+  const start = marketplace.indexOf("async function createMarketplacePaymentIntent");
+  const end = marketplace.indexOf("function normalizeMarketplaceBookingTime", start);
+  const checkout = marketplace.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(checkout, /reserveOfferCapacity\(env/);
+  assert.match(checkout, /capacityHoldRequired=true/);
+  assert.match(marketplace, /INSERT INTO offer_capacity_reservations[\s\S]*?SELECT \?,\?,\?,\?,\?/);
+  assert.match(marketplace, /datetime\('now','\+15 minutes'\)/);
+  assert.match(marketplace, /status IN \('pending','manual_review'\)/);
+  assert.match(checkout, /releaseOfferCapacityReservation\(env,capacityReservationBookingId\)/);
+  assert.match(worker, /metadata\[capacity_hold_required\]/);
+});
+
+test("availability includes active capacity holds and paid finalization claims its slot before booking insert", () => {
+  const marketplace = read("marketplace-entry.js");
+  const availabilityStart = marketplace.indexOf("async function handleOfferAvailability");
+  const availabilityEnd = marketplace.indexOf("function offerDateAllowed", availabilityStart);
+  const availability = marketplace.slice(availabilityStart, availabilityEnd);
+  assert.ok(availabilityStart >= 0 && availabilityEnd > availabilityStart);
+  assert.match(availability, /countActiveOfferReservationGuests/);
+
+  const worker = read("worker-entry.js");
+  const finalizerStart = worker.indexOf("export async function finalizePaidBooking");
+  const finalizerEnd = worker.indexOf("async function sendProviderBookingNotification", finalizerStart);
+  const finalizer = worker.slice(finalizerStart, finalizerEnd);
+  const claim = finalizer.indexOf("INSERT INTO offer_capacity_reservations");
+  const bookingInsert = finalizer.indexOf("INSERT INTO bookings");
+  assert.ok(claim >= 0 && bookingInsert > claim, "paid slot must be claimed before booking insert");
+  assert.match(finalizer, /status='manual_review'/);
+  assert.match(finalizer, /status IN \('pending','manual_review'\)/);
+  assert.match(finalizer, /status='consumed'/);
+  assert.match(finalizer, /expires_at>CURRENT_TIMESTAMP/);
+});
+
+test("capacity reservation migration is applied before the production Worker deploy", () => {
+  const migration = read("migrations/025_offer_capacity_reservations.sql");
+  assert.match(migration, /booking_id TEXT PRIMARY KEY/);
+  assert.match(migration, /CHECK \(guests > 0\)/);
+  assert.match(migration, /'pending','consumed','released','manual_review'/);
+  const apply = read(".github/workflows/apply-booking-email-migration.yml");
+  assert.match(apply, /migrations\/025_offer_capacity_reservations\.sql/);
+  const deploy = read(".github/workflows/deploy-production.yml");
+  assert.match(deploy, /SELECT booking_id,payment_intent_id,offer_id,booking_date,booking_time,guests,status,expires_at FROM offer_capacity_reservations LIMIT 0/);
+});
+
 test("direct 20/80 webhook checkout is finalized only by the canonical webhook handler", () => {
   const worker = read("worker-entry.js");
   const stripe = read("stripe-webhook.js");
