@@ -1753,3 +1753,13 @@ test("public offers require an approved trader self-certification and complete l
   assert.match(worker, /Number\(provider\.trader_self_certified\) !== 1/);
   assert.match(worker, /verification_status='pending'/);
 });
+
+test("provider verification requires a customer-facing contact email and featured ranking disclosure", () => {
+  const worker = read("worker-entry.js");
+  const marketplace = read("marketplace-entry.js");
+  const home = read("index.html");
+  assert.match(worker, /"contact_email","registered_address"/);
+  assert.match(marketplace, /trim\(COALESCE\(p\.contact_email,''\)\)<>''/);
+  assert.match(home, /id="featured-ranking-disclosure"/);
+  assert.match(home, /Featured category cards are displayed in a fixed order/);
+});
