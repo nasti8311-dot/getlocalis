@@ -72,3 +72,11 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/026_provider_login_rate_limits.sql
+
+      - name: Create consumer withdrawal declaration ledger
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/027_consumer_withdrawal_declarations.sql
