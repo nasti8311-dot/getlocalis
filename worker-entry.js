@@ -4792,6 +4792,7 @@ async function handleConsumerWithdrawal(request, env) {
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || customerEmail.length > 254 ||
         bookingId.length < 2 || bookingId.length > 100 ||
         !["both", "fiiviu_service", "provider_service"].includes(contractScope) ||
+        body?.declarationConfirmed !== true ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestId)) {
       return json({ error: "Please check the required details." }, 400);
     }
@@ -4806,9 +4807,9 @@ async function handleConsumerWithdrawal(request, env) {
     const submittedAt = new Date().toISOString();
     await env.DB.prepare(`
       INSERT OR IGNORE INTO consumer_withdrawal_declarations
-        (id,booking_id,customer_name,customer_email,contract_scope,statement,language,submitted_at)
-      VALUES (?,?,?,?,?,?,?,?)
-    `).bind(requestId, bookingId, customerName, customerEmail, contractScope, statement, language, submittedAt).run();
+        (id,booking_id,customer_name,customer_email,contract_scope,statement,language,declaration_confirmed,submitted_at)
+      VALUES (?,?,?,?,?,?,?,?,?)
+    `).bind(requestId, bookingId, customerName, customerEmail, contractScope, statement, language, 1, submittedAt).run();
 
     const declaration = await env.DB.prepare(
       "SELECT * FROM consumer_withdrawal_declarations WHERE id=? LIMIT 1"
@@ -4818,7 +4819,7 @@ async function handleConsumerWithdrawal(request, env) {
         declaration.customer_name !== customerName ||
         declaration.contract_scope !== contractScope ||
         declaration.statement !== statement ||
-        declaration.language !== language) {
+        declaration.language !== language || Number(declaration.declaration_confirmed) !== 1) {
       return json({ error: "This withdrawal reference cannot be used." }, 409);
     }
 
