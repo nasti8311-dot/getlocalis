@@ -165,6 +165,11 @@ test("homepage sends no client-priced amount and preserves the source offer ID",
   assert.doesNotMatch(html, /currency: "eur"/);
   assert.match(html, /<html lang="ro">/);
   assert.match(html, /params\.get\("lang"\) \|\| "ro"/);
+  assert.match(html, /id="legal-acceptance" required/);
+  assert.match(html, /privacy_checkout_notice:/);
+  assert.match(html, /privacy_checkout_notice: 'Informații despre prelucrarea datelor tale personale/);
+  assert.doesNotMatch(html, /legal_acceptance:[^\n]*Politica de confidențialitate/);
+  assert.match(html, /pay_book: "Plătește 20% acum – comandă cu obligație de plată"/);
 });
 
 test("provider self-registration requires explicit contract acceptance and stores v1.2 evidence", () => {
