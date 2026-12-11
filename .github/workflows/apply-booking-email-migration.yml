@@ -64,3 +64,11 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/025_offer_capacity_reservations.sql
+
+      - name: Create provider login rate-limit ledger
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/026_provider_login_rate_limits.sql
