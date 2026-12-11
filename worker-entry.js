@@ -10,6 +10,13 @@ const DEFAULT_APP_URL = "https://fiiviu.ro";
 const CANCELLATION_HOURS = 24;
 const BOOKING_TIME_ZONE = "Europe/Bucharest";
 
+function stripeSecretMode(value) {
+  const key = String(value || "").trim();
+  if (/^sk_test_[A-Za-z0-9]+$/.test(key)) return "test";
+  if (/^sk_live_[A-Za-z0-9]+$/.test(key)) return "live";
+  return null;
+}
+
 export { authenticateProviderSession, providerSessionFromRequest, getCancellationState, parseBookingDateTime };
 
 export default {
@@ -129,8 +136,9 @@ export default {
           return json({ error: "paymentIntentId and clientSecret are required." }, 400);
         }
 
-        if (!env.DB || !env.STRIPE_SECRET_KEY) {
-          return json({ error: "Booking finalization is not configured." }, 500);
+        const configuredStripeMode = stripeSecretMode(env.STRIPE_SECRET_KEY);
+        if (!env.DB || !configuredStripeMode) {
+          return json({ error: "Booking finalization is not configured with a valid Stripe secret key." }, 500);
         }
 
         const paymentIntent = await stripeGet(
@@ -149,7 +157,11 @@ export default {
           return json({ error: "Payment confirmation credentials do not match." }, 403);
         }
 
-        const configuredTestMode = String(env.STRIPE_SECRET_KEY || "").startsWith("sk_test_");
+        if (typeof paymentIntent?.livemode !== "boolean" ||
+            paymentIntent.livemode !== (configuredStripeMode === "live")) {
+          return json({ error: "PaymentIntent Stripe mode does not match the configured account." }, 409);
+        }
+        const configuredTestMode = configuredStripeMode === "test";
         const validProviderConnectAccount = /^acct_[A-Za-z0-9]+$/.test(
           String(paymentIntent?.metadata?.provider_connect_account_id || "")
         );
@@ -221,8 +233,9 @@ export default {
           const event = JSON.parse(body);
           if (event?.type === "payment_intent.succeeded") {
             const stripeSecretKey = String(env.STRIPE_SECRET_KEY || "").trim();
-            const configuredTestMode = stripeSecretKey.startsWith("sk_test_");
-            const eventIsTestMode = event?.livemode === false;
+            const configuredMode = stripeSecretMode(stripeSecretKey);
+            const eventHasValidMode = typeof event?.livemode === "boolean";
+            const eventIsLiveMode = event?.livemode === true;
 
             // Safety guard: never finalize a live event while the Worker is
             // configured with test credentials, or vice versa.
@@ -231,10 +244,10 @@ export default {
             const isFiiViuCheckout =
               String(paymentIntent?.metadata?.fiiviu_checkout || "") === "1" &&
               String(paymentIntent?.metadata?.booking_id || "").startsWith("FV-") &&
-              (configuredTestMode || directPaymentModel ||
+              (configuredMode !== null || directPaymentModel ||
                 /^acct_[A-Za-z0-9]+$/.test(String(paymentIntent?.metadata?.provider_connect_account_id || "")));
 
-            if (configuredTestMode !== eventIsTestMode) {
+            if (!configuredMode || !eventHasValidMode || (configuredMode === "live") !== eventIsLiveMode) {
               console.error("FiiViu Stripe mode mismatch; booking finalization skipped", {
                 configuredTestMode,
                 eventIsTestMode,
@@ -282,8 +295,8 @@ export default {
         data.meetingLongitude = data.meetingLongitude || "";
         data.providerConnectAccountId = data.providerConnectAccountId || "";
 
-        if (!env.STRIPE_SECRET_KEY) {
-          return json({error:"Stripe secret not configured"},500);
+        if (!stripeSecretMode(env.STRIPE_SECRET_KEY)) {
+          return json({error:"A valid Stripe secret key is not configured."},500);
         }
 
         // This worker is called internally by marketplace-entry.js, which has
