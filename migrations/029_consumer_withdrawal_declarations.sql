@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS consumer_withdrawal_declarations (
   contract_scope TEXT NOT NULL CHECK (contract_scope IN ('both','fiiviu_service','provider_service')),
   statement TEXT NOT NULL DEFAULT '',
   language TEXT NOT NULL DEFAULT 'ro',
+  declaration_confirmed INTEGER NOT NULL DEFAULT 0 CHECK (declaration_confirmed IN (0,1)),
   submitted_at TEXT NOT NULL,
   confirmation_email_id TEXT,
   admin_notification_email_id TEXT,
