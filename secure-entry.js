@@ -393,7 +393,9 @@ export default {
       ["/legal/politica-cookie", "/legal/politica-cookie.html"],
       ["/legal/politica-cookie.html", "/legal/politica-cookie.html"],
       ["/retragere-contract", "/withdraw-contract.html"],
-      ["/withdraw-contract.html", "/withdraw-contract.html"]
+      ["/withdraw-contract.html", "/withdraw-contract.html"],
+      ["/booking.html", "/booking.html"],
+      ["/booking-verification.html", "/booking-verification.html"]
     ]);
     if (request.method === "GET" && publicPageAssets.has(url.pathname)) {
       if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") {
