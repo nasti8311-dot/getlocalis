@@ -485,6 +485,12 @@ async function handleAdminExperiences(request,env){
       const body=await request.json().catch(()=>({})),id=Number(body.id);
       if(!Number.isInteger(id)||id<1)return json({error:"Ungültige Erlebnis-ID."},400);
       const allowed={title:"TEXT",description:"TEXT",category:"TEXT",price_cents:"INTEGER",currency:"TEXT",active:"INTEGER",approval_status:"TEXT",pay_on_site_card:"INTEGER",pay_on_site_cash:"INTEGER"};
+      if(body.approval_status==="approved"||Number(body.active)===1){
+        const owner=await env.DB.prepare("SELECT p.verification_status,p.active FROM offers o JOIN providers p ON p.provider_ref=o.provider_ref WHERE o.id=? LIMIT 1").bind(id).first();
+        const verification=String(owner?.verification_status||"legacy_unverified");
+        if(!owner||Number(owner.active)!==1)return json({error:"Anbieter ist nicht aktiv."},409);
+        if(!["verified","legacy_unverified"].includes(verification))return json({error:"Die Anbieterfirma muss vor der Veröffentlichung verifiziert werden."},409);
+      }
       const sets=[],values=[];
       for(const [key] of Object.entries(allowed)){
         if(!Object.prototype.hasOwnProperty.call(body,key))continue;
@@ -521,7 +527,7 @@ async function handleAdminExperienceApprovals(request,env){
   try{await ensureProviderRegistrationSchema(env);await ensureOffersTable(env);
     if(request.method==="GET"){const rows=await env.DB.prepare("SELECT o.*,p.name AS provider_name,p.active AS provider_active FROM offers o LEFT JOIN providers p ON p.provider_ref=o.provider_ref WHERE o.approval_status='pending' ORDER BY o.id ASC").all();return json({experiences:rows.results||[]});}
     if(request.method==="POST"){const body=await request.json().catch(()=>({})),id=Number(body.id),action=String(body.action||"");if(!Number.isInteger(id)||id<1)return json({error:"Ungültige Erlebnis-ID."},400);
-      if(action==="approve"){const result=await env.DB.prepare("UPDATE offers SET approval_status='approved',active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND approval_status='pending'").bind(id).run();if(!Number(result.meta?.changes||0))return json({error:"Erlebnis nicht gefunden oder bereits bearbeitet."},404);return json({success:true,approved:true});}
+      if(action==="approve"){const result=await env.DB.prepare("UPDATE offers SET approval_status='approved',active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND approval_status='pending' AND EXISTS (SELECT 1 FROM providers p WHERE p.provider_ref=offers.provider_ref AND p.active=1 AND COALESCE(p.verification_status,'legacy_unverified') IN ('verified','legacy_unverified'))").bind(id).run();if(!Number(result.meta?.changes||0)){const provider=await env.DB.prepare("SELECT p.verification_status FROM offers o JOIN providers p ON p.provider_ref=o.provider_ref WHERE o.id=?").bind(id).first();if(provider&&String(provider.verification_status||"legacy_unverified")==="pending")return json({error:"Die Anbieterfirma muss zuerst im Anbieterprofil verifiziert werden."},409);if(provider&&String(provider.verification_status||"legacy_unverified")==="rejected")return json({error:"Die Anbieterprüfung wurde abgelehnt. Das Angebot kann nicht veröffentlicht werden."},409);return json({error:"Erlebnis nicht gefunden, Anbieter inaktiv oder bereits bearbeitet."},404);}return json({success:true,approved:true});}
       if(action==="reject"){const result=await env.DB.prepare("UPDATE offers SET approval_status='rejected',active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND approval_status='pending'").bind(id).run();if(!Number(result.meta?.changes||0))return json({error:"Erlebnis nicht gefunden oder bereits bearbeitet."},404);return json({success:true,rejected:true});}
       return json({error:"Unbekannte Aktion."},400);}
     return json({error:"Method Not Allowed"},405);
@@ -3433,10 +3439,23 @@ async function handleProviderRegistration(request,env){
     const cuiRaw=String(body.cui||"").trim().toUpperCase().replace(/\s+/g,"");
     const cui=cuiRaw.replace(/^RO/,"");
     const representativeName=String(body.representative_name||"").trim().slice(0,160);
+    const registeredAddress=String(body.registered_address||"").trim().slice(0,240);
+    const registeredPostalCode=String(body.registered_postal_code||"").trim().slice(0,20);
+    const registeredCity=String(body.registered_city||"").trim().slice(0,100);
+    const registeredCountry=String(body.registered_country||"").trim().slice(0,80);
+    const businessPhone=String(body.business_phone||"").trim().slice(0,40);
+    const tradeRegisterNumber=String(body.trade_register_number||"").trim().slice(0,80);
+    const vatNumber=String(body.vat_number||"").trim().toUpperCase().slice(0,24);
+    const traderSelfCertified=body.trader_self_certified===true;
     const email=String(body.email||"").trim().toLowerCase();
     const password=String(body.password||"");
-    if(!companyName||!representativeName||!email||!cui)return json({error:"Completați toate câmpurile obligatorii."},400);
+    if(!companyName||!representativeName||!registeredAddress||!registeredPostalCode||!registeredCity||!registeredCountry||!businessPhone||!tradeRegisterNumber||!email||!cui)return json({error:"Completați toate câmpurile obligatorii."},400);
     if(!/^\d{2,10}$/.test(cui))return json({error:"Introduceți un CUI românesc valid, format din 2 până la 10 cifre."},400);
+    if(registeredAddress.length<6||registeredPostalCode.length<3||registeredCity.length<2||registeredCountry.length<2)return json({error:"Completați o adresă comercială validă."},400);
+    if(!/^[+0-9() .-]{7,40}$/.test(businessPhone)||businessPhone.replace(/\D/g,"").length<7)return json({error:"Introduceți un număr de telefon valid."},400);
+    if(!/^[A-Za-z0-9./ -]{3,80}$/.test(tradeRegisterNumber))return json({error:"Introduceți numărul de înregistrare la Registrul Comerțului."},400);
+    if(vatNumber&&!/^(RO)?[0-9A-Z-]{2,22}$/.test(vatNumber))return json({error:"Numărul TVA nu este valid."},400);
+    if(!traderSelfCertified)return json({error:"Trebuie să confirmați declarația privind legalitatea serviciilor oferite."},400);
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return json({error:"Introduceți o adresă de e-mail validă."},400);
     if(password.length<12||password.length>128)return json({error:"Parola trebuie să conțină între 12 și 128 de caractere."},400);
     if(body.accept_contract!==true)return json({error:"Trebuie să acceptați în mod explicit contractul de parteneriat și condițiile privind comisionul."},400);
@@ -3462,9 +3481,10 @@ async function handleProviderRegistration(request,env){
     const contractHash=await hashProviderSession(contractSnapshot);
     const contractLogId=crypto.randomUUID();
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO providers (provider_ref,name,contact_email,company_name,cui,representative_name,active) VALUES (?,?,?,?,?,?,1)").bind(providerRef,companyName,email,companyName,cui,representativeName),
+      env.DB.prepare("INSERT INTO providers (provider_ref,name,contact_email,company_name,cui,representative_name,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number,vat_number,trader_self_certified,verification_status,verification_submitted_at,active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,'pending',?,1)").bind(providerRef,companyName,email,companyName,cui,representativeName,registeredAddress,registeredPostalCode,registeredCity,registeredCountry,businessPhone,tradeRegisterNumber,vatNumber||null,acceptedAt),
       env.DB.prepare("INSERT INTO provider_accounts (provider_ref,email,password_salt,password_hash,active,updated_at) VALUES (?,?,?,?,1,CURRENT_TIMESTAMP)").bind(providerRef,email,salt,passwordHash),
-      env.DB.prepare("INSERT INTO vendor_contract_logs (id,provider_ref,accepted_at,ip_address,user_agent,contract_version,contract_sha256) VALUES (?,?,?,?,?,?,?)").bind(contractLogId,providerRef,acceptedAt,ipAddress,userAgent,contractVersion,contractHash)
+      env.DB.prepare("INSERT INTO vendor_contract_logs (id,provider_ref,accepted_at,ip_address,user_agent,contract_version,contract_sha256) VALUES (?,?,?,?,?,?,?)").bind(contractLogId,providerRef,acceptedAt,ipAddress,userAgent,contractVersion,contractHash),
+      env.DB.prepare("INSERT INTO provider_verification_events (id,provider_ref,status,note,actor,created_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(crypto.randomUUID(),providerRef,"pending","Registrierung mit Unternehmensdaten und Selbstzertifizierung eingereicht.","provider_registration")
     ]);
     let emailSent=false;
     try{
@@ -3487,7 +3507,7 @@ async function handleProviderRegistration(request,env){
     }catch(mailError){
       console.error("Provider contract email delivery failed",{providerRef,code:mailError?.code||"EMAIL_SEND_FAILED",message:mailError?.message||""});
     }
-    return json({success:true,providerRef,emailSent,contractVersion,contractAcceptedAt:acceptedAt,message:emailSent?"Înregistrarea a fost finalizată, iar contractul de parteneriat acceptat a fost trimis în format PDF.":"Contul și acceptarea contractului au fost înregistrate, dar trimiterea contractului PDF prin e-mail a eșuat. Contactați info@fiiviu.ro."},201);
+    return json({success:true,providerRef,emailSent,contractVersion,contractAcceptedAt:acceptedAt,verificationStatus:"pending",message:emailSent?"Înregistrarea a fost primită. Publicarea ofertelor va fi disponibilă după verificarea datelor companiei; contractul acceptat a fost trimis în format PDF.":"Înregistrarea și acceptarea contractului au fost salvate, dar e-mailul PDF nu a putut fi trimis. Publicarea ofertelor rămâne blocată până la verificarea companiei. Contactați info@fiiviu.ro."},201);
   }catch(error){
     console.error("Provider self-registration failed",{message:error?.message||"unknown"});
     return json({error:error?.message||"Înregistrarea a eșuat."},500);
@@ -3591,10 +3611,13 @@ async function ensureProviderRegistrationSchema(env){
   const offerRows=await env.DB.prepare("PRAGMA table_info(offers)").all();
   const offerColumns=new Set((offerRows.results||[]).map(row=>String(row.name||"")));
   const logTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='vendor_contract_logs' LIMIT 1").first();
-  const missing=["company_name","cui","representative_name"].filter(name=>!providerColumns.has(name));
+  const requiredProviderColumns=["company_name","cui","representative_name","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number","vat_number","trader_self_certified","verification_status","verification_submitted_at","verification_reviewed_at","verification_reviewed_by","verification_note"];
+  const missing=requiredProviderColumns.filter(name=>!providerColumns.has(name));
   for(const name of ["pay_on_site_cash","pay_on_site_card"])if(!offerColumns.has(name))missing.push("offers."+name);
   if(!logTable)missing.push("vendor_contract_logs");
-  if(missing.length)throw new Error("Provider registration schema is incomplete. Apply migration 018_provider_self_registration_contracts.sql. Missing: "+missing.join(", "));
+  const verificationTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='provider_verification_events' LIMIT 1").first();
+  if(!verificationTable)missing.push("provider_verification_events");
+  if(missing.length)throw new Error("Provider registration / verification schema is incomplete. Apply migrations 018 and 027. Missing: "+missing.join(", "));
 }
 
 async function handleProviderLogin(request,env){
