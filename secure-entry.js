@@ -1,6 +1,7 @@
 import marketplaceWorker from "./marketplace-entry.js";
 import adminWorker from "./worker-entry.js";
 import { handleStripeWebhook, releaseDueProviderSettlements } from "./stripe-webhook.js";
+import { translatePendingOffers } from "./worker.js";
 
 function getAdminCors(request, env) {
   const origin = String(request.headers.get("Origin") || "").trim();
@@ -198,7 +199,17 @@ function applyApiSecurityHeaders(response, request, env, restrictCors = false) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    try { await releaseDueProviderSettlements(env); } catch (error) { console.error("FiiViu settlement cron failed", error); }
+    try {
+      await releaseDueProviderSettlements(env);
+    } catch (error) {
+      console.error("FiiViu settlement cron failed", error);
+    }
+    try {
+      const result = await translatePendingOffers(env, 3);
+      if (result.scanned) console.log("FiiViu background offer translations", result);
+    } catch (error) {
+      console.error("FiiViu offer translation cron failed", error);
+    }
   },
 
   async fetch(request, env, ctx) {
