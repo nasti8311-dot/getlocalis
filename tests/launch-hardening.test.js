@@ -1490,9 +1490,9 @@ test("direct 20/80 webhook checkout is finalized only by the canonical webhook h
 
 test("admin partner action handlers safely serialize provider-controlled strings", () => {
   const admin = read("admin.html");
-  assert.match(admin, /function inlineArg\\(value\\)\\{return escapeHtml\\(JSON\\.stringify\\(String\\(value\\?\\?''\\)\\)\\);\\}/);
-  assert.match(admin, /openEdit\\(\\$\\{p\\.id\\},\\$\\{inlineArg\\(p\\.name\\)\\},\\$\\{inlineArg\\(p\\.type\\)\\}/);
-  assert.match(admin, /printQr\\(\\$\\{inlineArg\\(qr\\)\\},\\$\\{inlineArg\\(p\\.name\\)\\},\\$\\{inlineArg\\(p\\.partner_ref\\)\\}\\)/);
-  assert.match(admin, /generatePartnerLogin\\(\\$\\{inlineArg\\(p\\.partner_ref\\)\\},\\$\\{inlineArg\\(p\\.contact_email\\|\\|''\\)\\}\\)/);
-  assert.doesNotMatch(admin, /escapeJs\\(/);
+  assert.ok(admin.includes("function inlineArg(value){return escapeHtml(JSON.stringify(String(value??'')));}"));
+  assert.ok(admin.includes("openEdit(${p.id},${inlineArg(p.name)},${inlineArg(p.type)}"));
+  assert.ok(admin.includes("printQr(${inlineArg(qr)},${inlineArg(p.name)},${inlineArg(p.partner_ref)})"));
+  assert.ok(admin.includes("generatePartnerLogin(${inlineArg(p.partner_ref)},${inlineArg(p.contact_email||'')})"));
+  assert.ok(!admin.includes("escapeJs("));
 });
