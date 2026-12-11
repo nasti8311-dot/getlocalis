@@ -1769,7 +1769,7 @@ export async function finalizePaidBooking(
 
     const offerId=Number(metadata.offer_id||0);
     if(Number.isInteger(offerId)&&offerId>0){
-      const offer=await env.DB.prepare("SELECT capacity,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
+      const offer=await env.DB.prepare("SELECT title,title_en,title_ro,capacity,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
       if(offer&&Number(offer.active)===1){
         let capacity=Number(offer.capacity);
         const targetDate=normalizeCapacityBookingDate(metadata.booking_date);
@@ -1790,10 +1790,21 @@ export async function finalizePaidBooking(
               expires_at=CASE WHEN offer_capacity_reservations.status='consumed' THEN offer_capacity_reservations.expires_at ELSE '9999-12-31 23:59:59' END,
               updated_at=CURRENT_TIMESTAMP
           `).bind(bookingId,paymentIntent.id,offerId,targetDate,targetTime,guests).run();
-          const bookedRows=await env.DB.prepare("SELECT guests,booking_date,booking_time,customer_language,payment_status,status FROM bookings WHERE offer_id=? AND payment_status='paid' AND status NOT IN ('cancelled','canceled','refunded') AND payment_intent_id<>?").bind(offerId,paymentIntent.id).all();
+          const offerTitles=[offer.title,offer.title_en,offer.title_ro]
+            .map(value=>String(value||"").trim().toLowerCase().replace(/\\s+/g," "))
+            .filter(Boolean);
+          const bookedRows=await env.DB.prepare("SELECT guests,booking_date,booking_time,customer_language,payment_status,status,offer_id,experience_name FROM bookings WHERE (payment_status='paid' OR status='confirmed') AND status NOT IN ('cancelled','canceled','refunded') AND payment_intent_id<>?").bind(paymentIntent.id).all();
           const booked=(bookedRows.results||[]).reduce((sum,row)=>{
             if(normalizeCapacityBookingDate(row?.booking_date,row?.customer_language)!==targetDate)return sum;
             if(normalizeCapacityBookingTime(row?.booking_time)!==targetTime)return sum;
+            const bookingOfferId=Number(row?.offer_id||0);
+            const sameOfferById=Number.isInteger(bookingOfferId)&&bookingOfferId>0&&bookingOfferId===offerId;
+            const bookingName=String(row?.experience_name||"").trim().toLowerCase().replace(/\\s+/g," ");
+            const sameOfferByName=offerTitles.some(title=>bookingName && (
+              bookingName===title || bookingName.startsWith(title+" ·") ||
+              bookingName.startsWith(title+" -") || bookingName.includes(title)
+            ));
+            if(!sameOfferById&&!sameOfferByName)return sum;
             return sum+Math.max(0,Number(row?.guests||0));
           },0);
           const activeHolds=await env.DB.prepare("SELECT COALESCE(SUM(guests),0) AS guests FROM offer_capacity_reservations WHERE offer_id=? AND booking_date=? AND booking_time=? AND status IN ('pending','manual_review') AND expires_at>CURRENT_TIMESTAMP AND booking_id<>?")
