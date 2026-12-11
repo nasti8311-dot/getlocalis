@@ -385,6 +385,13 @@ export default {
       ["/legal/affiliate-bedingungen.html", "/legal/affiliate-bedingungen.html"],
       ["/legal/date-identificare", "/legal/impressum.html"],
       ["/legal/impressum.html", "/legal/impressum.html"],
+      ["/legal/termeni-conditii", "/legal/termeni-si-conditii.html"],
+      ["/legal/termeni-si-conditii", "/legal/termeni-si-conditii.html"],
+      ["/legal/termeni-si-conditii.html", "/legal/termeni-si-conditii.html"],
+      ["/legal/politica-de-confidentialitate", "/legal/politica-de-confidentialitate.html"],
+      ["/legal/politica-de-confidentialitate.html", "/legal/politica-de-confidentialitate.html"],
+      ["/legal/politica-cookie", "/legal/politica-cookie.html"],
+      ["/legal/politica-cookie.html", "/legal/politica-cookie.html"],
       ["/retragere-contract", "/withdraw-contract.html"],
       ["/withdraw-contract.html", "/withdraw-contract.html"]
     ]);
