@@ -99,8 +99,8 @@ async function handlePublicOffers(request,env){
   try{
     await ensureExperiencesTable(env);
     await ensureOffersTable(env);
-    const legacy=await env.DB.prepare("SELECT o.id,o.provider_ref,p.name AS provider_name,o.title,o.title_en,o.title_ro,o.description,o.description_en,o.description_ro,o.price_cents,o.currency,o.capacity,o.available_times,o.meeting_point_name,o.meeting_point_name_en,o.meeting_point_name_ro,o.meeting_address,o.meeting_city,o.meeting_country,o.meeting_instructions,o.meeting_instructions_en,o.meeting_instructions_ro,o.arrival_minutes_before,o.category,o.image_url,o.gallery_urls,o.duration,o.guide_language,o.pay_on_site_card,o.pay_on_site_cash,o.active FROM offers o INNER JOIN providers p ON p.provider_ref=o.provider_ref AND p.active=1 WHERE o.active=1 ORDER BY o.id DESC").all();
-    const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_connect_account_id,e.provider_name,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_address,e.meeting_city,e.meeting_country,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published' ORDER BY e.id DESC").all();
+    const legacy=await env.DB.prepare("SELECT o.id,o.provider_ref,p.name AS provider_name,p.company_name,p.cui,p.contact_email,p.phone,p.registered_address,p.registered_postal_code,p.registered_city,p.registered_country,p.business_phone,p.trade_register_number,p.vat_number,p.trader_self_certified,p.verification_status,o.title,o.title_en,o.title_ro,o.description,o.description_en,o.description_ro,o.price_cents,o.currency,o.capacity,o.available_times,o.meeting_point_name,o.meeting_point_name_en,o.meeting_point_name_ro,o.meeting_address,o.meeting_city,o.meeting_country,o.meeting_instructions,o.meeting_instructions_en,o.meeting_instructions_ro,o.arrival_minutes_before,o.category,o.image_url,o.gallery_urls,o.duration,o.guide_language,o.pay_on_site_card,o.pay_on_site_cash,o.active FROM offers o INNER JOIN providers p ON p.provider_ref=o.provider_ref AND p.active=1 AND p.verification_status='verified' WHERE o.active=1 ORDER BY o.id DESC").all();
+    const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_connect_account_id,e.provider_name,p.company_name,p.cui,p.contact_email,p.phone,p.registered_address,p.registered_postal_code,p.registered_city,p.registered_country,p.business_phone,p.trade_register_number,p.vat_number,p.trader_self_certified,p.verification_status,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_address,e.meeting_city,e.meeting_country,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND p.verification_status='verified' AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published' ORDER BY e.id DESC").all();
     const blockedTourTitle = title => /old[ -]?town story walk|turul cu povești al centrului vechi|bucharest bike story/i.test(String(title||""));
     const legacyOffers=(legacy.results||[]).filter(x=>!blockedTourTitle(x.title)).map(x=>({...x,source:"offer"}));
     for (const offer of legacyOffers) {
@@ -148,7 +148,7 @@ async function handlePublicOffers(request,env){
         }
       }
       providerExperiences.push({
-        id:x.id,experience_id:x.experience_id,provider_ref:"",provider_name:x.provider_name||"",
+        id:x.id,experience_id:x.experience_id,provider_ref:"",provider_name:x.provider_name||"",company_name:x.company_name||x.provider_name||"",cui:x.cui||"",contact_email:x.contact_email||"",phone:x.phone||"",registered_address:x.registered_address||"",registered_postal_code:x.registered_postal_code||"",registered_city:x.registered_city||"",registered_country:x.registered_country||"",business_phone:x.business_phone||"",trade_register_number:x.trade_register_number||"",vat_number:x.vat_number||"",trader_self_certified:Number(x.trader_self_certified||0),verification_status:x.verification_status||"legacy_unverified",
         title:x.title,title_en:x.title_en||"",title_ro:x.title_ro||"",
         description:x.description||"",description_en:x.description_en||"",description_ro:x.description_ro||"",
         price_cents:x.price_cents,currency:x.currency||"eur",available_times:x.available_times||"",
@@ -262,20 +262,23 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     let activeProvider=null;
     if(/^acct_[A-Za-z0-9]+$/.test(providerAccount)){
       activeProvider=await env.DB.prepare(
-        "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=? AND active=1 LIMIT 1"
+        "SELECT provider_ref,name,connect_account_id,active,verification_status FROM providers WHERE connect_account_id=? AND active=1 LIMIT 1"
       ).bind(providerAccount).first();
       if(!activeProvider){
         return json({error:"Experience provider is not currently active"},409);
       }
     }else{
       activeProvider=await env.DB.prepare(
-        "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE name=? AND active=1 LIMIT 1"
+        "SELECT provider_ref,name,connect_account_id,active,verification_status FROM providers WHERE name=? AND active=1 LIMIT 1"
       ).bind(String(experience.provider_name||"").trim()).first();
       if(!activeProvider){
         return json({error:"Experience provider is not currently active"},409);
       }
     }
 
+    if(String(activeProvider.verification_status||"legacy_unverified")!=="verified"){
+      return json({error:"Die Anbieterfirma muss vor einer Buchung verifiziert werden."},409);
+    }
     const validProviderAccount=String(activeProvider.connect_account_id||"").trim();
     const bodyProviderName=String(activeProvider.name||experience.provider_name||"").trim();
 
@@ -558,7 +561,7 @@ async function handleOfferAvailability(request,env){
     capacityOfferId=linkedOfferId;
     responseIdentity=offerId>0?{offerId}:{experienceId,offerId:linkedOfferId};
   }else{
-    const experience=await env.DB.prepare("SELECT e.id,e.experience_id,e.available_times,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.experience_id=? AND e.status='published' LIMIT 1").bind(experienceId).first();
+    const experience=await env.DB.prepare("SELECT e.id,e.experience_id,e.available_times,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND p.verification_status='verified' AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.experience_id=? AND e.status='published' LIMIT 1").bind(experienceId).first();
     if(!experience)return json({error:"Erlebnis nicht gefunden."},404);
     times=normalizeAvailableTimes(experience.available_times);
     responseIdentity={experienceId};
