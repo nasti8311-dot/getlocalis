@@ -298,9 +298,21 @@ test("production settlement scheduler is configured", () => {
 
 test("Stripe mode mismatch is guarded", () => {
   const source = read("worker-entry.js");
-  assert.match(source, /configuredTestMode/);
-  assert.match(source, /eventIsTestMode/);
+  assert.ok(source.includes("stripeSecretMode(env.STRIPE_SECRET_KEY)"));
+  assert.ok(source.includes('configuredMode === "live"'));
+  assert.ok(source.includes("eventHasValidMode"));
   assert.match(source, /mode mismatch/);
+});
+
+test("Stripe mode validation fails closed for missing, malformed, or mismatched mode", () => {
+  const entry = read("worker-entry.js");
+  const webhook = read("stripe-webhook.js");
+  assert.ok(entry.includes('if (/^sk_test_[A-Za-z0-9]+$/.test(key)) return "test";'));
+  assert.ok(entry.includes('if (/^sk_live_[A-Za-z0-9]+$/.test(key)) return "live";'));
+  assert.ok(entry.includes("if (!stripeSecretMode(env.STRIPE_SECRET_KEY))"));
+  assert.ok(entry.includes('paymentIntent.livemode !== (configuredStripeMode === "live")'));
+  assert.ok(webhook.includes('!configuredMode || typeof event?.livemode !== "boolean"'));
+  assert.ok(webhook.includes("if(!env.DB || !configuredMode)"));
 });
 
 test("Stripe booking webhooks require the FiiViu checkout marker", () => {
@@ -315,7 +327,8 @@ test("Stripe booking webhooks require the FiiViu checkout marker", () => {
 test("Stripe webhook rejects mode mismatch before ledger writes", () => {
   const source = read("stripe-webhook.js");
   assert.match(source, /const stripeSecretKey = String\(env\.STRIPE_SECRET_KEY \|\| ""\)\.trim\(\)/);
-  assert.match(source, /event\?\.livemode === false/);
+  assert.match(source, /typeof event\?\.livemode !== "boolean"/);
+  assert.match(source, /configuredMode === "live"/);
   assert.match(source, /Stripe webhook mode mismatch/);
   const mismatch = source.indexOf("Stripe webhook mode mismatch; event rejected");
   const ledger = source.indexOf("INSERT OR IGNORE INTO stripe_webhook_events");
