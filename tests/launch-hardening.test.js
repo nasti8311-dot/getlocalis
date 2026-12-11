@@ -1393,6 +1393,9 @@ test("availability includes active capacity holds and paid finalization claims i
   assert.match(finalizer, /status IN \('pending','manual_review'\)/);
   assert.match(finalizer, /status='consumed'/);
   assert.match(finalizer, /expires_at>CURRENT_TIMESTAMP/);
+  assert.match(finalizer, /sameOfferByName/);
+  assert.match(finalizer, /offerTitles/);
+  assert.match(finalizer, /payment_status='paid' OR status='confirmed'/);
 });
 
 test("capacity reservation migration is applied before the production Worker deploy", () => {
