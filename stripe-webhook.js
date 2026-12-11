@@ -19,9 +19,13 @@ export async function handleStripeWebhook(request, env) {
   if (!event?.id || !event?.type) return webhookError("Invalid Stripe event", 400);
   const stripeSecretKey = String(env.STRIPE_SECRET_KEY || "").trim();
   if (!stripeSecretKey) return webhookError("Stripe secret key not configured", 500);
-  const configuredTestMode = stripeSecretKey.startsWith("sk_test_");
-  const eventIsTestMode = event?.livemode === false;
-  if (configuredTestMode !== eventIsTestMode) {
+  const configuredMode = /^sk_test_[A-Za-z0-9]+$/.test(stripeSecretKey)
+    ? "test"
+    : /^sk_live_[A-Za-z0-9]+$/.test(stripeSecretKey)
+      ? "live"
+      : null;
+  if (!configuredMode || typeof event?.livemode !== "boolean" ||
+      (configuredMode === "live") !== event.livemode) {
     console.error("Stripe webhook mode mismatch; event rejected", { configuredTestMode, eventIsTestMode });
     return webhookError("Stripe webhook mode mismatch", 400);
   }
@@ -149,7 +153,12 @@ export async function releaseDueProviderSettlements(env){
   if(String(env.ENABLE_PROVIDER_AUTO_PAYOUTS||"").trim().toLowerCase()!=="true"){
     return {processed:0,transferred:0,tested:0,disabled:true,reason:"Provider auto-payouts are disabled pending reconciliation and explicit enablement."};
   }
-  if(!env.DB||!env.STRIPE_SECRET_KEY)return {processed:0,transferred:0,tested:0};
+  const configuredMode = /^sk_test_[A-Za-z0-9]+$/.test(String(env.STRIPE_SECRET_KEY || "").trim())
+    ? "test"
+    : /^sk_live_[A-Za-z0-9]+$/.test(String(env.STRIPE_SECRET_KEY || "").trim())
+      ? "live"
+      : null;
+  if(!env.DB || !configuredMode)return {processed:0,transferred:0,tested:0,disabled:true,reason:"A valid Stripe secret key is required."};
   await ensureBookingSettlementsTable(env);
   const rows=await env.DB.prepare("SELECT * FROM booking_settlements WHERE settlement_status='pending' AND release_at IS NOT NULL AND release_at<=CURRENT_TIMESTAMP AND provider_transfer_id IS NULL AND settlement_test_transfer_id IS NULL AND (settlement_last_attempt_at IS NULL OR settlement_last_attempt_at<=datetime('now','-15 minutes')) ORDER BY id ASC LIMIT 50").all();
   let transferred=0,tested=0,processed=0;
@@ -182,7 +191,7 @@ export async function releaseDueProviderSettlements(env){
       const partnerCents=hasPartner?Math.round(netSettlementAmountCents*PARTNER_SHARE_PERCENT/100):0,fiiviuCents=hasPartner?Math.round(netSettlementAmountCents*FIIVIU_SHARE_PERCENT/100):Math.round(netSettlementAmountCents*(100-PROVIDER_SHARE_PERCENT)/100),providerCents=netSettlementAmountCents-fiiviuCents-partnerCents;
       const providerTransferAmountCents=providerCents;
       if(!Number.isInteger(providerTransferAmountCents)||providerTransferAmountCents<=0)throw new Error("Invalid provider transfer amount");
-      if(String(env.STRIPE_SECRET_KEY||"").startsWith("sk_test_")){
+      if(configuredMode === "test"){
         const testTransferId="test_transfer_"+String(row.booking_id).replace(/[^A-Za-z0-9_-]/g,"_");
         await env.DB.prepare("UPDATE booking_settlements SET provider_amount_cents=?,fiiviu_amount_cents=?,partner_amount_cents=?,stripe_fee_cents=?,net_settlement_amount_cents=?,provider_transfer_amount_cents=?,provider_transfer_currency=?,settlement_test_transfer_id=?,settlement_status='pending',settlement_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='pending'").bind(providerCents,fiiviuCents,partnerCents,stripeFeeCents,netSettlementAmountCents,providerTransferAmountCents,transferCurrency,testTransferId,row.id).run();
         tested++;continue;
