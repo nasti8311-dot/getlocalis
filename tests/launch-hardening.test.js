@@ -1368,6 +1368,8 @@ test("offer checkout reserves capacity atomically before creating a Stripe Payme
   assert.match(marketplace, /INSERT INTO offer_capacity_reservations[\s\S]*?SELECT \?,\?,\?,\?,\?/);
   assert.match(marketplace, /datetime\('now','\+15 minutes'\)/);
   assert.match(marketplace, /status IN \('pending','manual_review'\)/);
+  assert.match(marketplace, /function capacityForOfferDate\(experience,date\)/);
+  assert.match(marketplace, /capacityOverrides\?\.\[date\]/);
   assert.match(checkout, /releaseOfferCapacityReservation\(env,capacityReservationBookingId\)/);
   assert.match(worker, /metadata\[capacity_hold_required\]/);
 });
