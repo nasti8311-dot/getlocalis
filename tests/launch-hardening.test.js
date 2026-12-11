@@ -1336,7 +1336,7 @@ test("automatic provider payout opt-in does not bypass missing infrastructure ch
 
 test("production flyer smoke check targets the current PNG asset", () => {
   const workflow = read(".github/workflows/deploy-production.yml");
-  assert.match(workflow, /fiiviu-anbieter-flyer-neu\\.png/);
+  assert.ok(workflow.includes("fiiviu-anbieter-flyer-neu.png"));
   assert.ok(workflow.includes("content-type: image/png"));
-  assert.doesNotMatch(workflow, /fiiviu-anbieter-flyer\\.jpg/);
+  assert.ok(!workflow.includes("fiiviu-anbieter-flyer.jpg"));
 });
