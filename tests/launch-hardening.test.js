@@ -1354,3 +1354,16 @@ test("settlement claims use only schema-supported states and recover stale attem
   assert.ok(source.includes("SET settlement_last_attempt_at=CURRENT_TIMESTAMP"));
   assert.ok(source.includes("WHERE id=? AND settlement_status='pending'"));
 });
+
+
+test("direct 20/80 webhook checkout is finalized only by the canonical webhook handler", () => {
+  const worker = read("worker-entry.js");
+  const stripe = read("stripe-webhook.js");
+  const routeStart = worker.indexOf('if (url.pathname === "/api/stripe/webhook")');
+  const routeEnd = worker.indexOf('if (url.pathname === "/api/provider-register")', routeStart);
+  assert.ok(routeStart >= 0 && routeEnd > routeStart);
+  const route = worker.slice(routeStart, routeEnd);
+  assert.match(stripe, /else if \(directPaymentModel\) \{\s*\/\/ Stripe Connect settlement skipped[\s\S]*?await finalizePaidBooking\(env, paymentIntent\)/);
+  assert.match(route, /else if \(!directPaymentModel\) \{[\s\S]*?ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
+  assert.doesNotMatch(route, /else \{\s*ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
+});
