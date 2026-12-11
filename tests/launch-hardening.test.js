@@ -1288,7 +1288,7 @@ test("admin provider directory formats cent totals as major currency units", () 
   }
 });
 
-test("admin provider directory is authenticated, read-only, and includes provider, experience, booking, and contract details", () => {
+test("admin provider directory is authenticated and verification decisions are audited", () => {
   const source = read("worker-entry.js");
   const start = source.indexOf("async function handleAdminProviderDirectory");
   const end = source.indexOf("async function handleAdminBookings", start);
@@ -1300,7 +1300,9 @@ test("admin provider directory is authenticated, read-only, and includes provide
   assert.match(handler, /SELECT \* FROM offers WHERE provider_ref=\?/);
   assert.match(handler, /FROM bookings WHERE provider_ref=\?/);
   assert.match(handler, /FROM vendor_contract_logs WHERE provider_ref=\?/);
-  assert.doesNotMatch(handler, /\b(?:INSERT|UPDATE|DELETE|ALTER|CREATE)\s+(?:INTO\s+)?(?:TABLE\s+)?/i);
+  assert.match(handler, /if \(request\.method === "PATCH"\)/);
+  assert.match(handler, /UPDATE providers SET verification_status/);
+  assert.match(handler, /INSERT INTO provider_verification_events/);
   for (const path of ["admin.html", "admin/index.html"]) {
     const html = read(path);
     assert.match(html, /id="providerDirectorySection"/);
