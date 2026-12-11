@@ -908,6 +908,7 @@
             <div id="featured-grid"
                  class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
             </div>
+            <p id="featured-ranking-disclosure" class="text-xs text-gray-500 mt-4 leading-relaxed"></p>
 
         </div>
     </section>
@@ -3181,6 +3182,14 @@ function renderFeatured() {
 
     container.innerHTML = "";
 
+    const featuredRanking = document.getElementById("featured-ranking-disclosure");
+    if (featuredRanking) {
+        featuredRanking.textContent = currentLang === "ro"
+            ? "Cardurile evidențiate ale categoriilor sunt prezentate într-o ordine fixă; nu există plasări plătite."
+            : currentLang === "en"
+                ? "Featured category cards are displayed in a fixed order; there are no paid placements."
+                : "Hervorgehobene Kategorie-Karten werden in fester Reihenfolge angezeigt; es gibt keine bezahlten Platzierungen.";
+    }
     const featuredItems = getFeaturedItems();
     featuredItems.forEach(featured => {
         const card = createExperienceCard(featured.item, featured.category);
