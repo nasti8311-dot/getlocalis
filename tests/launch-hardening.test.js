@@ -1402,6 +1402,7 @@ test("capacity reservation migration is applied before the production Worker dep
   assert.match(apply, /migrations\/025_offer_capacity_reservations\.sql/);
   const deploy = read(".github/workflows/deploy-production.yml");
   assert.match(deploy, /SELECT booking_id,payment_intent_id,offer_id,booking_date,booking_time,guests,status,expires_at FROM offer_capacity_reservations LIMIT 0/);
+  assert.match(deploy, /github\.event_name == 'workflow_dispatch' \|\| github\.event\.workflow_run\.conclusion == 'success'/);
 });
 
 test("direct 20/80 webhook checkout is finalized only by the canonical webhook handler", () => {
