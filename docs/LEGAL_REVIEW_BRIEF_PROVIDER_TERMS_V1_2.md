@@ -86,7 +86,7 @@ Set an approved retention schedule, deletion/anonymisation process, legal-hold e
 - Current production payment model is 20% online to FiiViu / 80% directly to provider at venue.
 - Stripe Live has never been enabled; payout automation is guarded off.
 - Provider registration currently presents contract v1.2 and stores an acceptance snapshot/PDF.
-- Existing provider inventory last checked: 4 provider records; 3 had missing core legacy identity fields. No provider outreach was sent.
+- The four provider records in the last production inventory are synthetic/fantasy test records; three lacked legacy identity fields because they are test data. No provider outreach was sent, and none is required for these records.
 - The strict trader-verification work remains unmerged/draft. All current providers are synthetic test records, so there is no existing-provider outreach or verification to perform. Before onboarding actual providers, approve the legal basis, required fields, review process and public disclosure; do not activate a strict gate against synthetic records.
 - The verification workflow currently has shared-admin identity limitations and no approved retention schedule.
 - Payment return hardening is merged and deployed (#284), but no full end-to-end Stripe test-mode checkout, Revolut Pay redirect, cancellation or refund cycle has yet been confirmed.
