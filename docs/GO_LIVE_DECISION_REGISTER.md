@@ -1,6 +1,6 @@
 # FiiViu go-live decision register
 
-This register separates completed engineering work from decisions requiring the business owner, Romanian counsel or an accountant. All currently seeded provider records are synthetic/fantasy test data, not real businesses. No provider verification or outreach is required for these records. This is not a legal opinion or a declaration that FiiViu is ready for commercial launch.
+This register separates completed engineering work from decisions requiring the business owner, Romanian counsel or an accountant. All currently seeded provider records are synthetic/fantasy test data, not real businesses. No provider verification or outreach is required for these records; the draft public catalogue gate hides them and refuses to present them as verified businesses. This is not a legal opinion or a declaration that FiiViu is ready for commercial launch.
 
 ## Current verified operating assumptions
 
@@ -17,7 +17,7 @@ This register separates completed engineering work from decisions requiring the 
 | Gate | Current state | Exit evidence required |
 |---|---|---|
 | FiiViu legal identity | Incomplete in public terms | Confirmed company name, CUI, ONRC number, registered address, activity codes, required authorisations and VAT status from authoritative records; publish complete disclosures |
-| Real-provider trader verification | Not required for current synthetic providers; proposed workflow in PR #286 remains draft/unmerged | Before onboarding actual businesses, counsel determines applicable DSA/consumer-law requirements; required fields, independent checks, reviewer identity, public disclosure and retention are approved. Synthetic records are excluded. |
+| Real-provider trader verification | Not required for current synthetic providers; provider verification workflow is now included in draft PR #288 and remains unmerged/unpublished | Before onboarding actual businesses, counsel determines applicable DSA/consumer-law requirements; required fields, independent checks, reviewer identity, public disclosure and retention are approved. Synthetic records are excluded. |
 | Structured verification sources | Proposed in draft PR #286; not deployed | Only implement/use for real businesses if counsel confirms the required scope; do not collect evidence from synthetic records. |
 | DSA applicability and evidence | Legal assessment outstanding | Written Article 29 applicability/exemption assessment; if Article 30 applies, resolve identity/e-ID and payment-account collection, best-efforts checks, public trader information and retention/deletion requirements |
 | Individual reviewer identity | Not implemented | Named reviewer accounts or equivalent independently authenticated identity; no shared-key identity claims |
