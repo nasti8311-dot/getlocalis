@@ -71,16 +71,16 @@ The applicability below is a launch-screening map. Counsel must confirm current 
 ### E. Privacy, cookies and electronic marketing
 - **GDPR (Regulation (EU) 2016/679)**: Arts. 5–6, 12–14, 24–28, 30, 32–35, 44–49 and 77; assess controller/processor or joint-controller roles, lawful bases, transparency, data-subject rights, processor agreements, security, breach handling, DPIA and international transfers.
 - **Romanian Law 190/2018** supplements GDPR.
-- **Law 506/2004, Art. 4**: access to/store information on terminal equipment requires prior consent except strictly necessary cases; consent must be freely given, specific and informed. Verify current consolidated text and the precise implementation.
+- **Law 506/2004, Art. 4(5)**: storing information or accessing information already stored on a user's terminal equipment is permitted only with the user's agreement and clear, complete prior information about the purpose; the rule also covers third-party storage/access. Apply the statutory strictly-necessary exception only where its conditions are actually met. Verify the current consolidated text and the precise implementation.
 - **Law 365/2002, Art. 6**: commercial email rules; marketing communications must be clearly identifiable and require a valid legal basis/consent under the applicable Romanian rules. Separate transactional booking emails from promotional marketing.
 - Build a complete inventory of Cloudflare, Stripe, Resend/EmailJS, analytics, fonts/CDNs, maps, embedded media, localStorage/sessionStorage, cookies and any referral attribution. A cookie banner does not cure third-party requests that occur before consent.
 
 ### F. Tax, invoicing, reporting and payments
 - **Law 227/2015 (Fiscal Code)** and implementing rules: VAT classification/place of supply, taxable amount, invoicing and tax treatment of FiiViu's intermediation service and provider's experience service.
-- **OUG 120/2021** and amendments: RO e-Factura obligations, scope, reporting format and deadlines; current rules must be confirmed by an accountant for each transaction type and taxpayer status.
+- **OUG 120/2021** and amendments: RO e-Factura obligations, scope, reporting format and deadlines. As of 1 January 2026, OUG 89/2025 amended Art. 10(7): the general transmission deadline is five working days from invoice issuance, but no later than five working days from the statutory invoice-issuance deadline. An accountant must confirm scope, exceptions and deadlines for each transaction type and taxpayer status.
 - **Law 207/2015, Art. 291^5**, as amended for **DAC7** by **OG 16/2023**, and ANAF implementing orders/guidance: platform operator due diligence/reporting for relevant activities. ANAF's DAC7 guidance expressly includes personal services performed online or physically offline after being facilitated by a platform. Assess each experience category and provider; do not assume all experiences are outside scope.
 - **Law 82/1991**: accounting records and supporting documents; confirm current retention period for each accounting record. Do not apply accounting retention periods indiscriminately to all personal data.
-- **Law 209/2019 on payment services** and PSD2: obtain counsel's classification of the 20% amount and payment flow. The current direct 20/80 structure must remain factually consistent: FiiViu receives its own clearly defined fee; the provider receives the 80% directly. If FiiViu later collects/holds/transmits provider funds, reassess payment-services authorisation/exemptions before changing the flow.
+- **Law 209/2019 on payment services** and PSD2 (check the consolidated text in force from 5 March 2026): obtain counsel's classification of the 20% amount and payment flow. The current direct 20/80 structure must remain factually consistent: FiiViu receives its own clearly defined fee; the provider receives the 80% directly. If FiiViu later collects/holds/transmits provider funds, reassess payment-services authorisation/exemptions before changing the flow.
 - Affiliate payouts: determine whether the partner is an individual or business, the tax documents required, withholding/reporting responsibilities, VAT and e-Factura treatment, and whether the 5% commission is calculated on VAT-inclusive or VAT-exclusive value.
 
 ### G. Company formation and activity permissions in Bucharest
@@ -219,6 +219,9 @@ Maintain a controlled launch folder/register containing:
 - P2B Regulation (EU) 2019/1150: https://eur-lex.europa.eu/eli/reg/2019/1150/oj
 - GDPR Regulation (EU) 2016/679: https://eur-lex.europa.eu/eli/reg/2016/679/oj
 - Romanian Law 190/2018: https://www.dataprotection.ro/index.jsp?lang=en&page=Legea_nr_190_2018
+- Law 506/2004, Art. 4(5) (terminal equipment/cookies): https://legislatie.juridice.ro/act/7af250b83bf6
+- Law 209/2019 (payment services, consolidated from 5 March 2026): https://legislatie.juridice.ro/act/865d5480be0c
+- OUG 120/2021 (RO e-Factura), including OUG 89/2025 amendment effective 1 January 2026: https://legislatie.juridice.ro/act/6eef8fcf79fa
 - ANAF DAC7 portal and implementing acts: https://www.anaf.ro/anaf/internet/ANAF/asistenta_contribuabili/AEOI/directiva_dac7
 - ANAF DAC7 guidance: https://static.anaf.ro/static/10/Anaf/AsistentaContribuabili_r/AEOI/GhidDAC7.pdf
 - EU 2026 Romania e-invoicing country sheet: https://ec.europa.eu/digital-building-blocks/sites/spaces/einvoicingCFS/pages/956171302/2026%2BRomania%2B2026%2BeInvoicing%2BCountry%2BSheet
