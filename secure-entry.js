@@ -437,7 +437,7 @@ export default {
         "/icons/icon-192.svg",
         "/icons/icon-512.svg"
       ]);
-      const staticAssetPath = /\\.(?:css|js|mjs|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|json|webmanifest|xml)$/i.test(url.pathname);
+      const staticAssetPath = /\.(?:css|js|mjs|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|json|webmanifest|xml)$/i.test(url.pathname);
       const isPublicReadOnlyPage = request.method === "GET"
         && !url.pathname.startsWith("/api/")
         && (url.pathname === "/" || url.pathname === "/index.html" || publicStaticAssets.has(url.pathname) || staticAssetPath);
