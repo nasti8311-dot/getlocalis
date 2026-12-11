@@ -136,6 +136,13 @@ function webhookError(message,status){return new Response(JSON.stringify({error:
 function webhookJson(data){return new Response(JSON.stringify(data),{status:200,headers:{"Content-Type":"application/json"}})}
 
 export async function releaseDueProviderSettlements(env){
+  // Live provider transfers are opt-in. The current FiiViu checkout model is
+  // direct 20/80 and legacy Connect settlements require manual reconciliation
+  // before any transfer is allowed. Keep cron and manual endpoint fail-closed
+  // unless the operator explicitly enables payouts after reconciliation.
+  if(String(env.ENABLE_PROVIDER_AUTO_PAYOUTS||"").trim().toLowerCase()!=="true"){
+    return {processed:0,transferred:0,tested:0,disabled:true,reason:"Provider auto-payouts are disabled pending reconciliation and explicit enablement."};
+  }
   if(!env.DB||!env.STRIPE_SECRET_KEY)return {processed:0,transferred:0,tested:0};
   await ensureBookingSettlementsTable(env);
   const rows=await env.DB.prepare("SELECT * FROM booking_settlements WHERE settlement_status='pending' AND release_at IS NOT NULL AND release_at<=CURRENT_TIMESTAMP AND provider_transfer_id IS NULL AND settlement_test_transfer_id IS NULL ORDER BY id ASC LIMIT 50").all();
