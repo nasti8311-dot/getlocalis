@@ -1151,6 +1151,7 @@ async function handleCancellation(request, env) {
         )
         .bind(refund ? "refunded" : "paid", refund?.id || null, token)
         .run();
+      await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review','consumed')").bind(String(booking.booking_id||"")).run();
 
       const cancelledBooking = await env.DB
         .prepare("SELECT * FROM bookings WHERE cancellation_token=? LIMIT 1")
@@ -1235,6 +1236,7 @@ async function handleProviderCancellation(request, env) {
     try {
       const refund = await stripeRefundPaymentIntent(env, booking.payment_intent_id, "provider-cancel-" + booking.booking_id);
       await env.DB.prepare("UPDATE bookings SET status='cancelled',payment_status='refunded',cancelled_at=CURRENT_TIMESTAMP,cancellation_refund_id=?,cancellation_reason='provider',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(refund.id, bookingId).run();
+      await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review','consumed')").bind(bookingId).run();
       const cancelledBooking = await env.DB.prepare("SELECT * FROM bookings WHERE booking_id=? LIMIT 1").bind(bookingId).first();
       const notifications = await sendCancellationNotifications(env, cancelledBooking || { ...booking, status: "cancelled", payment_status: "refunded", cancellation_refund_id: refund.id });
       return json({ success: true, status: "cancelled", refunded: true, refund_id: refund.id, message: "Anbieter-Stornierung: Die Onlinegebühr wurde vollständig zur Rückerstattung angewiesen.", notifications });
