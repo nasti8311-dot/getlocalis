@@ -213,6 +213,7 @@ test("new provider registrations collect trader data and remain unpublished unti
   assert.match(worker, /provider_verification_events/);
   assert.match(worker, /Die Anbieterfirma muss zuerst im Anbieterprofil verifiziert werden/);
   assert.match(worker, /verification_status=\?,verification_reviewed_at=CURRENT_TIMESTAMP/);
+  assert.match(marketplace, /Die Anbieterfirma muss vor einer Buchung verifiziert werden/);
   assert.match(marketplace, /COALESCE\(p\.verification_status,'legacy_unverified'\) IN \('verified','legacy_unverified'\)/);
   assert.match(page, /id="traderSelfCertified"/);
   assert.match(page, /name="registered_address"/);
