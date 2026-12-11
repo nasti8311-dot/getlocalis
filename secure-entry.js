@@ -364,7 +364,7 @@ export default {
       return Response.redirect(target.toString(), 301);
     }
 
-    if (request.method === "GET" && ["/anbieter/register","/anbieter/register/","/autentificare-furnizor","/anbieter/login/","/anbieter/dashboard","/anbieter/dashboard/","/legal/anbieter-bedingungen.html"].includes(url.pathname)) {
+    if (request.method === "GET" && ["/anbieter/register","/anbieter/register/","/autentificare-furnizor","/anbieter/login","/anbieter/login/","/anbieter/dashboard","/anbieter/dashboard/","/anbieter/dashboard/buchungen","/anbieter/dashboard/buchungen/","/anbieter/angebote/neu","/anbieter/angebote/neu/","/legal/anbieter-bedingungen.html"].includes(url.pathname)) {
       if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") return new Response("Anbieterportal ist nicht konfiguriert.", { status: 503 });
       const assetUrl = new URL(request.url);
       assetUrl.pathname = url.pathname === "/legal/anbieter-bedingungen.html" ? "/legal/anbieter-bedingungen.html" : (url.pathname.startsWith("/anbieter/register") ? "/anbieter-register.html" : "/provider.html");
@@ -383,7 +383,7 @@ export default {
       return handleStripeWebhook(request, env);
     }
 
-    if (url.pathname.startsWith("/api/admin/") || url.pathname === "/api/provider-register" || url.pathname === "/api/provider-login" || url.pathname === "/api/provider-session" || url.pathname === "/api/provider-logout" || url.pathname === "/api/provider-test-booking" || url.pathname === "/api/partner-stats" || url.pathname.startsWith("/api/provider/")) {
+    if (url.pathname.startsWith("/api/admin/") || url.pathname === "/api/provider-register" || url.pathname === "/api/provider-login" || url.pathname === "/api/provider-session" || url.pathname === "/api/provider-logout" || url.pathname === "/api/provider-test-booking" || url.pathname === "/api/provider-account-cancel" || url.pathname === "/api/partner-stats" || url.pathname.startsWith("/api/provider/")) {
       if (request.method === "OPTIONS") {
         return new Response(null, { status: 204, headers: getAdminCors(request, env) });
       }
