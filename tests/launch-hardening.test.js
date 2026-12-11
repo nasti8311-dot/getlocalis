@@ -1132,6 +1132,29 @@ test("production deploy avoids route-write permission dependency and retains sec
   assert.ok(!workflow.includes("command: deploy"));
 });
 
+test("provider account cancellation and deep provider routes reach the active Worker", () => {
+  const secure = read("secure-entry.js");
+  for (const route of [
+    "/api/provider-account-cancel",
+    "/anbieter/dashboard/buchungen",
+    "/anbieter/dashboard/buchungen/",
+    "/anbieter/angebote/neu",
+    "/anbieter/angebote/neu/"
+  ]) assert.ok(secure.includes(route), route + " must be routed before the maintenance gate");
+  assert.match(secure, /provider-account-cancel[\\s\\S]*?adminWorker\\.fetch\\(request, env, ctx\\)/);
+});
+
+test("Stripe Connect endpoints authenticate provider sessions before checking Stripe configuration", () => {
+  const worker = read("worker-entry.js");
+  for (const name of ["handleProviderConnectOnboarding", "handleProviderConnectStatus"]) {
+    const start = worker.indexOf("async function " + name);
+    assert.notEqual(start, -1, name + " handler must exist");
+    const end = worker.indexOf("\\nasync function ", start + 1);
+    const block = worker.slice(start, end < 0 ? undefined : end);
+    assert.ok(block.indexOf("providerRefFromSession") < block.indexOf("STRIPE_SECRET_KEY"), name + " must authenticate before revealing Stripe configuration");
+  }
+});
+
 test("provider self-cancellation revokes access but preserves audit history", () => {
   const worker = read("worker-entry.js");
   assert.match(worker, /\/api\/provider-account-cancel/);
