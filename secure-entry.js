@@ -437,8 +437,15 @@ export default {
         "/icons/icon-192.svg",
         "/icons/icon-512.svg"
       ]);
-      if (request.method === "GET" && publicStaticAssets.has(url.pathname)) {
-        return applyApiSecurityHeaders(await marketplaceWorker.fetch(request, env, ctx), request, env);
+      const staticAssetPath = /\.(?:css|js|mjs|svg|png|jpe?g|webp|gif|ico|woff2?|ttf|json|webmanifest|xml)$/i.test(url.pathname);
+      const isPublicReadOnlyPage = request.method === "GET"
+        && !url.pathname.startsWith("/api/")
+        && (url.pathname === "/" || url.pathname === "/index.html" || publicStaticAssets.has(url.pathname) || staticAssetPath);
+
+      // Keep the Romanian-first homepage and its static assets reachable during
+      // pre-launch, while the API/catalogue/booking endpoints remain fail-closed.
+      if (isPublicReadOnlyPage && env.ASSETS && typeof env.ASSETS.fetch === "function") {
+        return applyApiSecurityHeaders(await env.ASSETS.fetch(request), request, env);
       }
       return applyApiSecurityHeaders(underConstructionResponse(), request, env);
     }
