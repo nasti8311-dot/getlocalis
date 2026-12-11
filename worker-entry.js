@@ -646,7 +646,7 @@ async function handleAdminProviderDirectory(request, env) {
       const provider = await env.DB.prepare("SELECT provider_ref,verification_status,company_name,cui,representative_name,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number,trader_self_certified FROM providers WHERE provider_ref=? LIMIT 1").bind(ref).first();
       if (!provider) return json({error:"Erlebnisanbieter nicht gefunden."},404);
       if (status === "verified") {
-        const required = ["company_name","cui","representative_name","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number"];
+        const required = ["company_name","cui","representative_name","contact_email","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number"];
         const missing = required.filter(key => !String(provider[key] || "").trim());
         if (missing.length || Number(provider.trader_self_certified) !== 1) {
           return json({error:"Der Anbieter kann erst freigegeben werden, wenn alle Unternehmensdaten vollständig sind und die ausdrückliche Unternehmer-/Rechtmäßigkeits-Erklärung vorliegt."},409);
