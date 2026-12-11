@@ -223,6 +223,11 @@ test("new provider registrations collect trader data and remain unpublished unti
   assert.match(admin, /Als geprüft markieren/);
   assert.match(admin, /Prüfprotokoll/);
   assert.match(worker, /SELECT id,status,note,actor,created_at FROM provider_verification_events/);
+  assert.match(worker, /provider_verification_sources/);
+  assert.match(worker, /sourceUrl.protocol !== "https:"/);
+  assert.match(worker, /source_checked_at/);
+  assert.match(admin, /providerVerificationSourceUrl/);
+  assert.match(admin, /Prüfquellen/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS provider_verification_events/);
   assert.match(migrationWorkflow, /verification_status/);
   assert.match(migration, /status IN \('pending','verified','rejected'\)/);
