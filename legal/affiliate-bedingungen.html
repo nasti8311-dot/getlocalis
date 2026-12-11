@@ -82,7 +82,7 @@ updated:"Versiune: 7 noiembrie 2026"
 };
 let lang=new URLSearchParams(location.search).get("lang")||"ro";if(!content[lang])lang="ro";
 const root=document.getElementById("content");
-function render(){const c=content[lang];root.innerHTML='<nav class="lang" aria-label="Language"><button data-lang="de" class="'+(lang==="de"?"active":"")+'">DE</button><button data-lang="en" class="'+(lang==="en"?"active":"")+'">EN</button><button data-lang="ro" class="'+(lang==="ro"?"active":"")+'">RO</button></nav><a class="back" href="/partner-werden.html?lang='+lang+'">'+c.back+'</a><h1>'+c.title+'</h1><p>'+c.intro+'</p><div class="notice">'+c.notice+'</div>'+c.sections.map(x=>'<section><h2>'+x[0]+'</h2><p>'+x[1]+'</p></section>').join('')+'<p class="muted">'+c.updated+'</p>';}
+function render(){const c=content[lang];root.innerHTML='<nav class="lang" aria-label="Language"><button data-lang="de" class="'+(lang==="de"?"active":"")+'">DE</button><button data-lang="en" class="'+(lang==="en"?"active":"")+'">EN</button><button data-lang="ro" class="'+(lang==="ro"?"active":"")+'">RO</button></nav><a class="back" href="/devino-partener?lang='+lang+'">'+c.back+'</a><h1>'+c.title+'</h1><p>'+c.intro+'</p><div class="notice">'+c.notice+'</div>'+c.sections.map(x=>'<section><h2>'+x[0]+'</h2><p>'+x[1]+'</p></section>').join('')+'<p class="muted">'+c.updated+'</p>';}
 root.addEventListener("click",e=>{const b=e.target.closest("[data-lang]");if(!b)return;lang=b.dataset.lang;history.replaceState(null,"","?lang="+lang);render();});
 render();
 </script>

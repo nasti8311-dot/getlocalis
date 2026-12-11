@@ -74,7 +74,7 @@ test("affiliate application requires and records explicit agreement acceptance",
   const deploy = read(".github/workflows/deploy-production.yml");
   const migrationWorkflow = read(".github/workflows/apply-booking-email-migration.yml");
   assert.match(application, /name="affiliateTermsAccepted" value="yes"/);
-  assert.match(application, /affiliate-bedingungen\.html\?lang=ro/);
+  assert.match(application, /termeni-afiliere\?lang=ro/);
   assert.match(worker, /body\.privacyNoticeAcknowledged[^\n]*!==["']yes["']/);
   assert.match(worker, /body\.affiliateTermsAccepted[^\n]*!==["']yes["']/);
   assert.match(worker, /INSERT INTO affiliate_contract_acceptances/);
