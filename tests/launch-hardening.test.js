@@ -215,7 +215,7 @@ test("new provider registrations collect trader data and remain unpublished unti
   assert.match(worker, /verification_status=\?,verification_reviewed_at=CURRENT_TIMESTAMP/);
   assert.match(worker, /UPDATE offers SET active=0,approval_status='rejected'/);
   assert.match(marketplace, /Die Anbieterfirma muss vor einer Buchung verifiziert werden/);
-  assert.match(marketplace, /COALESCE\(p\.verification_status,'legacy_unverified'\) IN \('verified','legacy_unverified'\)/);
+  assert.match(marketplace, /p\\.verification_status===?\"verified\"|p\\.verification_status=\x27verified\x27/);
   assert.match(page, /id="traderSelfCertified"/);
   assert.match(page, /name="registered_address"/);
   assert.match(page, /name="trade_register_number"/);
@@ -644,7 +644,7 @@ test("legacy marketplace provider auth fallbacks are disabled", () => {
 test("marketplace catalog and checkout require an active provider", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
-  assert.match(source, /INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1 AND COALESCE\(p\.verification_status,'legacy_unverified'\) IN \('verified','legacy_unverified'\) WHERE o\.active=1/);
+  assert.match(source, /INNER JOIN providers p ON p\\.provider_ref=o\\.provider_ref AND p\\.active=1 AND p\\.verification_status=\x27verified\x27 WHERE o\\.active=1/);
   assert.match(source, /INNER JOIN providers p ON p\.active=1 AND/);
 });
 
