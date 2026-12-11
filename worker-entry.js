@@ -1688,6 +1688,15 @@ export async function finalizePaidBooking(
       // Duplicate Stripe success events must never reactivate a cancelled or refunded booking.
       return;
     }
+    const existingMetadata=pi.metadata||{};
+    const reservationBookingId=String(existingMetadata.booking_id||`FV-${paymentIntent.id.slice(-8).toUpperCase()}`).trim();
+    const existingReservation=await env.DB.prepare(
+      "SELECT status FROM offer_capacity_reservations WHERE booking_id=? LIMIT 1"
+    ).bind(reservationBookingId).first();
+    if(String(existingReservation?.status||"").toLowerCase()==="released"){
+      // A refund/cancellation may arrive before the success webhook; do not resurrect its released hold.
+      return;
+    }
 
     const metadata = pi.metadata || {};
 
