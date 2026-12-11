@@ -258,8 +258,8 @@ jobs:
                 exit 1
               fi
               flyer_status="$(curl --silent --show-error --location --max-time 20 -D /tmp/provider-flyer.headers -o /tmp/provider-flyer.png -w '%{http_code}' https://fiiviu.ro/assets/fiiviu-anbieter-flyer-neu.png)"
-              if [ "$flyer_status" != "200" ] || ! grep -qi 'content-type: image/png' /tmp/provider-flyer.headers || [ ! -s /tmp/provider-flyer.jpg ]; then
-                echo "Provider flyer image is missing or not served as JPEG (HTTP $flyer_status)."
+              if [ "$flyer_status" != "200" ] || ! grep -qi 'content-type: image/png' /tmp/provider-flyer.headers || [ ! -s /tmp/provider-flyer.png ]; then
+                echo "Provider flyer image is missing or not served as PNG (HTTP $flyer_status)."
                 cat /tmp/provider-flyer.headers
                 exit 1
               fi
