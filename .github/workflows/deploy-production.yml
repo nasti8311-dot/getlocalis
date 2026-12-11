@@ -148,7 +148,7 @@ jobs:
           versions_response="$(curl --silent --show-error --fail-with-body \
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/getlocalis/versions?per_page=1")"
-          known_good="$(printf '%s' "$versions_response" | jq -r 'if (.result | type) == "array" then .result[0].id // empty elif (.result.versions | type) == "array" then .result.versions[0].id // empty else empty end')"
+          known_good="$(printf '%s' "$versions_response" | jq -r 'if (.result | type) == "array" then .result[0].id // empty elif (.result.items | type) == "array" then .result.items[0].id // empty elif (.result.versions | type) == "array" then .result.versions[0].id // empty else empty end')"
           if [ -n "$known_good" ]; then
             echo "Captured current production version $known_good for rollback."
           else
