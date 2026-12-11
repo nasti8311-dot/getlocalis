@@ -220,6 +220,8 @@ test("new provider registrations collect trader data and remain unpublished unti
   assert.match(page, /name="trade_register_number"/);
   assert.match(admin, /api\/admin\/provider-directory\?ref=/);
   assert.match(admin, /Als geprüft markieren/);
+  assert.match(admin, /Prüfprotokoll/);
+  assert.match(worker, /SELECT id,status,note,actor,created_at FROM provider_verification_events/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS provider_verification_events/);
   assert.match(migrationWorkflow, /verification_status/);
   assert.match(migration, /status IN \('pending','verified','rejected'\)/);
