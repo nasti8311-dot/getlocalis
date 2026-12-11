@@ -46,6 +46,10 @@ try {
       categoryCards: [...document.querySelectorAll("#moments .category-card")].length,
     }));
 
+    await page.screenshot({
+      path: `artifacts/fiiviu-visual-review/home-${viewport.width}.png`,
+      fullPage: true,
+    });
     assert.ok(
       metrics.documentWidth <= metrics.viewportWidth + 1 &&
       metrics.bodyWidth <= metrics.viewportWidth + 1,
@@ -53,10 +57,6 @@ try {
     );
     assert.equal(metrics.manropeReady, true, "Locally hosted Manrope font must load");
     assert.equal(metrics.categoryCards, 6, "All six existing discovery categories remain present");
-    await page.screenshot({
-      path: `artifacts/fiiviu-visual-review/home-${viewport.width}.png`,
-      fullPage: true,
-    });
     assert.deepEqual(pageErrors, [], `Browser page errors at ${viewport.width}px`);
     await page.close();
   }
