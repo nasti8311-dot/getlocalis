@@ -1,4 +1,4 @@
-import { calculateSettlementReleaseAt } from "../stripe-webhook.js";
+import { calculateSettlementReleaseAt, releaseDueProviderSettlements } from "../stripe-webhook.js";
 import { getCancellationState, parseBookingDateTime } from "../worker-entry.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -1309,4 +1309,34 @@ test("admin booking history safely formats ISO and localized date values", () =>
     assert.ok(html.includes("const dateLabel=formatAdminBookingDate(b.booking_date)"));
     assert.ok(!html.includes("new Date(date+'T12:00:00')"));
   }
+});
+
+
+test("automatic provider payouts fail closed unless explicitly enabled", async () => {
+  const result = await releaseDueProviderSettlements({
+    ENABLE_PROVIDER_AUTO_PAYOUTS: "false",
+    get DB() { throw new Error("database must not be accessed while payouts are disabled"); },
+    get STRIPE_SECRET_KEY() { throw new Error("Stripe must not be accessed while payouts are disabled"); }
+  });
+  assert.deepEqual(result, {
+    processed: 0,
+    transferred: 0,
+    tested: 0,
+    disabled: true,
+    reason: "Provider auto-payouts are disabled pending reconciliation and explicit enablement."
+  });
+});
+
+test("automatic provider payout opt-in does not bypass missing infrastructure checks", async () => {
+  const result = await releaseDueProviderSettlements({
+    ENABLE_PROVIDER_AUTO_PAYOUTS: "true"
+  });
+  assert.deepEqual(result, { processed: 0, transferred: 0, tested: 0 });
+});
+
+test("production flyer smoke check targets the current PNG asset", () => {
+  const workflow = read(".github/workflows/deploy-production.yml");
+  assert.match(workflow, /fiiviu-anbieter-flyer-neu\\.png/);
+  assert.match(workflow, /content-type: image\\/png/);
+  assert.doesNotMatch(workflow, /fiiviu-anbieter-flyer\\.jpg/);
 });
