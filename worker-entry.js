@@ -1001,10 +1001,18 @@ async function handleConsumerWithdrawal(request, env) {
       "SELECT * FROM consumer_withdrawal_declarations WHERE id=? LIMIT 1"
     ).bind(requestId).first();
     if (!declaration || declaration.booking_id !== bookingId ||
-        String(declaration.customer_email || "").toLowerCase() !== customerEmail) {
+        String(declaration.customer_email || "").toLowerCase() !== customerEmail ||
+        declaration.customer_name !== customerName ||
+        declaration.contract_scope !== contractScope ||
+        declaration.statement !== statement ||
+        declaration.language !== language) {
       return json({ error: "This withdrawal reference cannot be used." }, 409);
     }
 
+    const contractScopeStored = declaration.contract_scope;
+    const statementStored = declaration.statement || "";
+    const languageStored = normalizeLanguage(declaration.language);
+    const customerNameStored = declaration.customer_name;
     const scopeLabels = {
       ro: { both: "Ambele contracte (FiiViu și furnizorul experienței)", fiiviu_service: "Contractul cu FiiViu (serviciul de intermediere)", provider_service: "Contractul cu furnizorul (experiența)" },
       en: { both: "Both contracts (FiiViu and the experience provider)", fiiviu_service: "Contract with FiiViu (intermediation service)", provider_service: "Contract with the provider (experience)" },
@@ -1039,8 +1047,8 @@ async function handleConsumerWithdrawal(request, env) {
         disclaimer: "Diese E-Mail bestätigt den Eingang deiner Erklärung. Sie ist keine Entscheidung über das Bestehen eines Rücktrittsrechts oder eine Erstattung."
       }
     };
-    const labels = scopeLabels[language][contractScope];
-    const copy = mailCopy[language];
+    const labels = scopeLabels[languageStored][contractScopeStored];
+    const copy = mailCopy[languageStored];
     const safe = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
     })[ch]);
@@ -1049,18 +1057,18 @@ async function handleConsumerWithdrawal(request, env) {
     const declarationText = copy.declaration;
     const text = [
       "FiiViu – " + copy.title, "",
-      copy.name + ": " + customerName,
+      copy.name + ": " + customerNameStored,
       copy.booking + ": " + bookingId,
       copy.experience + ": " + experience,
       copy.scope + ": " + labels,
       declarationText,
-      copy.statement + ": " + (statement || copy.none),
+      copy.statement + ": " + (statementStored || copy.none),
       copy.submitted + ": " + dateLabel,
       "", copy.disclaimer
     ].join("\n");
     const html = "<div style='font-family:Arial,sans-serif;line-height:1.6;color:#171717;max-width:640px;margin:auto'>" +
       "<h1>FiiViu – " + safe(copy.title) + "</h1><p>" + safe(copy.received) + "</p>" +
-      "<dl><dt>" + safe(copy.name) + "</dt><dd>" + safe(customerName) + "</dd>" +
+      "<dl><dt>" + safe(copy.name) + "</dt><dd>" + safe(customerNameStored) + "</dd>" +
       "<dt>" + safe(copy.booking) + "</dt><dd>" + safe(bookingId) + "</dd>" +
       "<dt>" + safe(copy.experience) + "</dt><dd>" + safe(experience) + "</dd>" +
       "<dt>" + safe(copy.scope) + "</dt><dd>" + safe(labels) + "</dd>" +
@@ -1101,7 +1109,7 @@ async function handleConsumerWithdrawal(request, env) {
     // Notify the experience provider when the declaration covers the provider
     // contract. The consumer's acknowledgement remains independent of this notice.
     let providerNoticeStatus = "not_required";
-    if (contractScope !== "fiiviu_service" && !declaration.provider_notification_email_id) {
+    if (contractScopeStored !== "fiiviu_service" && !declaration.provider_notification_email_id) {
       const provider = booking.provider_ref ? await env.DB.prepare(
         "SELECT contact_email FROM providers WHERE provider_ref=? LIMIT 1"
       ).bind(booking.provider_ref).first() : null;
