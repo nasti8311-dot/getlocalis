@@ -1627,3 +1627,12 @@ test("Romanian statutory online withdrawal interface records and acknowledges de
   assert.match(terms, /retragere-contract\?lang=en/);
   assert.match(terms, /retragere-contract\?lang=de/);
 });
+
+
+test("Romanian operator identity placeholders are visible before offer booking and at checkout", () => {
+  const home = read("index.html");
+  assert.match(home, /data-i18n="operator_identity_notice"/);
+  assert.match(home, /\[DENUMIREA JURIDICĂ COMPLETĂ\]/);
+  assert.match(home, /\[NUMĂR ONRC\]/);
+  assert.match(home, /id="checkout-provider-name"/);
+});
