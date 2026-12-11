@@ -195,10 +195,10 @@ test("provider self-registration requires explicit contract acceptance and store
   assert.match(terms, /taxe de înregistrare, configurare, listare, lunare sau abonament/);
   assert.match(terms, /avansul online de 20% este rambursat integral/);
   assert.match(terms, /suporturi cu cod QR/);
-  assert.match(terms, /Vollständiger Firmenname: ____________________/);
-  assert.match(terms, /Handelsregisternummer: ____________________/);
-  assert.match(terms, /Full legal company name: ____________________/);
-  assert.match(terms, /Denumirea completă a societății: ____________________/);
+  assert.match(terms, /\[VOLLSTÄNDIGER JURISTISCHER FIRMENNAME\]/);
+  assert.match(terms, /\[ONRC-NUMMER\]/);
+  assert.match(terms, /\[FULL LEGAL COMPANY NAME\]/);
+  assert.match(terms, /\[DENUMIREA JURIDICĂ COMPLETĂ\]/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS vendor_contract_logs/);
   assert.match(migration, /ALTER TABLE providers ADD COLUMN company_name/);
   assert.match(migration, /pay_on_site_cash/);
