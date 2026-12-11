@@ -163,7 +163,8 @@ test("homepage sends no client-priced amount and preserves the source offer ID",
   assert.doesNotMatch(html, /paymentModel: "fiiviu_fee_20_direct_80"/);
   assert.doesNotMatch(html, /amount: Math\.round\(amountEUR \* 100\)/);
   assert.doesNotMatch(html, /currency: "eur"/);
-  assert.match(html, /<html lang="de">/);
+  assert.match(html, /<html lang="ro">/);
+  assert.match(html, /params\.get\("lang"\) \|\| "ro"/);
 });
 
 test("provider self-registration requires explicit contract acceptance and stores v1.2 evidence", () => {
