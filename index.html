@@ -1053,6 +1053,7 @@
 
     </div>
 
+    <p id="ranking-disclosure" class="text-xs text-gray-500 mb-5 leading-relaxed"></p>
     <div id="category-items-grid"
          class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
     </div>
@@ -2363,7 +2364,7 @@ const translations = {
         legal_acceptance: 'Ich akzeptiere die <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">AGB &amp; Buchungsbedingungen</a> sowie die für dieses Erlebnis geltenden Storno- und Rückerstattungsbedingungen.',
         privacy_checkout_notice: 'Informationen zur Verarbeitung deiner personenbezogenen Daten findest du in unserer <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Datenschutzerklärung</a>.',
         provider_notice: "Die Leistung wird vom jeweiligen Erlebnisanbieter erbracht. FiiViu vermittelt die Buchung.",
-        operator_identity_notice: "Plattformbetreiber: [VOLLSTÄNDIGER JURISTISCHER FIRMENNAME], [RECHTSFORM], [VOLLSTÄNDIGE EINGETRAGENE ANSCHRIFT], CUI [CUI], ONRC [NUMMER], Telefon [GESCHÄFTSTELEFON]. Diese Platzhalter werden vor dem kommerziellen Start durch verifizierte Angaben ersetzt.",
+        operator_identity_notice: "Plattformbetreiber: [VOLLSTÄNDIGER JURISTISCHER FIRMENNAME], [RECHTSFORM], Sitz [VOLLSTÄNDIGE EINGETRAGENE ANSCHRIFT], CUI [CUI], ONRC [NUMMER], USt-ID [FALLS ANWENDBAR], gesetzlicher Vertreter [NAME], CAEN Rev. 3 [TÄTIGKEITSCODES], Geschäftstelefon [GESCHÄFTSTELEFON], Genehmigungen [FALLS ANWENDBAR], E-Mail info@fiiviu.ro. Diese Platzhalter werden vor dem kommerziellen Start durch verifizierte Angaben ersetzt.,
         cancellation_notice: "Bei Stornierung mindestens 24 Stunden vorher wird die Onlinegebühr von 20 % erstattet. Bei späterer Stornierung bleibt sie bei FiiViu. Wenn der Anbieter storniert, erhältst du die 20 % vollständig zurück.",
         terms_link: "AGB & Buchungsbedingungen",
         withdraw_contract: "Hier vom Vertrag zurücktreten",
@@ -2487,7 +2488,7 @@ const translations = {
         legal_acceptance: 'I accept the <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Terms &amp; Booking Conditions</a> and the cancellation and refund conditions applicable to this experience.',
         privacy_checkout_notice: 'Information about how we process your personal data is available in our <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Privacy Policy</a>.',
         provider_notice: "The service is provided by the respective experience provider. FiiViu acts as intermediary for the booking.",
-        operator_identity_notice: "Platform operator: [FULL LEGAL COMPANY NAME], [LEGAL FORM], [FULL REGISTERED ADDRESS], CUI [CUI], Trade Register [ONRC NUMBER], phone [BUSINESS TELEPHONE]. These placeholders will be replaced with verified details before commercial launch.",
+        operator_identity_notice: "Platform operator: [FULL LEGAL COMPANY NAME], [LEGAL FORM], registered office [FULL REGISTERED ADDRESS], CUI [CUI], ONRC [NUMBER], VAT ID [IF APPLICABLE], legal representative [NAME], CAEN Rev. 3 [ACTIVITY CODES], business telephone [BUSINESS TELEPHONE], authorisations [IF APPLICABLE], email info@fiiviu.ro. These placeholders will be replaced with verified details before commercial launch.,
         cancellation_notice: "Cancel at least 24 hours ahead for a refund of the 20% online fee. Later cancellations are non-refundable. If the provider cancels, the 20% is fully refunded.",
         terms_link: "Terms & Booking Conditions",
         withdraw_contract: "Withdraw from your contract here",
@@ -2610,7 +2611,7 @@ const translations = {
         legal_acceptance: 'Accept <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Termenii și condițiile de rezervare</a> și condițiile de anulare și rambursare aplicabile acestei experiențe.',
         privacy_checkout_notice: 'Informații despre prelucrarea datelor tale personale sunt disponibile în <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Politica de confidențialitate</a>.',
         provider_notice: "Serviciul este furnizat de operatorul experienței. FiiViu acționează ca intermediar al rezervării.",
-        operator_identity_notice: "Operatorul platformei: [DENUMIREA JURIDICĂ COMPLETĂ], [FORMA JURIDICĂ], [ADRESA COMPLETĂ A SEDIULUI SOCIAL], CUI [CUI], Registrul Comerțului [NUMĂR ONRC], telefon [TELEFON DE CONTACT]. Acești substituenți vor fi înlocuiți cu date verificate înainte de lansarea comercială.",
+        operator_identity_notice: "Operatorul platformei: [DENUMIREA JURIDICĂ COMPLETĂ], [FORMA JURIDICĂ], sediul social [ADRESA COMPLETĂ ÎNREGISTRATĂ], CUI [CUI], ONRC [NUMĂR], cod TVA [DACĂ ESTE CAZUL], reprezentant legal [NUME], CAEN Rev. 3 [CODURI DE ACTIVITATE], telefon [TELEFON DE CONTACT], autorizații [DACĂ ESTE CAZUL], e-mail info@fiiviu.ro. Acești substituenți vor fi înlocuiți cu date oficiale verificate înainte de lansarea comercială.,
         cancellation_notice: "Dacă anulezi cu cel puțin 24 de ore înainte, primești înapoi taxa online de 20%. Anulările mai târzii nu sunt rambursabile. Dacă operatorul anulează, primești integral înapoi cei 20%.",
         terms_link: "Termeni și condiții",
         withdraw_contract: "Retrageți-vă din contract aici",
@@ -3210,6 +3211,14 @@ function showCategory(categoryKey, { pushHistory = true } = {}) {
     if (!category) return;
 
     currentCategoryKey = categoryKey;
+    const rankingDisclosure = document.getElementById("ranking-disclosure");
+    if (rankingDisclosure) {
+        rankingDisclosure.textContent = currentLang === "ro"
+            ? "Ordinea listelor publice urmează identificatorul intern al ofertei/experienței, descrescător. Nu există poziții plătite sau scoruri ponderate de relevanță, preț, calitate ori cerere."
+            : currentLang === "en"
+                ? "Public lists follow the internal offer/experience ID in descending order. There are no paid placements or weighted relevance, price, quality or demand scores."
+                : "Öffentliche Listen folgen der internen Angebots-/Erlebnis-ID in absteigender Reihenfolge. Es gibt keine bezahlten Platzierungen und keine gewichteten Relevanz-, Preis-, Qualitäts- oder Nachfrage-Scores.";
+    }
 
     document.getElementById("category-eyebrow").innerText =
         category.eyebrow[currentLang] || category.eyebrow.de;
