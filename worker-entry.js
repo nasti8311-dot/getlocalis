@@ -158,6 +158,7 @@ export default {
     if (url.pathname === "/api/provider-register") return handleProviderRegistration(request, env);
     if (url.pathname === "/api/provider-login") return handleProviderLogin(request, env);
     if (url.pathname === "/api/provider-session") return handleProviderSession(request, env);
+    if (url.pathname === "/api/provider/profile") return handleProviderProfile(request, env);
     if (url.pathname === "/api/provider/push-config") return handleProviderPushConfig(request, env);
     if (url.pathname === "/api/provider/push-subscription") return handleProviderPushSubscription(request, env);
     if (url.pathname === "/api/provider-logout") return handleProviderLogout(request, env);
@@ -3661,11 +3662,54 @@ async function handleProviderSession(request,env){
   if(request.method!=="GET")return json({error:"Method Not Allowed"},405);
   const providerRef=await authenticateProviderSession(request,env);
   if(!providerRef)return json({authenticated:false},401);
-  const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,connect_account_id,active FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
+  const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,connect_account_id,active,company_name,cui,representative_name,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number,vat_number,trader_self_certified,verification_status,verification_submitted_at,verification_reviewed_at,verification_note FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
   if(!provider||Number(provider.active)!==1)return json({authenticated:false},401);
   return json({authenticated:true,provider});
 }
 
+
+async function handleProviderProfile(request,env){
+  if(!["GET","POST"].includes(request.method))return json({error:"Method Not Allowed"},405);
+  const providerRef=await providerRefFromSession(request,env);
+  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
+  if(!env.DB)return json({error:"D1 database not configured."},500);
+  try{
+    await ensureProvidersTable(env); await ensureProviderRegistrationSchema(env);
+    if(request.method==="GET"){
+      const provider=await env.DB.prepare("SELECT provider_ref,company_name,cui,representative_name,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number,vat_number,trader_self_certified,verification_status,verification_submitted_at,verification_reviewed_at,verification_note FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
+      if(!provider)return json({error:"Provider account not found."},404);
+      return json({provider},200,{"Cache-Control":"no-store"});
+    }
+    const body=await request.json().catch(()=>({}));
+    const companyName=String(body.company_name||"").trim().slice(0,180);
+    const cui=String(body.cui||"").trim().toUpperCase().replace(/^RO/,"").replace(/\s+/g,"");
+    const representative=String(body.representative_name||"").trim().slice(0,160);
+    const address=String(body.registered_address||"").trim().slice(0,240);
+    const postal=String(body.registered_postal_code||"").trim().slice(0,20);
+    const city=String(body.registered_city||"").trim().slice(0,100);
+    const country=String(body.registered_country||"").trim().slice(0,80);
+    const phone=String(body.business_phone||"").trim().slice(0,40);
+    const trade=String(body.trade_register_number||"").trim().slice(0,80);
+    const vat=String(body.vat_number||"").trim().toUpperCase().slice(0,24);
+    if(!companyName||!representative||!address||!postal||!city||!country||!phone||!trade||!cui)return json({error:"Completați toate datele obligatorii ale companiei."},400);
+    if(!/^\d{2,10}$/.test(cui))return json({error:"CUI invalid. Introduceți 2 până la 10 cifre."},400);
+    if(address.length<6||postal.length<3||city.length<2||country.length<2)return json({error:"Adresa companiei este incompletă."},400);
+    if(!/^[+0-9() .-]{7,40}$/.test(phone)||phone.replace(/\D/g,"").length<7)return json({error:"Număr de telefon invalid."},400);
+    if(!/^[A-Za-z0-9./ -]{3,80}$/.test(trade))return json({error:"Număr Registrul Comerțului invalid."},400);
+    if(vat&&!/^(RO)?[0-9A-Z-]{2,22}$/.test(vat))return json({error:"Cod TVA invalid."},400);
+    if(body.trader_self_certified!==true)return json({error:"Confirmați declarația privind legalitatea serviciilor."},400);
+    const current=await env.DB.prepare("SELECT cui FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
+    if(!current)return json({error:"Provider account not found."},404);
+    const duplicate=await env.DB.prepare("SELECT provider_ref FROM providers WHERE cui=? AND provider_ref<>? LIMIT 1").bind(cui,providerRef).first();
+    if(duplicate)return json({error:"Acest CUI este deja asociat altui cont."},409);
+    const submittedAt=new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE providers SET name=?,company_name=?,cui=?,representative_name=?,registered_address=?,registered_postal_code=?,registered_city=?,registered_country=?,business_phone=?,trade_register_number=?,vat_number=?,trader_self_certified=1,verification_status='pending',verification_submitted_at=?,verification_reviewed_at=NULL,verification_reviewed_by=NULL,verification_note=NULL WHERE provider_ref=?").bind(companyName,companyName,cui,representative,address,postal,city,country,phone,trade,vat||null,submittedAt,providerRef),
+      env.DB.prepare("INSERT INTO provider_verification_events (id,provider_ref,status,note,actor,created_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(crypto.randomUUID(),providerRef,"pending","Furnizorul a transmis sau actualizat datele companiei. Este necesară verificarea administrativă.","provider_profile_update")
+    ]);
+    return json({success:true,verificationStatus:"pending",submittedAt,requiresReview:true},200,{"Cache-Control":"no-store"});
+  }catch(error){console.error("Provider profile submission failed",{message:error?.message||"unknown"});return json({error:"Datele companiei nu au putut fi salvate. Încercați din nou."},500);}
+}
 
 async function handleProviderPushConfig(request, env) {
   if (request.method !== "GET") return json({ error: "Method Not Allowed" }, 405);
