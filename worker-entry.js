@@ -623,7 +623,8 @@ async function handleAdminProviderDirectory(request, env) {
       const eventId = crypto.randomUUID();
       await env.DB.batch([
         env.DB.prepare("UPDATE providers SET verification_status=?,verification_reviewed_at=CURRENT_TIMESTAMP,verification_reviewed_by='admin',verification_note=? WHERE provider_ref=?").bind(status,note,ref),
-        env.DB.prepare("INSERT INTO provider_verification_events (id,provider_ref,status,note,actor,created_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(eventId,ref,status,note,"admin")
+        env.DB.prepare("INSERT INTO provider_verification_events (id,provider_ref,status,note,actor,created_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(eventId,ref,status,note,"admin"),
+        env.DB.prepare("UPDATE offers SET active=0,approval_status='rejected',updated_at=CURRENT_TIMESTAMP WHERE provider_ref=? AND ?='rejected' AND active=1").bind(ref,status)
       ]);
       return json({success:true,providerRef:ref,verificationStatus:status});
     }
