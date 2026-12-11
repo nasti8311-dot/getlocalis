@@ -251,7 +251,7 @@ jobs:
                 exit 1
               fi
               provider_register_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/provider-register.html -w '%{http_code}' https://fiiviu.ro/anbieter/register)"
-              if [ "$provider_register_status" != "200" ] || ! grep -q "accept_contract" /tmp/provider-register.html || ! grep -q "contractul de parteneriat" /tmp/provider-register.html || ! grep -q "/assets/fiiviu-anbieter-flyer-neu.png" /tmp/provider-register.html || ! grep -q "20% avans = comisionul FiiViu" /tmp/provider-register.html; then
+              if [ "$provider_register_status" != "200" ] || ! grep -q "Devino furnizor FiiViu" /tmp/provider-register.html || ! grep -q "pregătirea lansării comerciale" /tmp/provider-register.html || ! grep -q "Solicită un cont de furnizor" /tmp/provider-register.html; then
                 echo "Provider registration page is unavailable or missing required contract acceptance (HTTP $provider_register_status)."
                 exit 1
               fi
