@@ -1346,7 +1346,8 @@ test("automatic provider payouts fail closed unless explicitly enabled", async (
 
 test("automatic provider payout opt-in does not bypass missing infrastructure checks", async () => {
   const result = await releaseDueProviderSettlements({
-    ENABLE_PROVIDER_AUTO_PAYOUTS: "true"
+    ENABLE_PROVIDER_AUTO_PAYOUTS: "true",
+    STRIPE_SECRET_KEY: "sk_test_fixture"
   });
   assert.deepEqual(result, { processed: 0, transferred: 0, tested: 0 });
 });
