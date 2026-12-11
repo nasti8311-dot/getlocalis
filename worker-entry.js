@@ -1,6 +1,6 @@
 import legacyWorker from "./worker.js";
 import { VAPID_PUBLIC_KEY, sendWebPush } from "./web-push.js";
-import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
+import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest,providerLoginRateLimitKeys,checkProviderLoginRateLimit,recordProviderLoginFailure,clearProviderLoginRateLimit} from "./provider-auth.js";
 // FiiViu deployment sync: EmailJS private-key sender
 
 const EMAILJS_SERVICE_ID = "service_0fqphlf";
@@ -328,6 +328,7 @@ export default {
         params.set("metadata[experience_id]",String(data.experienceId||""));
         params.set("metadata[guests]",String(data.guests||1));
         params.set("metadata[offer_id]",String(data.offerId||""));
+        params.set("metadata[capacity_hold_required]",data.capacityHoldRequired===true?"1":"0");
         params.set("metadata[customer_name]",String(data.customerName||""));
         params.set("metadata[customer_email]",String(data.customerEmail||""));
         params.set("metadata[customer_note]",String(data.customerNote||"").slice(0,500));
@@ -1150,6 +1151,7 @@ async function handleCancellation(request, env) {
         )
         .bind(refund ? "refunded" : "paid", refund?.id || null, token)
         .run();
+      await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review','consumed')").bind(String(booking.booking_id||"")).run();
 
       const cancelledBooking = await env.DB
         .prepare("SELECT * FROM bookings WHERE cancellation_token=? LIMIT 1")
@@ -1234,6 +1236,7 @@ async function handleProviderCancellation(request, env) {
     try {
       const refund = await stripeRefundPaymentIntent(env, booking.payment_intent_id, "provider-cancel-" + booking.booking_id);
       await env.DB.prepare("UPDATE bookings SET status='cancelled',payment_status='refunded',cancelled_at=CURRENT_TIMESTAMP,cancellation_refund_id=?,cancellation_reason='provider',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(refund.id, bookingId).run();
+      await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review','consumed')").bind(bookingId).run();
       const cancelledBooking = await env.DB.prepare("SELECT * FROM bookings WHERE booking_id=? LIMIT 1").bind(bookingId).first();
       const notifications = await sendCancellationNotifications(env, cancelledBooking || { ...booking, status: "cancelled", payment_status: "refunded", cancellation_refund_id: refund.id });
       return json({ success: true, status: "cancelled", refunded: true, refund_id: refund.id, message: "Anbieter-Stornierung: Die Onlinegebühr wurde vollständig zur Rückerstattung angewiesen.", notifications });
@@ -1673,6 +1676,35 @@ export async function finalizePaidBooking(
       )}?expand[]=payment_method`
     );
 
+    const existingBooking=await env.DB.prepare(
+      "SELECT status,payment_status FROM bookings WHERE payment_intent_id=? LIMIT 1"
+    ).bind(paymentIntent.id).first();
+    const existingStatus=String(existingBooking?.status||"").toLowerCase();
+    const existingPaymentStatus=String(existingBooking?.payment_status||"").toLowerCase();
+    if(existingBooking && (
+      ["cancelled","canceled","cancellation_processing","refunded"].includes(existingStatus) ||
+      existingPaymentStatus==="refunded"
+    )){
+      // Duplicate Stripe success events must never reactivate a cancelled or refunded booking.
+      return;
+    }
+    const existingMetadata=pi.metadata||{};
+    const reservationBookingId=String(existingMetadata.booking_id||`FV-${paymentIntent.id.slice(-8).toUpperCase()}`).trim();
+    const existingReservation=await env.DB.prepare(
+      "SELECT status FROM offer_capacity_reservations WHERE booking_id=? LIMIT 1"
+    ).bind(reservationBookingId).first();
+    if(String(existingReservation?.status||"").toLowerCase()==="released"){
+      // A refund/cancellation may arrive before the success webhook; do not resurrect its released hold.
+      return;
+    }
+    const existingRefund=await env.DB.prepare(
+      "SELECT refund_id FROM stripe_refund_events WHERE payment_intent_id=? AND status='succeeded' LIMIT 1"
+    ).bind(paymentIntent.id).first();
+    if(existingRefund){
+      await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review','consumed')").bind(reservationBookingId).run();
+      return;
+    }
+
     const metadata = pi.metadata || {};
 
     const billing =
@@ -1768,23 +1800,50 @@ export async function finalizePaidBooking(
 
     const offerId=Number(metadata.offer_id||0);
     if(Number.isInteger(offerId)&&offerId>0){
-      const offer=await env.DB.prepare("SELECT capacity,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
+      const offer=await env.DB.prepare("SELECT title,title_en,title_ro,capacity,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
       if(offer&&Number(offer.active)===1){
         let capacity=Number(offer.capacity);
         const targetDate=normalizeCapacityBookingDate(metadata.booking_date);
         try{const rules=JSON.parse(String(offer.availability_rules||"{}"));const override=rules?.capacityOverrides?.[targetDate];if(Number.isInteger(Number(override))&&Number(override)>0)capacity=Number(override);}catch(_){}
         if(Number.isInteger(capacity)&&capacity>0){
-          const bookedRows=await env.DB.prepare("SELECT guests,booking_date,booking_time,customer_language,payment_status,status FROM bookings WHERE offer_id=? AND payment_status='paid' AND status NOT IN ('cancelled','canceled','refunded') AND payment_intent_id<>?").bind(offerId,paymentIntent.id).all();
           const targetTime=normalizeCapacityBookingTime(metadata.booking_time);
+          // Claim the paid booking's place before checking competing holds. This
+          // closes the gap where a new checkout could reserve capacity between
+          // the finalizer's read and its booking insert. If finalization fails,
+          // the long-lived manual_review hold keeps the paid slot visible.
+          await env.DB.prepare(`
+            INSERT INTO offer_capacity_reservations
+              (booking_id,payment_intent_id,offer_id,booking_date,booking_time,guests,status,expires_at,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,'manual_review','9999-12-31 23:59:59',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+            ON CONFLICT(booking_id) DO UPDATE SET
+              payment_intent_id=excluded.payment_intent_id,
+              status=CASE WHEN offer_capacity_reservations.status='consumed' THEN 'consumed' ELSE 'manual_review' END,
+              expires_at='9999-12-31 23:59:59',
+              updated_at=CURRENT_TIMESTAMP
+          `).bind(bookingId,paymentIntent.id,offerId,targetDate,targetTime,guests).run();
+          const offerTitles=[offer.title,offer.title_en,offer.title_ro]
+            .map(value=>String(value||"").trim().toLowerCase().replace(/\\s+/g," "))
+            .filter(Boolean);
+          const bookedRows=await env.DB.prepare("SELECT b.guests,b.booking_date,b.booking_time,b.customer_language,b.payment_status,b.status,b.offer_id,b.experience_name FROM bookings b WHERE (b.payment_status='paid' OR b.status='confirmed') AND b.payment_status<>'refunded' AND b.status NOT IN ('cancelled','canceled','refunded') AND b.payment_intent_id<>? AND NOT EXISTS (SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed')").bind(paymentIntent.id).all();
           const booked=(bookedRows.results||[]).reduce((sum,row)=>{
             if(normalizeCapacityBookingDate(row?.booking_date,row?.customer_language)!==targetDate)return sum;
             if(normalizeCapacityBookingTime(row?.booking_time)!==targetTime)return sum;
+            const bookingOfferId=Number(row?.offer_id||0);
+            const sameOfferById=Number.isInteger(bookingOfferId)&&bookingOfferId>0&&bookingOfferId===offerId;
+            const bookingName=String(row?.experience_name||"").trim().toLowerCase().replace(/\\s+/g," ");
+            const sameOfferByName=offerTitles.some(title=>bookingName && (
+              bookingName===title || bookingName.startsWith(title+" ·") ||
+              bookingName.startsWith(title+" -") || bookingName.includes(title)
+            ));
+            if(!sameOfferById&&!sameOfferByName)return sum;
             return sum+Math.max(0,Number(row?.guests||0));
           },0);
-          if(booked+guests>capacity){
-            // Never create an automatic refund while recovering a paid booking.
-            // Keep the successful payment intact and surface the capacity conflict
-            // for a human decision instead of moving money without approval.
+          const activeHolds=await env.DB.prepare("SELECT COALESCE(SUM(guests),0) AS guests FROM offer_capacity_reservations WHERE offer_id=? AND booking_date=? AND booking_time=? AND status IN ('pending','manual_review','consumed') AND expires_at>CURRENT_TIMESTAMP AND booking_id<>?")
+            .bind(offerId,targetDate,targetTime,bookingId).first();
+          const held=Number(activeHolds?.guests||0);
+          if(booked+held+guests>capacity){
+            // Keep a paid-but-unconfirmed reservation visible in capacity until
+            // an operator resolves the conflict. Never auto-refund here.
             throw new Error("Kapazität für diesen Termin überschritten. Zahlung bleibt unangetastet; manuelle Prüfung erforderlich.");
           }
         }
@@ -1908,6 +1967,10 @@ export async function finalizePaidBooking(
       .run();
 
     bookingCreated = true;
+    if(Number.isInteger(offerId)&&offerId>0){
+      await env.DB.prepare("UPDATE offer_capacity_reservations SET payment_intent_id=?,status='consumed',expires_at='9999-12-31 23:59:59',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review')")
+        .bind(paymentIntent.id,bookingId).run();
+    }
 
     const booking = await env.DB
       .prepare(
@@ -3464,12 +3527,29 @@ async function handleProviderLogin(request,env){
     await ensureProvidersTable(env); await ensureProviderAuthTables(env);
     const body=await request.json(),email=clean(body.email).toLowerCase(),password=String(body.password||"");
     if(!email||!password)return json({error:"Adresa de e-mail și parola sunt obligatorii."},400);
+    if(email.length>254||password.length>4096)return json({error:"Datele de autentificare nu sunt valide."},400);
+    const rateLimitKeys=await providerLoginRateLimitKeys(request,email);
+    const rateLimit=await checkProviderLoginRateLimit(env,rateLimitKeys);
+    if(rateLimit.limited){
+      const response=json({error:"Prea multe încercări de autentificare. Încearcă din nou peste câteva minute."},429);
+      response.headers.set("Retry-After",String(rateLimit.retryAfter));
+      response.headers.set("Cache-Control","no-store");
+      return response;
+    }
     const account=await env.DB.prepare("SELECT a.provider_ref,a.password_salt,a.password_hash,a.active,p.name,p.connect_account_id,p.active AS provider_active FROM provider_accounts a JOIN providers p ON p.provider_ref=a.provider_ref WHERE lower(a.email)=? LIMIT 1").bind(email).first();
-    if(!account||Number(account.active)!==1||Number(account.provider_active)!==1)return json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
-    if(await hashProviderPassword(password,account.password_salt)!==String(account.password_hash||""))return json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
+    const candidateHash=await hashProviderPassword(password,account?.password_salt||"fiiviu-provider-login-dummy-salt-v1");
+    const valid=Boolean(account)&&Number(account.active)===1&&Number(account.provider_active)===1&&candidateHash===String(account.password_hash||"");
+    if(!valid){
+      await recordProviderLoginFailure(env,rateLimitKeys);
+      const response=json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
+      response.headers.set("Cache-Control","no-store");
+      return response;
+    }
+    await clearProviderLoginRateLimit(env,rateLimitKeys);
     const session=await createProviderSession(env,String(account.provider_ref));
     const response=json({success:true,providerRef:String(account.provider_ref),provider:{name:account.name,connectAccountId:account.connect_account_id}});
     response.headers.set("Set-Cookie",providerSessionCookie(session.raw));
+    response.headers.set("Cache-Control","no-store");
     return response;
   }catch(error){return json({error:error?.message||"Autentificarea nu a reușit."},500)}
 }
