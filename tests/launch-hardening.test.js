@@ -1436,6 +1436,9 @@ test("provider login checks lockout before account lookup and clears counters af
   assert.match(login, /recordProviderLoginFailure\(env,rateLimitKeys\)/);
   assert.match(login, /clearProviderLoginRateLimit\(env,rateLimitKeys\)/);
   assert.match(login, /response\.headers\.set\("Retry-After"/);
+  assert.match(login, /fiiviu-provider-login-dummy-salt-v1/);
+  assert.match(login, /email\.length>254\|\|password\.length>4096/);
+  assert.match(auth, /DELETE FROM provider_login_rate_limits WHERE updated_at<=datetime\(/);
   assert.match(auth, /datetime\('now','-15 minutes'\)/);
   assert.match(auth, /datetime\('now','\+15 minutes'\)/);
   assert.match(auth, /provider_login_rate_limits/);
