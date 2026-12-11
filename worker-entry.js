@@ -1775,8 +1775,22 @@ export async function finalizePaidBooking(
         const targetDate=normalizeCapacityBookingDate(metadata.booking_date);
         try{const rules=JSON.parse(String(offer.availability_rules||"{}"));const override=rules?.capacityOverrides?.[targetDate];if(Number.isInteger(Number(override))&&Number(override)>0)capacity=Number(override);}catch(_){}
         if(Number.isInteger(capacity)&&capacity>0){
-          const bookedRows=await env.DB.prepare("SELECT guests,booking_date,booking_time,customer_language,payment_status,status FROM bookings WHERE offer_id=? AND payment_status='paid' AND status NOT IN ('cancelled','canceled','refunded') AND payment_intent_id<>?").bind(offerId,paymentIntent.id).all();
           const targetTime=normalizeCapacityBookingTime(metadata.booking_time);
+          // Claim the paid booking's place before checking competing holds. This
+          // closes the gap where a new checkout could reserve capacity between
+          // the finalizer's read and its booking insert. If finalization fails,
+          // the long-lived manual_review hold keeps the paid slot visible.
+          await env.DB.prepare(`
+            INSERT INTO offer_capacity_reservations
+              (booking_id,payment_intent_id,offer_id,booking_date,booking_time,guests,status,expires_at,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,'manual_review','9999-12-31 23:59:59',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+            ON CONFLICT(booking_id) DO UPDATE SET
+              payment_intent_id=excluded.payment_intent_id,
+              status=CASE WHEN offer_capacity_reservations.status='consumed' THEN 'consumed' ELSE 'manual_review' END,
+              expires_at=CASE WHEN offer_capacity_reservations.status='consumed' THEN offer_capacity_reservations.expires_at ELSE '9999-12-31 23:59:59' END,
+              updated_at=CURRENT_TIMESTAMP
+          `).bind(bookingId,paymentIntent.id,offerId,targetDate,targetTime,guests).run();
+          const bookedRows=await env.DB.prepare("SELECT guests,booking_date,booking_time,customer_language,payment_status,status FROM bookings WHERE offer_id=? AND payment_status='paid' AND status NOT IN ('cancelled','canceled','refunded') AND payment_intent_id<>?").bind(offerId,paymentIntent.id).all();
           const booked=(bookedRows.results||[]).reduce((sum,row)=>{
             if(normalizeCapacityBookingDate(row?.booking_date,row?.customer_language)!==targetDate)return sum;
             if(normalizeCapacityBookingTime(row?.booking_time)!==targetTime)return sum;
@@ -1788,8 +1802,6 @@ export async function finalizePaidBooking(
           if(booked+held+guests>capacity){
             // Keep a paid-but-unconfirmed reservation visible in capacity until
             // an operator resolves the conflict. Never auto-refund here.
-            await env.DB.prepare("UPDATE offer_capacity_reservations SET status='manual_review',expires_at='9999-12-31 23:59:59',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='pending'")
-              .bind(bookingId).run();
             throw new Error("Kapazität für diesen Termin überschritten. Zahlung bleibt unangetastet; manuelle Prüfung erforderlich.");
           }
         }
