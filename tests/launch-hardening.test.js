@@ -1593,6 +1593,6 @@ test("public Romanian partner/provider/legal URLs are explicitly served by Worke
   ]) {
     assert.ok(secure.includes('["' + route + '", "' + asset + '"]'), route + " must resolve to " + asset);
   }
-  assert.match(secure, /run_worker_first=true/);
+  assert.match(read("wrangler.jsonc"), /"run_worker_first": true/);
   assert.match(secure, /env\.ASSETS\.fetch/);
 });
