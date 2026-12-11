@@ -90,6 +90,9 @@ export async function recordProviderLoginFailure(env,keys){
       updated_at=CURRENT_TIMESTAMP
   `);
   await env.DB.batch(keys.map(item=>statement.bind(item.key,item.maxAttempts)));
+  await env.DB.prepare(
+    "DELETE FROM provider_login_rate_limits WHERE updated_at<=datetime('now','-30 days')"
+  ).run();
 }
 
 export async function clearProviderLoginRateLimit(env,keys){
