@@ -1666,7 +1666,7 @@ test("new provider registrations collect trader data and remain unpublished unti
   assert.match(worker, /Die Anbieterfirma muss zuerst im Anbieterprofil verifiziert werden/);
   assert.match(worker, /verification_status=\?,verification_reviewed_at=CURRENT_TIMESTAMP/);
   assert.match(worker, /UPDATE offers SET active=0,approval_status='rejected'/);
-  assert.match(marketplace, /Die Anbieterfirma muss vor einer Buchung verifiziert werden/);
+  assert.match(marketplace, /Die Anbieterfirma muss als professioneller Anbieter vollständig verifiziert sein/);
   assert.ok(marketplace.includes("AND p.verification_status='verified'"));
   assert.match(page, /id="traderSelfCertified"/);
   assert.match(page, /name="registered_address"/);
