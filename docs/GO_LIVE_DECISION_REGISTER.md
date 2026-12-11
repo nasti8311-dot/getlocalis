@@ -57,3 +57,9 @@ Use docs/PROVIDER_VERIFICATION_OUTREACH_TEMPLATES.md for manually reviewed outre
 - Do not change production D1 provider/booking/payment rows to make the checklist appear complete.
 - Do not enable Stripe Live, automatic payouts, or a new Connect payment model as part of routine hardening.
 - Preserve historical test payment and settlement data unless a separately approved retention plan authorizes a compliant action.
+
+## Romania commercial-launch legal remediation
+
+A detailed page-by-page and law-by-law remediation register is maintained in [docs/ROMANIA_COMMERCIAL_LAUNCH_LEGAL_REGISTER.md](./ROMANIA_COMMERCIAL_LAUNCH_LEGAL_REGISTER.md). It covers Romanian e-commerce/consumer disclosures, OUG 34/2014 checkout and withdrawal requirements, ANPC Order 225/2023 placement, P2B, DSA/ANCOM, GDPR/cookies, DAC7, VAT/RO e-Factura, payment-services classification, affiliate terms and Bucharest company/activity requirements.
+
+This register is a working issue list, not legal or tax sign-off. Commercial launch remains blocked until applicable gates have written evidence. Synthetic test providers are excluded from real trader verification and must not be presented as real businesses.
