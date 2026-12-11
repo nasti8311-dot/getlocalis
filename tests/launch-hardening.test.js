@@ -1397,6 +1397,8 @@ test("availability includes active capacity holds and paid finalization claims i
   assert.ok(claim >= 0 && bookingInsert > claim, "paid slot must be claimed before booking insert");
   assert.match(finalizer, /cancellation_processing/);
   assert.match(finalizer, /existingPaymentStatus==="refunded"/);
+  assert.match(finalizer, /SELECT status FROM offer_capacity_reservations WHERE booking_id=\?/);
+  assert.match(finalizer, /existingReservation\?\.status\|\|""\)\.toLowerCase\(\)==="released"/);
   assert.match(finalizer, /'manual_review'/);
   assert.match(finalizer, /status IN \('pending','manual_review'\)/);
   assert.match(finalizer, /status='consumed'/);
