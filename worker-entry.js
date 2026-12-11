@@ -3496,6 +3496,7 @@ async function handleProviderLogin(request,env){
     await ensureProvidersTable(env); await ensureProviderAuthTables(env);
     const body=await request.json(),email=clean(body.email).toLowerCase(),password=String(body.password||"");
     if(!email||!password)return json({error:"Adresa de e-mail și parola sunt obligatorii."},400);
+    if(email.length>254||password.length>4096)return json({error:"Datele de autentificare nu sunt valide."},400);
     const rateLimitKeys=await providerLoginRateLimitKeys(request,email);
     const rateLimit=await checkProviderLoginRateLimit(env,rateLimitKeys);
     if(rateLimit.limited){
@@ -3505,13 +3506,13 @@ async function handleProviderLogin(request,env){
       return response;
     }
     const account=await env.DB.prepare("SELECT a.provider_ref,a.password_salt,a.password_hash,a.active,p.name,p.connect_account_id,p.active AS provider_active FROM provider_accounts a JOIN providers p ON p.provider_ref=a.provider_ref WHERE lower(a.email)=? LIMIT 1").bind(email).first();
-    if(!account||Number(account.active)!==1||Number(account.provider_active)!==1){
+    const candidateHash=await hashProviderPassword(password,account?.password_salt||"fiiviu-provider-login-dummy-salt-v1");
+    const valid=Boolean(account)&&Number(account.active)===1&&Number(account.provider_active)===1&&candidateHash===String(account.password_hash||"");
+    if(!valid){
       await recordProviderLoginFailure(env,rateLimitKeys);
-      return json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
-    }
-    if(await hashProviderPassword(password,account.password_salt)!==String(account.password_hash||"")){
-      await recordProviderLoginFailure(env,rateLimitKeys);
-      return json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
+      const response=json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
+      response.headers.set("Cache-Control","no-store");
+      return response;
     }
     await clearProviderLoginRateLimit(env,rateLimitKeys);
     const session=await createProviderSession(env,String(account.provider_ref));
