@@ -257,7 +257,7 @@ body>div:last-of-type a{color:#66758b!important}
 #scheduleFeedback{color:#a94c1c!important;font-size:13px!important;line-height:1.5!important}
 </style></head><body>
 <h1>Panoul FiiViu pentru furnizori</h1><p class="hint">Gestionează rezervările, veniturile și plățile pentru furnizorul tău.</p>
-<section><h2>Organizator și oferte</h2><p class="muted">Creează organizatori, asociază oferte și gestionează fotografiile.</p><p><a href="/anbieter/register" style="color:#d95d1f;font-weight:700;text-decoration:underline">Înregistrează-te ca furnizor →</a></p><p style="margin-top:8px"><a href="/organizer-admin.html" style="color:#d95d1f;font-weight:700;text-decoration:underline">Creează organizatori și gestionează ofertele →</a></p></section><section><h2>Autentificare furnizor</h2><p class="muted">Autentifică-te cu accesul tău personal FiiViu. Datele tale sunt vizibile doar pentru furnizorul tău.</p><form id="providerLoginForm"><label for="providerEmail">E-mail</label><input id="providerEmail" type="email" autocomplete="username" placeholder="nume@exemplu.ro" required><label for="providerPassword">Parolă</label><input id="providerPassword" type="password" autocomplete="current-password" placeholder="Parolă" required><button type="submit">Autentificare</button><div id="providerLoginError" class="result error" style="display:none"></div></form><div class="provider-session-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" id="providerLogout" class="secondary" style="display:none">Deconectare</button><button type="button" id="providerAccountCancel" class="secondary" style="display:none">Închide contul de furnizor</button></div><div id="providerIdentity" class="muted" style="margin-top:12px"></div></section>
+<section><h2>Organizator și oferte</h2><p class="muted">Creează organizatori, asociază oferte și gestionează fotografiile.</p><p><a href="/anbieter/register" style="color:#d95d1f;font-weight:700;text-decoration:underline">Înregistrează-te ca furnizor →</a></p><p style="margin-top:8px"><a href="/organizer-admin.html" style="color:#d95d1f;font-weight:700;text-decoration:underline">Creează organizatori și gestionează ofertele →</a></p></section><section><h2>Autentificare furnizor</h2><p class="muted">Autentifică-te cu accesul tău personal FiiViu. Datele tale sunt vizibile doar pentru furnizorul tău.</p><form id="providerLoginForm"><label for="providerEmail">E-mail</label><input id="providerEmail" type="email" autocomplete="username" placeholder="nume@exemplu.ro" required><label for="providerPassword">Parolă</label><input id="providerPassword" type="password" autocomplete="current-password" placeholder="Parolă" required><button type="submit">Autentificare</button><div id="providerLoginError" class="result error" style="display:none"></div></form><div class="provider-session-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" id="providerLogout" class="secondary" style="display:none">Deconectare</button><button type="button" id="providerAccountCancel" class="secondary" style="display:none">Închide contul de furnizor</button></div><div id="providerIdentity" class="muted" style="margin-top:12px"></div><div id="providerProfilePanel" style="display:none;margin-top:18px;padding:18px;border:1px solid #ded2c7;border-radius:14px;background:#fffdf9"><h3>Datele companiei și verificarea</h3><p id="providerVerificationStatus" class="muted" aria-live="polite"></p><form id="providerProfileForm"><div class="grid"><div><label for="profileCompany">Denumirea firmei *</label><input id="profileCompany" required maxlength="180"></div><div><label for="profileCui">CUI *</label><input id="profileCui" required maxlength="24"></div><div><label for="profileRepresentative">Reprezentant legal *</label><input id="profileRepresentative" required maxlength="160"></div><div><label for="profileTrade">Nr. Registrul Comerțului *</label><input id="profileTrade" required maxlength="80"></div><div style="grid-column:1/-1"><label for="profileAddress">Adresă sediu social *</label><input id="profileAddress" required maxlength="240"></div><div><label for="profilePostal">Cod poștal *</label><input id="profilePostal" required maxlength="20"></div><div><label for="profileCity">Localitate *</label><input id="profileCity" required maxlength="100"></div><div><label for="profileCountry">Țară *</label><input id="profileCountry" required maxlength="80"></div><div><label for="profilePhone">Telefon companie *</label><input id="profilePhone" type="tel" required maxlength="40"></div><div><label for="profileVat">Cod TVA (opțional)</label><input id="profileVat" maxlength="24"></div></div><label style="display:flex;gap:10px;align-items:flex-start;font-weight:400"><input id="profileSelfCert" type="checkbox" required style="width:auto;margin-top:3px"><span>Confirm că datele companiei sunt corecte și că serviciile oferite sunt legale, iar autorizațiile obligatorii sunt deținute înainte de publicare.</span></label><button type="submit" id="saveProviderProfile">Trimite datele pentru verificare</button><div id="providerProfileMessage" class="result" aria-live="polite" style="display:none"></div></form></div></section>
 <section id="providerPushSettings" style="display:none">
 <h2>Notificări pe telefon</h2>
 <p class="muted">Primește o notificare imediat pe acest dispozitiv când intră o rezervare nouă. E-mailurile continuă să fie trimise normal.</p>
@@ -433,6 +433,25 @@ function setAuthenticatedUI(authenticated,provider){
   if(authenticated){loadProviderPushStatus().catch(error=>{const status=document.getElementById('providerPushStatus');if(status)status.textContent=providerError(error.message);});}
 }
 
+async function loadProviderProfile(){
+ const panel=document.getElementById('providerProfilePanel');if(!panel)return;
+ const response=await fetch('/api/provider/profile',{credentials:'same-origin',headers:headers()});
+ const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.error||'Datele companiei nu au putut fi încărcate.');
+ const v=data.provider||{};panel.style.display='';
+ const fields={profileCompany:'company_name',profileCui:'cui',profileRepresentative:'representative_name',profileTrade:'trade_register_number',profileAddress:'registered_address',profilePostal:'registered_postal_code',profileCity:'registered_city',profileCountry:'registered_country',profilePhone:'business_phone',profileVat:'vat_number'};
+ for(const [id,key] of Object.entries(fields))document.getElementById(id).value=v[key]||'';
+ document.getElementById('profileSelfCert').checked=Number(v.trader_self_certified)===1;
+ const status=String(v.verification_status||'legacy_unverified');
+ document.getElementById('providerVerificationStatus').textContent='Stare verificare: '+status+'. '+(status==='verified'?'Datele companiei sunt aprobate. Orice actualizare va necesita o nouă verificare.':'Completează și trimite datele pentru verificare. Ofertele nu pot fi publicate până la aprobarea administrativă.');
+}
+document.getElementById('providerProfileForm')?.addEventListener('submit',async event=>{
+ event.preventDefault();const form=event.currentTarget,button=document.getElementById('saveProviderProfile'),message=document.getElementById('providerProfileMessage');
+ if(!form.reportValidity())return;button.disabled=true;message.style.display='none';
+ const payload={company_name:document.getElementById('profileCompany').value.trim(),cui:document.getElementById('profileCui').value.trim(),representative_name:document.getElementById('profileRepresentative').value.trim(),trade_register_number:document.getElementById('profileTrade').value.trim(),registered_address:document.getElementById('profileAddress').value.trim(),registered_postal_code:document.getElementById('profilePostal').value.trim(),registered_city:document.getElementById('profileCity').value.trim(),registered_country:document.getElementById('profileCountry').value.trim(),business_phone:document.getElementById('profilePhone').value.trim(),vat_number:document.getElementById('profileVat').value.trim(),trader_self_certified:document.getElementById('profileSelfCert').checked};
+ try{const response=await fetch('/api/provider/profile',{method:'POST',credentials:'same-origin',headers:headers(),body:JSON.stringify(payload)});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error||'Salvarea a eșuat.');message.className='result ok';message.textContent='Datele au fost trimise. Contul este în așteptarea verificării administrative.';message.style.display='block';await loadProviderProfile();}
+ catch(error){message.className='result error';message.textContent=providerError(error.message);message.style.display='block';}
+ finally{button.disabled=false;}
+});
 async function loadProviderSession(){
   try{
     const r=await fetch('/api/provider-session',{method:'GET',credentials:'same-origin',headers:headers()});
@@ -442,6 +461,7 @@ async function loadProviderSession(){
       return false;
     }
     setAuthenticatedUI(true,d.provider||null);
+    await loadProviderProfile().catch(error=>{const panel=document.getElementById("providerProfilePanel");if(panel){panel.style.display="";panel.textContent=providerError(error.message);}});
     return true;
   }catch(error){
     setAuthenticatedUI(false,null);
@@ -465,6 +485,7 @@ loginForm?.addEventListener('submit',async event=>{
     if(!r.ok) throw Error(d.error||'Autentificarea a eșuat.');
     if(document.getElementById('providerPassword')) document.getElementById('providerPassword').value='';
     setAuthenticatedUI(true,d.provider||null);
+    await loadProviderProfile().catch(error=>console.warn("Provider profile load failed",error));
     await loadProviderOverview();
     await load();
   }catch(error){
