@@ -430,6 +430,20 @@ export default {
     }
 
     if (String(env.UNDER_CONSTRUCTION || "").trim().toLowerCase() === "true") {
+      // Keep the catalogue readable during pre-launch so existing demo/test
+      // experiences remain visible. Permit customer checkout only when the
+      // production Worker is explicitly configured with a Stripe test secret.
+      // Provider test bookings are handled by the authenticated route above.
+      const stripeTestMode = /^sk_test_/.test(String(env.STRIPE_SECRET_KEY || "").trim());
+      const isTestCatalogueRead = request.method === "GET"
+        && (url.pathname === "/api/offers" || url.pathname === "/api/offer-availability");
+      const isTestCheckout = stripeTestMode
+        && request.method === "POST"
+        && url.pathname === "/api/create-payment-intent";
+      if (isTestCatalogueRead || isTestCheckout) {
+        return applyApiSecurityHeaders(await marketplaceWorker.fetch(request, env, ctx), request, env);
+      }
+
       const publicStaticAssets = new Set([
         "/robots.txt",
         "/sitemap.xml",
