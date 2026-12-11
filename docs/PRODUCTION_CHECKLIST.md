@@ -87,9 +87,14 @@ Verify:
 - provider APIs derive provider identity from the authenticated session;
 - browser input cannot select another provider's bookings or account;
 - inactive providers cannot use the provider dashboard;
-- provider registration and listing publication are gated on the required business identity and compliance checks.
+- new provider registration collects company identity, CUI, legal representative, registered address, business phone, Trade Register number, optional VAT number and an explicit trader self-certification;
+- new provider accounts start with `verification_status=pending`; offer approval, public listing, availability and checkout remain blocked until an administrator records a verified decision with a written review note;
+- the admin provider directory records verification decisions in `provider_verification_events`;
+- existing providers are retained as `legacy_unverified` for compatibility and are not automatically certified by the migration. They must be manually reviewed and marked verified before public launch.
 
-The current registration form and provider data model must not be treated as proof that all applicable marketplace trader-traceability, identity, registration, address, contact, licensing or insurance checks are complete. A documented verification workflow and legal review remain launch blockers. Stripe Connect onboarding is not a substitute for FiiViu's own applicable provider checks.
+The registration form and self-certification are not proof that all applicable marketplace trader-traceability, identity/electronic identification, registration, address, contact, payment-account, licensing or insurance checks are complete. The current form does not collect identity-document copies. An authorized reviewer must compare the submitted information with authoritative records and obtain/inspect any further evidence required by counsel before marking a provider verified. Stripe Connect onboarding is not a substitute for FiiViu's own applicable provider checks.
+
+The privacy notice now describes the additional provider data. The concrete retention period for provider-verification records still needs to be defined in the internal retention and deletion schedule. Romanian legal review remains a launch blocker.
 
 ## 7. Legacy settlement records and payout boundary
 
