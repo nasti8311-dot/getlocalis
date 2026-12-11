@@ -1,0 +1,9 @@
+# Romanian public URLs -> existing page files (internal rewrites)
+/inregistrare-furnizor /anbieter-register.html 200
+/devino-partener /partner-werden.html 200
+
+# Preserve old URLs with permanent redirects
+/anbieter/register /inregistrare-furnizor 301
+/anbieter-register.html /inregistrare-furnizor 301
+/partner-werden /devino-partener 301
+/partner-werden.html /devino-partener 301
