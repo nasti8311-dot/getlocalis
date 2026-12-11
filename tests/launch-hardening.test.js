@@ -1607,7 +1607,7 @@ test("Romanian statutory online withdrawal interface records and acknowledges de
   const page = read("withdraw-contract.html");
   const worker = read("worker-entry.js");
   const secure = read("secure-entry.js");
-  const migration = read("migrations/027_consumer_withdrawal_declarations.sql");
+  const migration = read("migrations/029_consumer_withdrawal_declarations.sql");
   const terms = read("legal/termeni-si-conditii.html");
   assert.match(page, /id="withdrawal-form"/);
   assert.match(page, /id="submit"/);
