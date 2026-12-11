@@ -71,7 +71,7 @@ export default {
       request = new Request(request, { headers });
     }
 
-    if (url.pathname === "/api/booking") return handleBookingAccess(request, env);
+    if (url.pathname === "/api/consumer-withdrawal") return handleConsumerWithdrawal(request, env);\n    if (url.pathname === "/api/booking") return handleBookingAccess(request, env);
     if (url.pathname === "/api/booking-proof") return handleBookingProof(request, env);
     if (url.pathname === "/api/cancel-booking") return handleCancellation(request, env);
     if (url.pathname === "/api/provider/cancel-booking") return handleProviderCancellation(request, env);
@@ -949,6 +949,143 @@ async function handleAdminResendConfirmation(request, env) {
       { error: error?.message || "Confirmation email resend failed." },
       500
     );
+  }
+}
+
+async function handleConsumerWithdrawal(request, env) {
+  const origin = String(request.headers.get("Origin") || "").replace(/\/$/, "");
+  const allowed = new Set([String(env.PUBLIC_APP_URL || DEFAULT_APP_URL).replace(/\/$/, ""), DEFAULT_APP_URL, "https://www.fiiviu.ro"]);
+  if (origin && !allowed.has(origin)) return json({ error: "Origin not allowed." }, 403);
+  if (request.method !== "POST") return json({ error: "Method Not Allowed" }, 405);
+  if (!env.DB || !String(env.RESEND_API_KEY || "").trim()) {
+    return json({ error: "Withdrawal service is temporarily unavailable." }, 503);
+  }
+
+  try {
+    const raw = await request.text();
+    if (raw.length > 8192) return json({ error: "Invalid request." }, 413);
+    const body = JSON.parse(raw);
+    const customerName = String(body?.customerName || "").trim().replace(/\s+/g, " ");
+    const bookingId = String(body?.bookingId || "").trim();
+    const customerEmail = String(body?.email || "").trim().toLowerCase();
+    const contractScope = String(body?.contractScope || "").trim();
+    const statement = String(body?.statement || "").trim().slice(0, 2000);
+    const language = ["ro", "en", "de"].includes(String(body?.language || "").slice(0, 2))
+      ? String(body.language).slice(0, 2) : "ro";
+    const requestId = String(body?.requestId || "").trim().toLowerCase();
+
+    if (customerName.length < 2 || customerName.length > 120 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || customerEmail.length > 254 ||
+        bookingId.length < 2 || bookingId.length > 100 ||
+        !["both", "fiiviu_service", "provider_service"].includes(contractScope) ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestId)) {
+      return json({ error: "Please check the required details." }, 400);
+    }
+
+    // Match the supplied booking reference and email together; never disclose whether
+    // either value exists independently.
+    const booking = await env.DB.prepare(
+      "SELECT booking_id,customer_name,customer_email,experience_name,booking_date,booking_time FROM bookings WHERE booking_id=? AND lower(customer_email)=? LIMIT 1"
+    ).bind(bookingId, customerEmail).first();
+    if (!booking) return json({ error: "Booking details could not be verified." }, 404);
+
+    const submittedAt = new Date().toISOString();
+    await env.DB.prepare(`
+      INSERT OR IGNORE INTO consumer_withdrawal_declarations
+        (id,booking_id,customer_name,customer_email,contract_scope,statement,language,submitted_at)
+      VALUES (?,?,?,?,?,?,?,?)
+    `).bind(requestId, bookingId, customerName, customerEmail, contractScope, statement, language, submittedAt).run();
+
+    const declaration = await env.DB.prepare(
+      "SELECT * FROM consumer_withdrawal_declarations WHERE id=? LIMIT 1"
+    ).bind(requestId).first();
+    if (!declaration || declaration.booking_id !== bookingId ||
+        String(declaration.customer_email || "").toLowerCase() !== customerEmail) {
+      return json({ error: "This withdrawal reference cannot be used." }, 409);
+    }
+
+    const scopeLabels = {
+      ro: { both: "Ambele contracte (FiiViu și furnizorul experienței)", fiiviu_service: "Contractul cu FiiViu (serviciul de intermediere)", provider_service: "Contractul cu furnizorul (experiența)" },
+      en: { both: "Both contracts (FiiViu and the experience provider)", fiiviu_service: "Contract with FiiViu (intermediation service)", provider_service: "Contract with the provider (experience)" },
+      de: { both: "Beide Verträge (FiiViu und Erlebnisanbieter)", fiiviu_service: "Vertrag mit FiiViu (Vermittlungsleistung)", provider_service: "Vertrag mit dem Anbieter (Erlebnis)" }
+    };
+    const scopeLabel = scopeLabels[language][contractScope];
+    const safe = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[ch]);
+    const dateLabel = submittedAt;
+    const experience = String(booking.experience_name || "FiiViu booking");
+    const text = [
+      "FiiViu – acknowledgement of receipt of online withdrawal declaration",
+      "",
+      "Name: " + customerName,
+      "Booking reference: " + bookingId,
+      "Experience: " + experience,
+      "Contract scope: " + scopeLabel,
+      "Declaration: I hereby unequivocally declare that I withdraw from the selected contract(s), to the extent a statutory right of withdrawal applies.",
+      "Additional statement: " + (statement || "None"),
+      "Submitted at (UTC): " + dateLabel,
+      "",
+      "This email confirms receipt of your declaration. It is not a decision on the legal applicability of the withdrawal right or on any refund."
+    ].join("\n");
+    const html = "<div style='font-family:Arial,sans-serif;line-height:1.6;color:#171717;max-width:640px;margin:auto'>" +
+      "<h1>FiiViu – Acknowledgement of withdrawal declaration</h1>" +
+      "<p>We acknowledge receipt of your online withdrawal declaration.</p>" +
+      "<dl><dt>Name</dt><dd>" + safe(customerName) + "</dd>" +
+      "<dt>Booking reference</dt><dd>" + safe(bookingId) + "</dd>" +
+      "<dt>Experience</dt><dd>" + safe(experience) + "</dd>" +
+      "<dt>Contract scope</dt><dd>" + safe(scopeLabel) + "</dd>" +
+      "<dt>Declaration</dt><dd>I hereby unequivocally declare that I withdraw from the selected contract(s), to the extent a statutory right of withdrawal applies.</dd>" +
+      "<dt>Additional statement</dt><dd>" + safe(statement || "None") + "</dd>" +
+      "<dt>Submitted at (UTC)</dt><dd>" + safe(dateLabel) + "</dd></dl>" +
+      "<p>This email confirms receipt of your declaration. It is not a decision on the legal applicability of the withdrawal right or on any refund.</p>" +
+      "<p>FiiViu · <a href='https://fiiviu.ro'>fiiviu.ro</a></p></div>";
+
+    if (!declaration.confirmation_email_id) {
+      const receipt = await sendResendEmailWithRetry(env, {
+        from: "FiiViu <noreply@fiiviu.ro>",
+        to: [customerEmail],
+        subject: language === "ro" ? "FiiViu – Confirmare de primire a declarației de retragere" :
+          language === "de" ? "FiiViu – Eingangsbestätigung deiner Rücktrittserklärung" :
+          "FiiViu – Acknowledgement of withdrawal declaration",
+        html,
+        text
+      }, "consumer_withdrawal_receipt");
+      await env.DB.prepare(
+        "UPDATE consumer_withdrawal_declarations SET confirmation_email_id=? WHERE id=? AND confirmation_email_id IS NULL"
+      ).bind(String(receipt?.id || "accepted"), requestId).run();
+    }
+
+    if (!declaration.admin_notification_email_id) {
+      try {
+        const internal = await sendResendEmailWithRetry(env, {
+          from: "FiiViu <noreply@fiiviu.ro>",
+          to: ["info@fiiviu.ro"],
+          subject: "FiiViu – New consumer withdrawal declaration " + bookingId,
+          text: text + "\n\nCustomer email: " + customerEmail,
+          html: html.replace("</div>", "<p>Customer email: " + safe(customerEmail) + "</p></div>")
+        }, "consumer_withdrawal_internal_notice");
+        await env.DB.prepare(
+          "UPDATE consumer_withdrawal_declarations SET admin_notification_email_id=? WHERE id=? AND admin_notification_email_id IS NULL"
+        ).bind(String(internal?.id || "accepted"), requestId).run();
+      } catch (notificationError) {
+        console.error("FiiViu withdrawal internal notification failed", {
+          requestId,
+          message: notificationError?.message || "unknown"
+        });
+      }
+    }
+
+    return json({
+      success: true,
+      receivedAt: declaration.submitted_at,
+      receiptSent: true
+    }, 200, { "Cache-Control": "no-store" });
+  } catch (error) {
+    console.error("FiiViu consumer withdrawal submission failed", {
+      message: error?.message || "unknown"
+    });
+    return json({ error: "The withdrawal declaration could not be confirmed. Please try again or contact info@fiiviu.ro." }, 503);
   }
 }
 
