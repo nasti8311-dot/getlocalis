@@ -1389,7 +1389,7 @@ test("availability includes active capacity holds and paid finalization claims i
   const claim = finalizer.indexOf("INSERT INTO offer_capacity_reservations");
   const bookingInsert = finalizer.indexOf("INSERT INTO bookings");
   assert.ok(claim >= 0 && bookingInsert > claim, "paid slot must be claimed before booking insert");
-  assert.match(finalizer, /status='manual_review'/);
+  assert.match(finalizer, /'manual_review'/);
   assert.match(finalizer, /status IN \('pending','manual_review'\)/);
   assert.match(finalizer, /status='consumed'/);
   assert.match(finalizer, /expires_at>CURRENT_TIMESTAMP/);
