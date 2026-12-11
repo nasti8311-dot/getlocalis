@@ -1141,7 +1141,9 @@ test("provider account cancellation and deep provider routes reach the active Wo
     "/anbieter/angebote/neu",
     "/anbieter/angebote/neu/"
   ]) assert.ok(secure.includes(route), route + " must be routed before the maintenance gate");
-  assert.match(secure, /provider-account-cancel[\\s\\S]*?adminWorker\\.fetch\\(request, env, ctx\\)/);
+  const cancelRoute = secure.indexOf('url.pathname === "/api/provider-account-cancel"');
+  assert.ok(cancelRoute >= 0);
+  assert.ok(secure.indexOf("adminWorker.fetch(request, env, ctx)", cancelRoute) > cancelRoute);
 });
 
 test("Stripe Connect endpoints authenticate provider sessions before checking Stripe configuration", () => {
