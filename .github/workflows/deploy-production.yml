@@ -61,7 +61,7 @@ jobs:
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number,vat_number,trader_self_certified,verification_status,verification_submitted_at,verification_reviewed_at,verification_reviewed_by,verification_note FROM providers LIMIT 0"
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT id,provider_ref,status,note,actor,created_at FROM provider_verification_events LIMIT 0"
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT id,event_id,provider_ref,label,url,checked_at,expires_at,created_at FROM provider_verification_sources LIMIT 0"
-          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT id,booking_id,customer_email,contract_scope,submitted_at,confirmation_email_id,provider_notification_email_id FROM consumer_withdrawal_declarations LIMIT 0"
+          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT id,booking_id,customer_email,contract_scope,declaration_confirmed,submitted_at,confirmation_email_id,provider_notification_email_id FROM consumer_withdrawal_declarations LIMIT 0"
           echo "Production D1 schema preflight passed; no schema or booking data was modified."
 
       - name: Upload changed static assets
