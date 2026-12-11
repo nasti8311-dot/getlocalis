@@ -71,7 +71,8 @@ export default {
       request = new Request(request, { headers });
     }
 
-    if (url.pathname === "/api/consumer-withdrawal") return handleConsumerWithdrawal(request, env);\n    if (url.pathname === "/api/booking") return handleBookingAccess(request, env);
+    if (url.pathname === "/api/consumer-withdrawal") return handleConsumerWithdrawal(request, env);
+    if (url.pathname === "/api/booking") return handleBookingAccess(request, env);
     if (url.pathname === "/api/booking-proof") return handleBookingProof(request, env);
     if (url.pathname === "/api/cancel-booking") return handleCancellation(request, env);
     if (url.pathname === "/api/provider/cancel-booking") return handleProviderCancellation(request, env);
