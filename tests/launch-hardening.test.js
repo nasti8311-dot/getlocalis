@@ -1349,7 +1349,13 @@ test("automatic provider payout opt-in does not bypass missing infrastructure ch
     ENABLE_PROVIDER_AUTO_PAYOUTS: "true",
     STRIPE_SECRET_KEY: "sk_test_fixture"
   });
-  assert.deepEqual(result, { processed: 0, transferred: 0, tested: 0 });
+  assert.deepEqual(result, {
+    processed: 0,
+    transferred: 0,
+    tested: 0,
+    disabled: true,
+    reason: "A valid Stripe secret key is required."
+  });
 });
 
 test("production flyer smoke check targets the current PNG asset", () => {
