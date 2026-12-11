@@ -2,7 +2,7 @@
 
 **Purpose:** obtain written Romanian legal and accounting review before enabling public provider registration or the strict trader-verification gate. This is a question list and evidence pack, not a legal opinion or a statement of compliance.
 
-**Current technical source of truth:** `main` at commit `b6747d5c7b685840bb9eaeece055ed220cd8a289`. The provider registration page currently references contract v1.2; the Worker stores a versioned acceptance snapshot and generates a v1.2 PDF. Older PRs #179 (v1.1 terms) and #180 (older Romanian portal) were closed as superseded; neither was merged.
+**Current technical source of truth:** use the current `main` branch, not the historical commit cited in earlier drafts. For the broader Romanian commercial-launch review, see [`ROMANIA_COMMERCIAL_LAUNCH_LEGAL_REGISTER.md`](./ROMANIA_COMMERCIAL_LAUNCH_LEGAL_REGISTER.md). The provider registration page currently references contract v1.2; the Worker stores a versioned acceptance snapshot and generates a v1.2 PDF. Older PRs #179 (v1.1 terms) and #180 (older Romanian portal) were closed as superseded; neither was merged.
 
 ## 1. Business and platform facts to confirm
 
@@ -114,3 +114,9 @@ Please return a written response with:
 ## 6. Release rule
 
 No public registration launch, strict trader-verification gate activation or Stripe Live enablement based solely on this brief. Require written legal/accounting sign-off, completed company disclosures, existing-provider outreach and verification, named reviewer identity, retention approval, and a successful isolated Stripe test-mode end-to-end run first.
+
+## Additional mandatory Romanian commercial-launch review
+
+The provider-terms review must be read together with [the full Romania commercial-launch legal remediation register](./ROMANIA_COMMERCIAL_LAUNCH_LEGAL_REGISTER.md). In particular, counsel/accountant must also review OUG 34/2014 Art. 6^1 marketplace disclosures and Art. 8 checkout button/confirmation, ANPC Order 225/2023 placement, P2B Regulation (EU) 2019/1150, DSA Regulation (EU) 2022/2065 and Law 50/2024, GDPR/cookies, DAC7 under Law 207/2015 Art. 291^5 as amended by OG 16/2023, VAT/RO e-Factura, Law 209/2019 payment-services classification and the affiliate tax/invoice flow.
+
+Do not treat this brief or the register as a legal opinion. No real-provider verification is required for synthetic test providers. The strict public verification gate must not be activated against test data or before the real-provider onboarding policy is approved.
