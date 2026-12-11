@@ -233,6 +233,13 @@ test("new provider registrations collect trader data and remain unpublished unti
   assert.match(migration, /status IN \('pending','verified','rejected'\)/);
 });
 
+test("provider verification source validation uses strict date and hostname regexes", () => {
+  const worker = read("worker-entry.js");
+  assert.ok(worker.includes(String.raw`/^\d{4}-\d{2}-\d{2}$/`));
+  assert.ok(worker.includes(String.raw`/^(?:\d{1,3}\\.){3}\d{1,3}$/`));
+  assert.ok(worker.includes(String.raw`/\\.(?:localhost|local|internal|test|example|invalid)$/`));
+});
+
 test("existing providers can securely resubmit company data for verification", () => {
   const worker = read("worker-entry.js");
   const portal = read("provider.html");
