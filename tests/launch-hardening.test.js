@@ -1341,3 +1341,14 @@ test("production flyer smoke check targets the current PNG asset", () => {
   assert.ok(workflow.includes("content-type: image/png"));
   assert.ok(!workflow.includes("fiiviu-anbieter-flyer.jpg"));
 });
+
+
+test("settlement claims use only schema-supported states and recover stale attempts", () => {
+  const migration = read("migrations/003_settlement_ledger.sql");
+  const source = read("stripe-webhook.js");
+  assert.ok(migration.includes("'pending','ready','transferred','failed','refunded','cancelled'"));
+  assert.ok(!source.includes("settlement_status='releasing'"));
+  assert.ok(source.includes("settlement_last_attempt_at<=datetime('now','-15 minutes')"));
+  assert.ok(source.includes("SET settlement_last_attempt_at=CURRENT_TIMESTAMP"));
+  assert.ok(source.includes("WHERE id=? AND settlement_status='pending'"));
+});
