@@ -1676,6 +1676,19 @@ export async function finalizePaidBooking(
       )}?expand[]=payment_method`
     );
 
+    const existingBooking=await env.DB.prepare(
+      "SELECT status,payment_status FROM bookings WHERE payment_intent_id=? LIMIT 1"
+    ).bind(paymentIntent.id).first();
+    const existingStatus=String(existingBooking?.status||"").toLowerCase();
+    const existingPaymentStatus=String(existingBooking?.payment_status||"").toLowerCase();
+    if(existingBooking && (
+      ["cancelled","canceled","cancellation_processing","refunded"].includes(existingStatus) ||
+      existingPaymentStatus==="refunded"
+    )){
+      // Duplicate Stripe success events must never reactivate a cancelled or refunded booking.
+      return;
+    }
+
     const metadata = pi.metadata || {};
 
     const billing =
