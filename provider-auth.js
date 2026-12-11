@@ -13,10 +13,10 @@ export function providerRandomHex(bytes=32){
 }
 export async function ensureProviderAuthTables(env){
   if(!env.DB)throw new Error("D1 database is required for provider authentication.");
-  const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('provider_accounts','provider_sessions') ORDER BY name").all();
+  const rows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('provider_accounts','provider_sessions','provider_login_rate_limits') ORDER BY name").all();
   const names=new Set((rows.results||[]).map(row=>String(row.name||"")));
-  if(!names.has("provider_accounts")||!names.has("provider_sessions")){
-    throw new Error("Provider authentication schema is missing. Apply the provider-auth migration before enabling provider login.");
+  if(!names.has("provider_accounts")||!names.has("provider_sessions")||!names.has("provider_login_rate_limits")){
+    throw new Error("Provider authentication schema is missing. Apply the provider-auth and login rate-limit migrations before enabling provider login.");
   }
 }
 export function providerSessionCookie(value,maxAge=2592000){
