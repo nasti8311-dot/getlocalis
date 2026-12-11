@@ -1,5 +1,6 @@
 import { calculateSettlementReleaseAt, releaseDueProviderSettlements } from "../stripe-webhook.js";
 import { getCancellationState, parseBookingDateTime } from "../worker-entry.js";
+import { providerLoginRateLimitKeys } from "../provider-auth.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -1409,6 +1410,45 @@ test("capacity reservation migration is applied before the production Worker dep
   const deploy = read(".github/workflows/deploy-production.yml");
   assert.match(deploy, /SELECT booking_id,payment_intent_id,offer_id,booking_date,booking_time,guests,status,expires_at FROM offer_capacity_reservations LIMIT 0/);
   assert.match(deploy, /github\.event_name == 'workflow_dispatch' \|\| github\.event\.workflow_run\.conclusion == 'success'/);
+});
+
+test("provider login rate limits use hashed IP and email keys with separate thresholds", async () => {
+  const request = new Request("https://fiiviu.ro/api/provider-login", {
+    method: "POST",
+    headers: { "CF-Connecting-IP": "203.0.113.42" }
+  });
+  const keys = await providerLoginRateLimitKeys(request, "Vendor@example.com");
+  assert.equal(keys.length, 2);
+  assert.deepEqual(keys.map(item => item.maxAttempts), [25, 8]);
+  assert.match(keys[0].key, /^ip:[a-f0-9]{64}$/);
+  assert.match(keys[1].key, /^email:[a-f0-9]{64}$/);
+  assert.ok(keys.every(item => !item.key.includes("203.0.113.42") && !item.key.includes("vendor@example.com")));
+});
+
+test("provider login checks lockout before account lookup and clears counters after success", () => {
+  const auth = read("provider-auth.js");
+  const worker = read("worker-entry.js");
+  const start = worker.indexOf("async function handleProviderLogin(request,env){");
+  const end = worker.indexOf("async function handleProviderSession", start);
+  const login = worker.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.ok(login.indexOf("checkProviderLoginRateLimit(env,rateLimitKeys)") < login.indexOf("SELECT a.provider_ref"));
+  assert.match(login, /recordProviderLoginFailure\(env,rateLimitKeys\)/);
+  assert.match(login, /clearProviderLoginRateLimit\(env,rateLimitKeys\)/);
+  assert.match(login, /response\.headers\.set\("Retry-After"/);
+  assert.match(auth, /datetime\('now','-15 minutes'\)/);
+  assert.match(auth, /datetime\('now','\+15 minutes'\)/);
+  assert.match(auth, /provider_login_rate_limits/);
+});
+
+test("provider login rate-limit migration is applied and verified before production deploy", () => {
+  const migration = read("migrations/026_provider_login_rate_limits.sql");
+  assert.match(migration, /rate_key TEXT PRIMARY KEY/);
+  assert.match(migration, /max_attempts INTEGER NOT NULL/);
+  const apply = read(".github/workflows/apply-booking-email-migration.yml");
+  assert.match(apply, /migrations\/026_provider_login_rate_limits\.sql/);
+  const deploy = read(".github/workflows/deploy-production.yml");
+  assert.match(deploy, /SELECT rate_key,attempts,max_attempts,window_started_at,blocked_until FROM provider_login_rate_limits LIMIT 0/);
 });
 
 test("direct 20/80 webhook checkout is finalized only by the canonical webhook handler", () => {
