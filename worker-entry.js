@@ -589,11 +589,11 @@ async function handleAdminTestEmail(request, env) {
 async function handleAdminProviderDirectory(request, env) {
   if (!env.ADMIN_PAYOUT_KEY) return json({ error: "Admin key is not configured." }, 500);
   if (!isAdminRequest(request, env)) return json({ error: "Unauthorized" }, 401);
-  if (request.method !== "GET") return json({ error: "Method Not Allowed" }, 405);
+  if (!["GET","PATCH"].includes(request.method)) return json({ error: "Method Not Allowed" }, 405);
   if (!env.DB) return json({ error: "D1 database not configured." }, 500);
 
   try {
-    // Strictly read-only directory: validate the existing schemas, never migrate or mutate.
+    // GET is read-only; PATCH records an explicit, audited verification decision.
     await ensureProvidersTable(env);
     await ensureProviderRegistrationSchema(env);
     await ensureOffersTable(env);
@@ -605,6 +605,22 @@ async function handleAdminProviderDirectory(request, env) {
 
     const url = new URL(request.url);
     const providerRef = String(url.searchParams.get("ref") || "").trim();
+    if (request.method === "PATCH") {
+      const body = await request.json().catch(() => ({}));
+      const ref = providerRef || String(body.provider_ref || "").trim();
+      const status = String(body.verification_status || "").trim().toLowerCase();
+      const note = String(body.note || "").trim().slice(0,1000);
+      if (!ref || !["verified","rejected"].includes(status)) return json({error:"Anbieter oder Prüfentscheidung ungültig."},400);
+      if (note.length < 10) return json({error:"Bitte dokumentieren Sie die Prüfung mit mindestens 10 Zeichen."},400);
+      const provider = await env.DB.prepare("SELECT provider_ref,verification_status FROM providers WHERE provider_ref=? LIMIT 1").bind(ref).first();
+      if (!provider) return json({error:"Erlebnisanbieter nicht gefunden."},404);
+      const eventId = crypto.randomUUID();
+      await env.DB.batch([
+        env.DB.prepare("UPDATE providers SET verification_status=?,verification_reviewed_at=CURRENT_TIMESTAMP,verification_reviewed_by='admin',verification_note=? WHERE provider_ref=?").bind(status,note,ref),
+        env.DB.prepare("INSERT INTO provider_verification_events (id,provider_ref,status,note,actor,created_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(eventId,ref,status,note,"admin")
+      ]);
+      return json({success:true,providerRef:ref,verificationStatus:status});
+    }
     if (providerRef) {
       const provider = await env.DB.prepare(
         "SELECT * FROM providers WHERE provider_ref=? LIMIT 1"
