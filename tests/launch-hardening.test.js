@@ -625,6 +625,15 @@ test("marketplace catalog and checkout require an active provider", () => {
   assert.match(source, /INNER JOIN providers p ON p\.active=1 AND/);
 });
 
+test("prelaunch preserves public experience catalogue and permits checkout only with Stripe test keys", () => {
+  const source = read("secure-entry.js");
+  assert.match(source, /isTestCatalogueRead[\s\S]*url\.pathname === "\/api\/offers"[\s\S]*url\.pathname === "\/api\/offer-availability"/);
+  assert.match(source, /stripeTestMode = \/\^sk_test_\//);
+  assert.match(source, /isTestCheckout[\s\S]*request\.method === "POST"[\s\S]*url\.pathname === "\/api\/create-payment-intent"/);
+  assert.match(source, /if \(isTestCatalogueRead \|\| isTestCheckout\)/);
+  assert.match(source, /url\.pathname === "\/api\/provider-test-booking"/);
+});
+
 
 test("sandbox settlement rows with a test transfer are not reprocessed", () => {
   const source = read("stripe-webhook.js");
