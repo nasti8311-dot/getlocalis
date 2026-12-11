@@ -1049,6 +1049,7 @@ test("production deploy is non-destructive and deploys without production D1 wri
   assert.ok(workflow.includes('workers/scripts/getlocalis"'));
   assert.ok(workflow.includes('keep_bindings: ["plain_text", "secret_text"]'));
   assert.ok(workflow.includes("Verify production endpoint"));
+  assert.ok(workflow.includes(".result.items[0].id"), "rollback version lookup must support Cloudflare API result.items");
 });
 
 test("iOS app icon references an existing static asset", () => {
