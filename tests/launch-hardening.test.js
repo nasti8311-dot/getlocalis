@@ -1602,3 +1602,28 @@ test("public Romanian partner/provider/legal URLs are explicitly served by Worke
   assert.match(read("wrangler.jsonc"), /"run_worker_first": true/);
   assert.match(secure, /env\.ASSETS\.fetch/);
 });
+
+test("Romanian statutory online withdrawal interface records and acknowledges declarations", () => {
+  const page = read("withdraw-contract.html");
+  const worker = read("worker-entry.js");
+  const secure = read("secure-entry.js");
+  const migration = read("migrations/027_consumer_withdrawal_declarations.sql");
+  const terms = read("legal/termeni-si-conditii.html");
+  assert.match(page, /id="withdrawal-form"/);
+  assert.match(page, /id="submit"/);
+  assert.match(page, /Confirm[aă]ți retragerea/);
+  assert.match(page, /\/api\/consumer-withdrawal/);
+  assert.match(page, /name="bookingId"/);
+  assert.match(page, /name="email"/);
+  assert.match(worker, /async function handleConsumerWithdrawal/);
+  assert.match(worker, /INSERT OR IGNORE INTO consumer_withdrawal_declarations/);
+  assert.match(worker, /confirmation_email_id='__SENDING__'/);
+  assert.match(worker, /provider_notification_email_id='__SENDING__'/);
+  assert.match(worker, /sendResendEmailWithRetry\(env/);
+  assert.match(secure, /\["\/retragere-contract", "\/withdraw-contract.html"\]/);
+  assert.match(secure, /url\.pathname === "\/api\/consumer-withdrawal"/);
+  assert.match(migration, /provider_notification_email_id TEXT/);
+  assert.match(terms, /retragere-contract\?lang=ro/);
+  assert.match(terms, /retragere-contract\?lang=en/);
+  assert.match(terms, /retragere-contract\?lang=de/);
+});
