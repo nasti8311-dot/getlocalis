@@ -262,22 +262,25 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     let activeProvider=null;
     if(/^acct_[A-Za-z0-9]+$/.test(providerAccount)){
       activeProvider=await env.DB.prepare(
-        "SELECT provider_ref,name,connect_account_id,active,verification_status FROM providers WHERE connect_account_id=? AND active=1 LIMIT 1"
+        "SELECT provider_ref,name,connect_account_id,active,verification_status,trader_self_certified,company_name,cui,contact_email,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number FROM providers WHERE connect_account_id=? AND active=1 LIMIT 1"
       ).bind(providerAccount).first();
       if(!activeProvider){
         return json({error:"Experience provider is not currently active"},409);
       }
     }else{
       activeProvider=await env.DB.prepare(
-        "SELECT provider_ref,name,connect_account_id,active,verification_status FROM providers WHERE name=? AND active=1 LIMIT 1"
+        "SELECT provider_ref,name,connect_account_id,active,verification_status,trader_self_certified,company_name,cui,contact_email,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number FROM providers WHERE name=? AND active=1 LIMIT 1"
       ).bind(String(experience.provider_name||"").trim()).first();
       if(!activeProvider){
         return json({error:"Experience provider is not currently active"},409);
       }
     }
 
-    if(String(activeProvider.verification_status||"legacy_unverified")!=="verified"){
-      return json({error:"Die Anbieterfirma muss vor einer Buchung verifiziert werden."},409);
+    const requiredProviderFields = ["company_name","cui","contact_email","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number"];
+    const providerIdentityComplete = requiredProviderFields.every(key => String(activeProvider[key] || "").trim());
+    if(String(activeProvider.verification_status||"legacy_unverified")!=="verified" ||
+       Number(activeProvider.trader_self_certified)!==1 || !providerIdentityComplete){
+      return json({error:"Die Anbieterfirma muss als professioneller Anbieter vollständig verifiziert sein, bevor eine Buchung möglich ist."},409);
     }
     const validProviderAccount=String(activeProvider.connect_account_id||"").trim();
     const bodyProviderName=String(activeProvider.name||experience.provider_name||"").trim();
