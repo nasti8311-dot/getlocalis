@@ -222,12 +222,11 @@ test("provider registration routes are reachable while the public catalog is gat
 
 test("public offer queries use the provider phone column present in production schema", () => {
   const marketplace = read("marketplace-entry.js");
-  assert.equal((marketplace.match(/p\\.business_phone AS phone/g) || []).length, 2);
-  assert.doesNotMatch(marketplace, /p\\.phone,/);
+  assert.equal(marketplace.split("p.business_phone AS phone").length - 1, 2);
+  assert.ok(!marketplace.includes("p.phone,"));
   const migration = read("migrations/008_provider_marketplace_schema.sql") + read(".github/workflows/apply-booking-email-migration.yml");
-  assert.match(migration, /business_phone/);
+  assert.ok(migration.includes("business_phone"));
 });
-
 test("customer booking and verification pages remain reachable during prelaunch", () => {
   const secure = read("secure-entry.js");
   assert.ok(secure.includes('["/booking.html", "/booking.html"]'));
