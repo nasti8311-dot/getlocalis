@@ -48,14 +48,14 @@ input:focus,select:focus,textarea:focus{outline:2px solid #e86f2d;outline-offset
 <div class="field wide"><label for="email">Adresă de e-mail profesională *</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="254"></div>
 <div class="field wide"><label for="password">Parolă *</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required><small>Minimum 12 caractere. Folosește o parolă unică.</small></div>
 </div>
-<div class="check"><input id="acceptContract" name="accept_contract" type="checkbox" required aria-label="Accept contractul de parteneriat"><span><label for="acceptContract" class="inline font-normal">Confirm că sunt reprezentantul legal al companiei, am citit și accept <a href="/legal/anbieter-bedingungen.html" target="_blank" rel="noopener noreferrer" class="underline text-orange-700">contractul de parteneriat</a> (versiunea v1.2) și condițiile privind comisionul. În modelul 20/80, avansul online de 20% plătit de client reprezintă comisionul integral FiiViu; restul de 80% îl încasez direct de la client. Nu există taxe fixe de înregistrare, configurare, listare sau abonament în programul actual.</label></span></div>
+<div class="check"><input id="acceptContract" name="accept_contract" type="checkbox" required aria-label="Accept contractul de parteneriat"><span><label for="acceptContract" class="inline font-normal">Confirm că sunt reprezentantul legal al companiei, am citit și accept <a href="/legal/termeni-furnizori" target="_blank" rel="noopener noreferrer" class="underline text-orange-700">contractul de parteneriat</a> (versiunea v1.2) și condițiile privind comisionul. În modelul 20/80, avansul online de 20% plătit de client reprezintă comisionul integral FiiViu; restul de 80% îl încasez direct de la client. Nu există taxe fixe de înregistrare, configurare, listare sau abonament în programul actual.</label></span></div>
 <button id="submitButton" type="submit">Înregistrare și acceptarea contractului</button>
 <div id="message" role="status" aria-live="polite"></div>
 </form>
 
 <footer class="mt-8 border-t border-gray-100 pt-6 text-center">
 <p class="text-sm text-gray-600 mb-3">Ai deja un cont?</p>
-<a href="/anbieter/login" class="inline-flex w-full sm:w-auto min-w-64 items-center justify-center rounded-xl bg-black px-8 py-4 font-bold text-white no-underline transition-colors hover:bg-orange-700 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2">Autentificare furnizor</a>
+<a href="/autentificare-furnizor" class="inline-flex w-full sm:w-auto min-w-64 items-center justify-center rounded-xl bg-black px-8 py-4 font-bold text-white no-underline transition-colors hover:bg-orange-700 focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2">Autentificare furnizor</a>
 </footer>
 </div>
 </main>
@@ -71,7 +71,7 @@ form.addEventListener('submit',async event=>{
   if(!response.ok)throw new Error(data.error||'Înregistrarea a eșuat.');
   message.className='message '+(data.emailSent?'ok':'error');message.style.display='block';
   message.textContent=data.emailSent?'Înregistrare reușită. Contractul de parteneriat acceptat a fost trimis în format PDF prin e-mail. Te poți autentifica acum.':('Contul a fost creat și acceptarea contractului a fost înregistrată, însă trimiterea contractului PDF prin e-mail a eșuat. Contactează info@fiiviu.ro. Referință: '+(data.providerRef||'necunoscut'));
-  if(data.emailSent){form.reset();setTimeout(()=>location.href='/anbieter/login',1600);}
+  if(data.emailSent){form.reset();setTimeout(()=>location.href='/autentificare-furnizor',1600);}
  }catch(error){message.className='message error';message.style.display='block';message.textContent=error.message;}
  finally{button.disabled=false;button.textContent='Înregistrare și acceptarea contractului';}
 });
