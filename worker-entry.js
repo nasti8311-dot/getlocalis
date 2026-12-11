@@ -986,7 +986,7 @@ async function handleConsumerWithdrawal(request, env) {
     // Match the supplied booking reference and email together; never disclose whether
     // either value exists independently.
     const booking = await env.DB.prepare(
-      "SELECT booking_id,customer_name,customer_email,experience_name,booking_date,booking_time FROM bookings WHERE booking_id=? AND lower(customer_email)=? LIMIT 1"
+      "SELECT booking_id,customer_name,customer_email,experience_name,provider_ref,booking_date,booking_time FROM bookings WHERE booking_id=? AND lower(customer_email)=? LIMIT 1"
     ).bind(bookingId, customerEmail).first();
     if (!booking) return json({ error: "Booking details could not be verified." }, 404);
 
