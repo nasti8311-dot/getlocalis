@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FiiViu · Anbieter-Buchungstest</title>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#202b3c;background:#f3f6fb}
+*{box-sizing:border-box}body{margin:0;padding:28px 16px 70px}.wrap{max-width:980px;margin:auto}
+header{background:#172942;color:white;border-radius:22px;padding:26px 28px;margin-bottom:18px}
+h1{font-size:clamp(28px,5vw,40px);margin:0 0 8px;letter-spacing:-.04em}p{line-height:1.55}
+.panel{background:white;border:1px solid #e1e7f0;border-radius:18px;padding:22px;margin:16px 0;box-shadow:0 8px 26px #1c2d4610}
+.notice{background:#fff5e9;border:1px solid #f3d4b5;color:#75431e;border-radius:12px;padding:14px;font-weight:650}
+label{display:block;font-size:12px;font-weight:750;letter-spacing:.04em;text-transform:uppercase;color:#596a80;margin:14px 0 7px}
+input,select{width:100%;padding:12px 13px;border:1px solid #d5deea;border-radius:10px;font:inherit;background:#fff}
+button{border:0;border-radius:10px;padding:12px 16px;background:#ed7134;color:#fff;font-weight:750;font:inherit;cursor:pointer;margin-top:14px}
+button:disabled{opacity:.55;cursor:not-allowed}.secondary{background:#eaf0f7;color:#243750}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.grid .full{grid-column:1/-1}
+.muted{color:#69788c}.status{margin-top:12px;min-height:22px}.offer{padding:14px;border:1px solid #e3e9f1;border-radius:12px;margin:10px 0;cursor:pointer}
+.offer.active{border-color:#ed7134;background:#fffaf6}.offer strong{display:block;font-size:17px}.pill{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.04em;background:#fff0df;color:#874817;padding:5px 8px;border-radius:20px;margin-top:8px}
+.receipt{border:1px dashed #d2dbe7;border-radius:12px;padding:16px;background:#f8fafc;margin-top:16px}
+[hidden]{display:none!important}
+@media(max-width:640px){.grid{grid-template-columns:1fr}.grid .full{grid-column:auto}.panel{padding:17px}header{padding:22px}}
+</style>
+</head>
+<body><main class="wrap">
+<header><h1>Buchungstest mit bestehenden Angeboten</h1><p style="margin:0;opacity:.85">Interner FiiViu-Testbereich · Nur für Admins</p></header>
+<div class="notice">TESTMODUS – Anbieter und Angebotsdaten stammen aus dem bestehenden System. Anbieter werden dadurch NICHT verifiziert oder öffentlich freigeschaltet. Es wird keine echte Buchung gespeichert, keine E-Mail versendet und keine Zahlung ausgelöst.</div>
+<section class="panel" id="loginPanel">
+<h2>Admin-Anmeldung</h2><p class="muted">Melde dich mit demselben Admin-Schlüssel wie im FiiViu-Adminbereich an. Der Schlüssel wird nicht gespeichert.</p>
+<label for="adminKey">Admin-Schlüssel</label><input id="adminKey" type="password" autocomplete="current-password">
+<button id="loginBtn">Anmelden und Angebote laden</button><div id="loginStatus" class="status muted" role="status"></div>
+</section>
+<section class="panel" id="testPanel" hidden>
+<div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">Vorhandene Angebote</h2><button class="secondary" id="reloadBtn" style="margin:0">Aktualisieren</button></div>
+<p class="muted">Es werden aktive und inaktive Einträge aus der bestehenden Angebotsverwaltung angezeigt, damit du auch nicht öffentliche Angebote im Testablauf prüfen kannst.</p>
+<div id="offerList"><p class="muted">Angebote werden geladen …</p></div>
+<div id="bookingPanel" hidden>
+<hr style="border:0;border-top:1px solid #e6ebf2;margin:22px 0">
+<h2>Testbuchung ausfüllen</h2><p id="chosenOffer" class="muted"></p>
+<div class="grid">
+<div><label for="guestName">Gastname (nur lokal im Browser)</label><input id="guestName" autocomplete="off" placeholder="Max Mustermann"></div>
+<div><label for="guestEmail">E-Mail (nur lokal im Browser)</label><input id="guestEmail" type="email" autocomplete="off" placeholder="test@example.com"></div>
+<div><label for="bookingDate">Wunschdatum</label><input id="bookingDate" type="date"></div>
+<div><label for="bookingTime">Uhrzeit</label><select id="bookingTime"><option value="">Bitte wählen</option></select></div>
+<div><label for="guests">Personen</label><input id="guests" type="number" min="1" max="20" value="2"></div>
+<div><label for="testNote">Notiz (optional)</label><input id="testNote" maxlength="160" placeholder="Interner Test"></div>
+</div>
+<button id="simulateBtn">Testbuchung simulieren</button>
+<div id="simulationResult" role="status"></div>
+</div>
+</section>
+</main>
+<script>
+(()=> {
+const $=id=>document.getElementById(id);
+let offers=[],selected=null;
+const money=(cents,currency)=>((Number(cents||0)/100).toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+String(currency||'EUR').toUpperCase());
+const esc=s=>String(s??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+function timesOf(value){
+ if(Array.isArray(value))return value.map(String).map(s=>s.trim()).filter(Boolean);
+ const raw=String(value||'').trim();if(!raw)return [];
+ try{const parsed=JSON.parse(raw);if(Array.isArray(parsed))return parsed.map(String).map(s=>s.trim()).filter(Boolean)}catch(_){}
+ return raw.split(',').map(s=>s.trim()).filter(Boolean);
+}
+async function loadOffers(){
+ $('offerList').innerHTML='<p class="muted">Lade vorhandene Angebote …</p>';
+ const r=await fetch('/api/admin/experiences',{method:'GET',credentials:'same-origin',cache:'no-store'});
+ const data=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(data.error||'Angebote konnten nicht geladen werden.');
+ offers=Array.isArray(data.experiences)?data.experiences:[];
+ if(!offers.length){$('offerList').innerHTML='<p class="muted">In der Angebotsverwaltung wurden keine Angebote gefunden.</p>';return;}
+ $('offerList').innerHTML=offers.map((o,i)=>'<div class="offer" data-index="'+i+'"><strong>'+esc(o.title||'Angebot ohne Titel')+'</strong><span>'+esc(o.provider_name||'Anbieter nicht zugeordnet')+' · '+esc(money(o.price_cents,o.currency))+'</span><br><span class="pill">TEST · '+(Number(o.active)===1?'aktiv gespeichert':'inaktiv gespeichert')+'</span></div>').join('');
+ $('offerList').querySelectorAll('.offer').forEach(el=>el.addEventListener('click',()=>selectOffer(Number(el.dataset.index))));
+}
+function selectOffer(index){
+ selected=offers[index];if(!selected)return;
+ $('offerList').querySelectorAll('.offer').forEach((el,i)=>el.classList.toggle('active',i===index));
+ $('bookingPanel').hidden=false;
+ $('chosenOffer').textContent=(selected.title||'Angebot')+' · '+(selected.provider_name||'Anbieter')+' · '+money(selected.price_cents,selected.currency);
+ const times=timesOf(selected.available_times);
+ $('bookingTime').innerHTML='<option value="">Bitte wählen</option>'+times.map(t=>'<option value="'+esc(t)+'">'+esc(t)+'</option>').join('');
+ if(!times.length)$('bookingTime').innerHTML='<option value="flexibel">Keine festen Zeiten hinterlegt</option>';
+ $('simulationResult').innerHTML='';
+ $('bookingPanel').scrollIntoView({behavior:'smooth',block:'start'});
+}
+$('loginBtn').addEventListener('click',async()=>{
+ const key=$('adminKey').value.trim();if(!key){$('loginStatus').textContent='Bitte Admin-Schlüssel eingeben.';return;}
+ $('loginBtn').disabled=true;$('loginStatus').textContent='Anmeldung läuft …';
+ try{
+  const r=await fetch('/api/admin/session',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({key})});
+  const data=await r.json().catch(()=>({}));$('adminKey').value='';
+  if(!r.ok)throw new Error(data.error||'Anmeldung fehlgeschlagen.');
+  $('loginPanel').hidden=true;$('testPanel').hidden=false;await loadOffers();
+ }catch(e){$('loginStatus').textContent=e.message;$('loginBtn').disabled=false;}
+});
+$('reloadBtn').addEventListener('click',async()=>{try{await loadOffers()}catch(e){$('offerList').textContent=e.message}});
+$('simulateBtn').addEventListener('click',()=>{
+ if(!selected)return;
+ const name=$('guestName').value.trim(),email=$('guestEmail').value.trim(),date=$('bookingDate').value,time=$('bookingTime').value,guests=Number($('guests').value);
+ if(!name||!email||!/^\S+@\S+\.\S+$/.test(email)||!date||!time||!Number.isInteger(guests)||guests<1||guests>20){
+  $('simulationResult').innerHTML='<p class="notice">Bitte Name, gültige Test-E-Mail, Datum, Uhrzeit und 1–20 Personen ausfüllen.</p>';return;
+ }
+ const ref='TEST-'+new Date().toISOString().replace(/[-:.TZ]/g,'').slice(0,14);
+ $('simulationResult').innerHTML='<div class="receipt"><span class="pill">SIMULATION ERFOLGREICH</span><h3>Testbuchung vorbereitet</h3><p><strong>Referenz:</strong> '+esc(ref)+'</p><p><strong>Erlebnis:</strong> '+esc(selected.title||'')+'</p><p><strong>Anbieter:</strong> '+esc(selected.provider_name||'')+'</p><p><strong>Gast:</strong> '+esc(name)+' · '+esc(email)+'</p><p><strong>Termin:</strong> '+esc(date)+' · '+esc(time)+' · '+guests+' Person(en)</p><p><strong>Gesamtwert (Vorschau):</strong> '+esc(money(Number(selected.price_cents||0)*guests,selected.currency))+'</p><p class="muted">Dies ist nur eine lokale Vorschau. Die Daten wurden nicht übertragen oder gespeichert. Es wurde keine echte Buchung, Benachrichtigung oder Zahlung ausgelöst.</p></div>';
+});
+$('bookingDate').min=new Date().toLocaleDateString('en-CA');
+fetch('/api/admin/session',{method:'GET',credentials:'same-origin',cache:'no-store'}).then(r=>r.json()).then(async d=>{
+ if(d.authenticated){$('loginPanel').hidden=true;$('testPanel').hidden=false;try{await loadOffers()}catch(e){$('offerList').textContent=e.message}}
+ }).catch(()=>{});
+})();
+</script>
+</body></html>
