@@ -1,5 +1,5 @@
 import baseWorker from "./worker-entry.js";
-import partnerWorker, { translateOfferFields, translationFieldsNeedRefresh, ensureOffersTable } from "./worker.js";
+import partnerWorker, { ensureOffersTable } from "./worker.js";
 import { authenticateProviderSession } from "./provider-auth.js";
 
 const CORS={"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","Vary":"Origin"};

@@ -618,11 +618,15 @@ test("legacy marketplace provider auth fallbacks are disabled", () => {
   assert.match(source, /authenticateProviderSession\(request,env\)/);
 });
 
-test("marketplace catalog includes active providers as clearly marked test-only until verified; checkout still requires verification", () => {
+test("marketplace catalog publishes only saved provider experiences; checkout still requires verification", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
-  assert.match(source, /INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1 WHERE o\.active=1/);
-  assert.match(source, /CASE WHEN p\.verification_status='verified' AND p\.trader_self_certified=1/);
+  const publicCatalog = source.slice(source.indexOf("async function handlePublicOffers"), source.indexOf("async function createMarketplacePaymentIntent"));
+  assert.match(publicCatalog, /INNER JOIN providers p/);
+  assert.match(publicCatalog, /FROM experiences e/);
+  assert.match(publicCatalog, /e\.status='published'/);
+  assert.doesNotMatch(publicCatalog, /FROM offers o/);
+  assert.match(publicCatalog, /CASE WHEN p\.verification_status='verified' AND p\.trader_self_certified=1/);
   assert.match(source, /const requiredProviderFields = \["company_name","cui","contact_email"/);
   assert.match(source, /Number\(activeProvider\.trader_self_certified\)!==1/);
 });
