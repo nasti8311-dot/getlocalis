@@ -2320,6 +2320,11 @@ async function sendCancellationNotifications(env, booking) {
     providerOffer?.instructions || booking.meeting_instructions || ""
   ).trim();
   const providerSubject = "Rezervarea a fost anulată – " + providerExperience;
+  const providerRefundExplanation = refundId
+    ? "Rambursarea a fost inițiată prin Stripe."
+    : booking.cancellation_reason === "customer" && booking.payment_model === "fiiviu_fee_20_direct_80"
+      ? "Taxa online de 20% nu a fost rambursată, deoarece anularea a avut loc cu mai puțin de 24 de ore înainte de începerea experienței."
+      : "Nu a fost inițiată nicio rambursare.";
   const providerText = [
     "O rezervare la FiiViu a fost anulată.",
     "",
@@ -2334,7 +2339,8 @@ async function sendCancellationNotifications(env, booking) {
     "Telefon: " + String(booking.customer_phone || ""),
     refundId ? "Rambursare Stripe: " + refundId : "",
     "",
-    "Rezervarea este acum anulată în sistem, iar rambursarea a fost inițiată.",
+    "Rezervarea este anulată în sistem.",
+    providerRefundExplanation,
     providerMeetingPoint ? "" : "",
     providerMeetingPoint ? "Punct de întâlnire: " + providerMeetingPoint : "",
     providerInstructions ? "Instrucțiuni: " + providerInstructions : "",
