@@ -1,4 +1,4 @@
-const CACHE_NAME = "fiiviu-shell-v3";
+const CACHE_NAME = "fiiviu-shell-v4";
 const SHELL = ["/", "/manifest.json", "/icons/icon-192.svg", "/icons/icon-512.svg"];
 
 self.addEventListener("install", event => {
