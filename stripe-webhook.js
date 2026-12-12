@@ -19,13 +19,9 @@ export async function handleStripeWebhook(request, env) {
   if (!event?.id || !event?.type) return webhookError("Invalid Stripe event", 400);
   const stripeSecretKey = String(env.STRIPE_SECRET_KEY || "").trim();
   if (!stripeSecretKey) return webhookError("Stripe secret key not configured", 500);
-  const configuredMode = /^sk_test_[A-Za-z0-9]+$/.test(stripeSecretKey)
-    ? "test"
-    : /^sk_live_[A-Za-z0-9]+$/.test(stripeSecretKey)
-      ? "live"
-      : null;
-  if (!configuredMode || typeof event?.livemode !== "boolean" ||
-      (configuredMode === "live") !== event.livemode) {
+  const configuredTestMode = stripeSecretKey.startsWith("sk_test_");
+  const eventIsTestMode = event?.livemode === false;
+  if (configuredTestMode !== eventIsTestMode) {
     console.error("Stripe webhook mode mismatch; event rejected", { configuredTestMode, eventIsTestMode });
     return webhookError("Stripe webhook mode mismatch", 400);
   }
@@ -103,17 +99,11 @@ async function recordRefundEvent(env,event){
     : ["charge.refund.updated","refund.created","refund.updated"].includes(event.type) && String(o.status||"").toLowerCase()==="succeeded";
   if(refundSucceeded&&paymentIntentId){
     await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='paid'").bind(paymentIntentId).run();
-    await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND status IN ('pending','manual_review','consumed')").bind(paymentIntentId).run();
   }
   if(!env.STRIPE_SECRET_KEY)return;
   const chargeId=["charge.refunded","charge.refund.updated"].includes(event.type)?String(o.id||"").trim():String(o.charge||"").trim();
   if(!chargeId)throw new Error("Refund event is missing a valid charge ID");
   await syncChargeRefunds(env,chargeId);
-  if(refundSucceeded&&paymentIntentId){
-    // Re-apply after refund reconciliation in case a success finalizer raced the first update.
-    await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='paid'").bind(paymentIntentId).run();
-    await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND status IN ('pending','manual_review','consumed')").bind(paymentIntentId).run();
-  }
 }
 async function syncChargeRefunds(env,chargeId){let startingAfter="",paymentIntentId="",pages=0;while(pages<20){const params=new URLSearchParams({charge:chargeId,limit:"100"});if(startingAfter)params.set("starting_after",startingAfter);const response=await fetch(`https://api.stripe.com/v1/refunds?${params.toString()}`,{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});const data=await response.json();if(!response.ok)throw new Error(data?.error?.message||"Stripe refund reconciliation failed");for(const refund of data.data||[]){const refundPaymentIntentId=String(refund.payment_intent||"").trim();if(refundPaymentIntentId)paymentIntentId=refundPaymentIntentId;if(!refund.id||!refundPaymentIntentId||!Number.isInteger(Number(refund.amount))||Number(refund.amount)<=0)continue;await env.DB.prepare(`INSERT INTO stripe_refund_events (refund_id,payment_intent_id,charge_id,amount,status,event_type,created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(refund_id) DO UPDATE SET payment_intent_id=excluded.payment_intent_id,charge_id=excluded.charge_id,amount=excluded.amount,status=excluded.status,event_type=excluded.event_type`).bind(String(refund.id),refundPaymentIntentId,chargeId,Number(refund.amount),String(refund.status||"").trim(),"refund.reconciled").run();}if(!data.has_more||!data.data?.length)break;startingAfter=String(data.data[data.data.length-1].id||"");if(!startingAfter)break;pages++;}if(paymentIntentId)await applyRefundToSettlement(env,paymentIntentId);}
 async function applyRefundToSettlement(env,paymentIntentId){const refundRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS refunded_cents FROM stripe_refund_events WHERE payment_intent_id = ? AND status = 'succeeded'").bind(paymentIntentId).first();const refundedCents=Number(refundRow?.refunded_cents||0);const settlement=await env.DB.prepare("SELECT id,total_amount_cents,provider_amount_cents,provider_transfer_amount_cents,provider_transfer_id,partner_amount_cents,partner_ref,settlement_status FROM booking_settlements WHERE payment_intent_id = ? LIMIT 1").bind(paymentIntentId).first();if(!settlement)return;const totalCents=Number(settlement.total_amount_cents||0),providerTransferAmountCents=Number(settlement.provider_transfer_amount_cents||settlement.provider_amount_cents||0);if(totalCents<=0)return;const partnerAmountCents=Number(settlement.partner_amount_cents||0);if(partnerAmountCents>0){const targetPartnerReversal=Math.min(partnerAmountCents,Math.round(partnerAmountCents*Math.min(refundedCents,totalCents)/totalCents));const reversedPartnerRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS reversed_cents FROM stripe_partner_reversal_events WHERE payment_intent_id = ? AND status = 'succeeded'").bind(paymentIntentId).first();const reversedPartner=Number(reversedPartnerRow?.reversed_cents||0);const partnerDelta=targetPartnerReversal-reversedPartner;if(partnerDelta>0)await recordPartnerReversal(env,paymentIntentId,settlement.partner_ref,partnerDelta);await env.DB.prepare("UPDATE booking_settlements SET partner_reversal_amount_cents=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.min(partnerAmountCents,reversedPartner+Math.max(partnerDelta,0)),settlement.id).run();}
@@ -146,24 +136,12 @@ function webhookError(message,status){return new Response(JSON.stringify({error:
 function webhookJson(data){return new Response(JSON.stringify(data),{status:200,headers:{"Content-Type":"application/json"}})}
 
 export async function releaseDueProviderSettlements(env){
-  // Live provider transfers are opt-in. The current FiiViu checkout model is
-  // direct 20/80 and legacy Connect settlements require manual reconciliation
-  // before any transfer is allowed. Keep cron and manual endpoint fail-closed
-  // unless the operator explicitly enables payouts after reconciliation.
-  if(String(env.ENABLE_PROVIDER_AUTO_PAYOUTS||"").trim().toLowerCase()!=="true"){
-    return {processed:0,transferred:0,tested:0,disabled:true,reason:"Provider auto-payouts are disabled pending reconciliation and explicit enablement."};
-  }
-  const configuredMode = /^sk_test_[A-Za-z0-9]+$/.test(String(env.STRIPE_SECRET_KEY || "").trim())
-    ? "test"
-    : /^sk_live_[A-Za-z0-9]+$/.test(String(env.STRIPE_SECRET_KEY || "").trim())
-      ? "live"
-      : null;
-  if(!env.DB || !configuredMode)return {processed:0,transferred:0,tested:0,disabled:true,reason:"A valid Stripe secret key is required."};
+  if(!env.DB||!env.STRIPE_SECRET_KEY)return {processed:0,transferred:0,tested:0};
   await ensureBookingSettlementsTable(env);
-  const rows=await env.DB.prepare("SELECT * FROM booking_settlements WHERE settlement_status='pending' AND release_at IS NOT NULL AND release_at<=CURRENT_TIMESTAMP AND provider_transfer_id IS NULL AND settlement_test_transfer_id IS NULL AND (settlement_last_attempt_at IS NULL OR settlement_last_attempt_at<=datetime('now','-15 minutes')) ORDER BY id ASC LIMIT 50").all();
+  const rows=await env.DB.prepare("SELECT * FROM booking_settlements WHERE settlement_status='pending' AND release_at IS NOT NULL AND release_at<=CURRENT_TIMESTAMP AND provider_transfer_id IS NULL AND settlement_test_transfer_id IS NULL ORDER BY id ASC LIMIT 50").all();
   let transferred=0,tested=0,processed=0;
   for(const candidate of rows.results||[]){
-    const claim=await env.DB.prepare("UPDATE booking_settlements SET settlement_last_attempt_at=CURRENT_TIMESTAMP,settlement_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='pending' AND provider_transfer_id IS NULL AND settlement_test_transfer_id IS NULL AND (settlement_last_attempt_at IS NULL OR settlement_last_attempt_at<=datetime('now','-15 minutes'))").bind(candidate.id).run();
+    const claim=await env.DB.prepare("UPDATE booking_settlements SET settlement_status='releasing',settlement_last_attempt_at=CURRENT_TIMESTAMP,settlement_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='pending' AND provider_transfer_id IS NULL AND settlement_test_transfer_id IS NULL").bind(candidate.id).run();
     if(Number(claim.meta?.changes||0)!==1)continue;
     processed++;
     const row=await env.DB.prepare("SELECT * FROM booking_settlements WHERE id=? LIMIT 1").bind(candidate.id).first();
@@ -178,12 +156,12 @@ export async function releaseDueProviderSettlements(env){
       if(latestChargeId)await syncChargeRefunds(env,latestChargeId);
       const refundRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS refunded_cents FROM stripe_refund_events WHERE payment_intent_id=? AND status='succeeded'").bind(String(row.payment_intent_id)).first();
       if(Number(refundRow?.refunded_cents||0)>0){
-        await env.DB.prepare("UPDATE booking_settlements SET settlement_status='pending',settlement_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='pending'").bind("Refund detected before provider transfer; settlement held for refund reconciliation",row.id).run();
+        await env.DB.prepare("UPDATE booking_settlements SET settlement_status='pending',settlement_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='releasing'").bind("Refund detected before provider transfer; settlement held for refund reconciliation",row.id).run();
         continue;
       }
       const provider=String(pi?.metadata?.provider_connect_account_id||row.provider_connect_account_id||"").trim();
       if(!/^acct_[A-Za-z0-9]+$/.test(provider))throw new Error("Missing provider Connect account");
-      if(provider!==String(row.provider_connect_account_id||"").trim())await env.DB.prepare("UPDATE booking_settlements SET provider_connect_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='pending'").bind(provider,row.id).run();
+      if(provider!==String(row.provider_connect_account_id||"").trim())await env.DB.prepare("UPDATE booking_settlements SET provider_connect_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='releasing'").bind(provider,row.id).run();
       const totalCents=Number(row.total_amount_cents||0),hasPartner=Boolean(String(row.partner_ref||"").trim()),transferCurrency=String(row.provider_transfer_currency||pi.currency||"eur").toLowerCase();
       const balanceTransaction=await getChargeBalanceTransaction(env,pi.latest_charge);
       const stripeGrossCents=Number(balanceTransaction?.amount||0),stripeFeeCents=Number(balanceTransaction?.fee||0),netSettlementAmountCents=Number(balanceTransaction?.net||stripeGrossCents-stripeFeeCents);
@@ -191,18 +169,18 @@ export async function releaseDueProviderSettlements(env){
       const partnerCents=hasPartner?Math.round(netSettlementAmountCents*PARTNER_SHARE_PERCENT/100):0,fiiviuCents=hasPartner?Math.round(netSettlementAmountCents*FIIVIU_SHARE_PERCENT/100):Math.round(netSettlementAmountCents*(100-PROVIDER_SHARE_PERCENT)/100),providerCents=netSettlementAmountCents-fiiviuCents-partnerCents;
       const providerTransferAmountCents=providerCents;
       if(!Number.isInteger(providerTransferAmountCents)||providerTransferAmountCents<=0)throw new Error("Invalid provider transfer amount");
-      if(configuredMode === "test"){
+      if(String(env.STRIPE_SECRET_KEY||"").startsWith("sk_test_")){
         const testTransferId="test_transfer_"+String(row.booking_id).replace(/[^A-Za-z0-9_-]/g,"_");
-        await env.DB.prepare("UPDATE booking_settlements SET provider_amount_cents=?,fiiviu_amount_cents=?,partner_amount_cents=?,stripe_fee_cents=?,net_settlement_amount_cents=?,provider_transfer_amount_cents=?,provider_transfer_currency=?,settlement_test_transfer_id=?,settlement_status='pending',settlement_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='pending'").bind(providerCents,fiiviuCents,partnerCents,stripeFeeCents,netSettlementAmountCents,providerTransferAmountCents,transferCurrency,testTransferId,row.id).run();
+        await env.DB.prepare("UPDATE booking_settlements SET provider_amount_cents=?,fiiviu_amount_cents=?,partner_amount_cents=?,stripe_fee_cents=?,net_settlement_amount_cents=?,provider_transfer_amount_cents=?,provider_transfer_currency=?,settlement_test_transfer_id=?,settlement_status='pending',settlement_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='releasing'").bind(providerCents,fiiviuCents,partnerCents,stripeFeeCents,netSettlementAmountCents,providerTransferAmountCents,transferCurrency,testTransferId,row.id).run();
         tested++;continue;
       }
-      await env.DB.prepare("UPDATE booking_settlements SET provider_amount_cents=?,fiiviu_amount_cents=?,partner_amount_cents=?,stripe_fee_cents=?,net_settlement_amount_cents=?,provider_transfer_amount_cents=?,provider_transfer_currency=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='pending'").bind(providerCents,fiiviuCents,partnerCents,stripeFeeCents,netSettlementAmountCents,providerTransferAmountCents,transferCurrency,row.id).run();
+      await env.DB.prepare("UPDATE booking_settlements SET provider_amount_cents=?,fiiviu_amount_cents=?,partner_amount_cents=?,stripe_fee_cents=?,net_settlement_amount_cents=?,provider_transfer_amount_cents=?,provider_transfer_currency=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='releasing'").bind(providerCents,fiiviuCents,partnerCents,stripeFeeCents,netSettlementAmountCents,providerTransferAmountCents,transferCurrency,row.id).run();
       const transfer=await createProviderTransfer(env,{amountCents:providerTransferAmountCents,currency:transferCurrency,destination:provider,bookingId:String(row.booking_id),paymentIntentId:String(row.payment_intent_id),sourceTransaction:String(pi.latest_charge||"")});
-      await env.DB.prepare("UPDATE booking_settlements SET provider_transfer_id=?,settlement_status='transferred',settlement_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='pending'").bind(String(transfer.id),row.id).run();
+      await env.DB.prepare("UPDATE booking_settlements SET provider_transfer_id=?,settlement_status='transferred',settlement_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='releasing'").bind(String(transfer.id),row.id).run();
       transferred++;
     }catch(error){
       const message=String(error?.message||error||"Unknown settlement error").slice(0,1000);
-      try{await env.DB.prepare("UPDATE booking_settlements SET settlement_status='pending',settlement_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='pending'").bind(message,row.id).run();}catch{}
+      try{await env.DB.prepare("UPDATE booking_settlements SET settlement_status='pending',settlement_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND settlement_status='releasing'").bind(message,row.id).run();}catch{}
       console.error("Due provider settlement failed",row.booking_id,message);
     }
   }

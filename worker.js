@@ -204,6 +204,39 @@ if (url.pathname === "/api/offers") {
         await ensureOffersTable(env);
         const result=await env.DB.prepare("SELECT o.id,o.provider_ref,p.name AS provider_name,o.title,o.title_en,o.title_ro,o.description,o.description_en,o.description_ro,o.price_cents,o.currency,o.capacity,o.available_times,o.meeting_point_name,o.meeting_point_name_en,o.meeting_point_name_ro,o.meeting_address,o.meeting_city,o.meeting_country,o.meeting_instructions,o.meeting_instructions_en,o.meeting_instructions_ro,o.arrival_minutes_before,o.duration,o.guide_language,o.category,o.image_url,o.gallery_urls,o.active FROM offers o LEFT JOIN providers p ON p.provider_ref=o.provider_ref AND p.active=1 WHERE o.active=1 ORDER BY o.category ASC, o.title ASC, o.id ASC").all();
         const offers=result.results||[];
+        for(const offer of offers){
+          const missing=!String(offer.title_en||"").trim()||!String(offer.title_ro||"").trim()||
+            !String(offer.description_en||"").trim()||!String(offer.description_ro||"").trim()||
+            !String(offer.meeting_point_name_en||"").trim()||!String(offer.meeting_point_name_ro||"").trim()||
+            !String(offer.meeting_instructions_en||"").trim()||!String(offer.meeting_instructions_ro||"").trim();
+          const stale =
+            String(offer.title_en||"").trim()===String(offer.title||"").trim() ||
+            String(offer.title_ro||"").trim()===String(offer.title||"").trim() ||
+            String(offer.description_en||"").trim()===String(offer.description||"").trim() ||
+            String(offer.description_ro||"").trim()===String(offer.description||"").trim() ||
+            String(offer.meeting_point_name_en||"").trim()===String(offer.meeting_point_name||"").trim() ||
+            String(offer.meeting_point_name_ro||"").trim()===String(offer.meeting_point_name||"").trim() ||
+            String(offer.meeting_instructions_en||"").trim()===String(offer.meeting_instructions||"").trim() ||
+            String(offer.meeting_instructions_ro||"").trim()===String(offer.meeting_instructions||"").trim() ||
+            looksWrongForTarget(offer.title, offer.title_en, "en") ||
+            looksWrongForTarget(offer.title, offer.title_ro, "ro") ||
+            looksWrongForTarget(offer.description, offer.description_en, "en") ||
+            looksWrongForTarget(offer.description, offer.description_ro, "ro") ||
+            looksWrongForTarget(offer.meeting_instructions, offer.meeting_instructions_en, "en") ||
+            looksWrongForTarget(offer.meeting_instructions, offer.meeting_instructions_ro, "ro");
+          if(!missing && !stale) continue;
+          try{
+            const translated=await translateOfferFields(offer, { refreshStale: true });
+            await env.DB.prepare("UPDATE offers SET title_en=?,title_ro=?,description_en=?,description_ro=?,meeting_point_name_en=?,meeting_point_name_ro=?,meeting_instructions_en=?,meeting_instructions_ro=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+              .bind(translated.titleEn,translated.titleRo,translated.descriptionEn,translated.descriptionRo,translated.meetingPointNameEn,translated.meetingPointNameRo,translated.meetingInstructionsEn,translated.meetingInstructionsRo,offer.id).run();
+            Object.assign(offer,{
+              title_en:translated.titleEn,title_ro:translated.titleRo,
+              description_en:translated.descriptionEn,description_ro:translated.descriptionRo,
+              meeting_point_name_en:translated.meetingPointNameEn,meeting_point_name_ro:translated.meetingPointNameRo,
+              meeting_instructions_en:translated.meetingInstructionsEn,meeting_instructions_ro:translated.meetingInstructionsRo
+            });
+          }catch(_){}
+        }
         return json({offers},200,corsHeaders);
       }catch(error){
         return json({offers:[]},200,corsHeaders);
@@ -571,69 +604,6 @@ function translationFieldsNeedRefresh(source) {
   });
 }
 
-async function translatePendingOffers(env, limit = 3) {
-  if (!env?.DB) return { scanned: 0, updated: 0, failed: 0 };
-  await ensureOffersTable(env);
-  const result = await env.DB.prepare(`
-    SELECT id,title,title_en,title_ro,description,description_en,description_ro,
-           meeting_point_name,meeting_point_name_en,meeting_point_name_ro,
-           meeting_instructions,meeting_instructions_en,meeting_instructions_ro
-    FROM offers
-    WHERE active=1
-    ORDER BY updated_at ASC, id ASC
-  `).all();
-  const candidates = (result.results || []).filter((offer) => {
-    if (translationFieldsNeedRefresh(offer)) return true;
-    return [
-      looksWrongForTarget(offer.title, offer.title_en, "en"),
-      looksWrongForTarget(offer.title, offer.title_ro, "ro"),
-      looksWrongForTarget(offer.description, offer.description_en, "en"),
-      looksWrongForTarget(offer.description, offer.description_ro, "ro"),
-      looksWrongForTarget(offer.meeting_point_name, offer.meeting_point_name_en, "en"),
-      looksWrongForTarget(offer.meeting_point_name, offer.meeting_point_name_ro, "ro"),
-      looksWrongForTarget(offer.meeting_instructions, offer.meeting_instructions_en, "en"),
-      looksWrongForTarget(offer.meeting_instructions, offer.meeting_instructions_ro, "ro")
-    ].some(Boolean);
-  }).slice(0, Math.max(1, Math.min(10, Number(limit) || 3)));
-
-  let updated = 0;
-  let failed = 0;
-  for (const offer of candidates) {
-    try {
-      const wrongLanguage =
-        looksWrongForTarget(offer.title, offer.title_en, "en") ||
-        looksWrongForTarget(offer.title, offer.title_ro, "ro") ||
-        looksWrongForTarget(offer.description, offer.description_en, "en") ||
-        looksWrongForTarget(offer.description, offer.description_ro, "ro") ||
-        looksWrongForTarget(offer.meeting_point_name, offer.meeting_point_name_en, "en") ||
-        looksWrongForTarget(offer.meeting_point_name, offer.meeting_point_name_ro, "ro") ||
-        looksWrongForTarget(offer.meeting_instructions, offer.meeting_instructions_en, "en") ||
-        looksWrongForTarget(offer.meeting_instructions, offer.meeting_instructions_ro, "ro");
-      const source = normalizeOfferSourceFields({ ...offer });
-      const translated = await translateOfferFields(source, {
-        refreshStale: true,
-        forceRefresh: wrongLanguage
-      });
-      await env.DB.prepare(`
-        UPDATE offers SET title_en=?,title_ro=?,description_en=?,description_ro=?,
-          meeting_point_name_en=?,meeting_point_name_ro=?,meeting_instructions_en=?,
-          meeting_instructions_ro=?,updated_at=CURRENT_TIMESTAMP WHERE id=?
-      `).bind(
-        translated.titleEn, translated.titleRo,
-        translated.descriptionEn, translated.descriptionRo,
-        translated.meetingPointNameEn, translated.meetingPointNameRo,
-        translated.meetingInstructionsEn, translated.meetingInstructionsRo,
-        offer.id
-      ).run();
-      updated++;
-    } catch (error) {
-      failed++;
-      console.error("FiiViu background offer translation failed", { offerId: offer.id, error: error?.message || String(error) });
-    }
-  }
-  return { scanned: candidates.length, updated, failed };
-}
-
 function normalizeOfferSourceFields(source) {
   // The organizer fields are the canonical source text. Never translate or
   // rewrite them on save: doing so can turn already-English/Romanian content
@@ -943,4 +913,4 @@ async function searchPartnerPayments(env,partnerRef){const allPayments=[];let pa
 async function getSuccessfulRefundAmount(env,paymentIntentId){let refundedCents=0;let startingAfter="";for(let i=0;i<100;i++){let stripeUrl="https://api.stripe.com/v1/refunds?payment_intent="+encodeURIComponent(paymentIntentId)+"&limit=100";if(startingAfter)stripeUrl+="&starting_after="+encodeURIComponent(startingAfter);const stripeResponse=await fetch(stripeUrl,{method:"GET",headers:{"Authorization":"Bearer "+env.STRIPE_SECRET_KEY}});const data=await stripeResponse.json();if(!stripeResponse.ok)throw new Error(data?.error?.message||"Stripe refund lookup error");for(const refund of data.data||[])if(refund.status==="succeeded")refundedCents+=Number(refund.amount||0);if(!data.has_more||!(data.data||[]).length)break;startingAfter=data.data[data.data.length-1].id}return refundedCents}
 function json(data,status,corsHeaders){return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json",...corsHeaders}})}
 
-export { translateOfferFields, translationFieldsNeedRefresh, ensureOffersTable, translatePendingOffers };
+export { translateOfferFields, translationFieldsNeedRefresh, ensureOffersTable };

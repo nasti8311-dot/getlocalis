@@ -112,9 +112,7 @@
   .fii-moment-card { height: 280px; min-height: 280px; }
 }
 @media (max-width: 767px) {
-  /* The legacy mobile hero pseudo-element already paints the cropped cover image.
-     Disable this second background layer so phones show the hero photo only once. */
-  .fii-home-hero { min-height: 720px; min-height: max(680px, min(820px, calc(100svh - 66px))); align-items: end; border-radius: 0 0 28px 28px; color: #fff; background-image: linear-gradient(180deg, rgba(17,20,20,.18) 0%, rgba(17,20,20,.38) 42%, rgba(17,20,20,.82) 100%), url("https://images.pexels.com/photos/36541187/pexels-photo-36541187.jpeg?auto=compress&cs=tinysrgb&w=2000"); background-position: 58% center; background-size: cover; background-repeat: no-repeat; }
+  .fii-home-hero { min-height: 720px; min-height: max(680px, min(820px, calc(100svh - 66px))); align-items: end; border-radius: 0 0 28px 28px; background-position: 58% center; }
   .fii-home-hero__inner { align-items: end; min-height: 0; padding-block: 5rem 2.2rem; }
   .fii-home-hero__copy { display: flex; flex-direction: column; width: 100%; }
   .fii-home-hero__location { order: 0; align-self: flex-start; }

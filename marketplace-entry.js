@@ -1,5 +1,5 @@
 import baseWorker from "./worker-entry.js";
-import partnerWorker, { ensureOffersTable } from "./worker.js";
+import partnerWorker, { translateOfferFields, translationFieldsNeedRefresh, ensureOffersTable } from "./worker.js";
 import { authenticateProviderSession } from "./provider-auth.js";
 
 const CORS={"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","Vary":"Origin"};
@@ -98,21 +98,68 @@ async function handlePublicOffers(request,env){
   if(!env.DB)return json({offers:[]});
   try{
     await ensureExperiencesTable(env);
-    // Public catalogue: only provider-managed experiences. The legacy offers
-    // table contains stale/imported records and is not the current catalogue.
-    const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_name,p.name AS matched_provider_name,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status,CASE WHEN p.verification_status='verified' AND p.trader_self_certified=1 AND trim(COALESCE(p.contact_email,''))<>'' THEN 0 ELSE 1 END AS test_mode FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published' AND lower(e.experience_id) NOT IN ('old-town-walk','bike-bucharest','therme-vip','night-out','kart-grand-prix') ORDER BY e.id DESC").all();
-    const offers=(experiences.results||[]).map(x=>({
-      id:x.id,experience_id:x.experience_id,provider_ref:"",provider_name:x.matched_provider_name||x.provider_name||"",test_mode:Number(x.test_mode||0),
-      title:x.title,title_en:x.title_en||"",title_ro:x.title_ro||"",
-      description:x.description||"",description_en:x.description_en||"",description_ro:x.description_ro||"",
-      price_cents:x.price_cents,currency:x.currency||"eur",duration:"",guide_language:"",available_times:x.available_times||"",
-      meeting_point_name:x.meeting_point_name||"",meeting_point_name_en:x.meeting_point_name_en||"",meeting_point_name_ro:x.meeting_point_name_ro||"",
-      meeting_address:x.meeting_address||"",meeting_city:x.meeting_city||"",meeting_country:x.meeting_country||"",
-      meeting_instructions:x.meeting_instructions||"",meeting_instructions_en:x.meeting_instructions_en||"",meeting_instructions_ro:x.meeting_instructions_ro||"",
-      arrival_minutes_before:x.arrival_minutes_before,category:x.category||"explore",image_url:x.image_url||"",
-      gallery_urls:x.gallery_urls||"",pay_on_site_card:0,pay_on_site_cash:0,active:1,source:"experience"
-    }));
-    return json({offers});
+    await ensureOffersTable(env);
+    const legacy=await env.DB.prepare("SELECT o.id,o.provider_ref,p.name AS provider_name,o.title,o.title_en,o.title_ro,o.description,o.description_en,o.description_ro,o.price_cents,o.currency,o.capacity,o.available_times,o.meeting_point_name,o.meeting_point_name_en,o.meeting_point_name_ro,o.meeting_address,o.meeting_city,o.meeting_country,o.meeting_instructions,o.meeting_instructions_en,o.meeting_instructions_ro,o.arrival_minutes_before,o.category,o.image_url,o.gallery_urls,o.duration,o.guide_language,o.pay_on_site_card,o.pay_on_site_cash,o.active FROM offers o INNER JOIN providers p ON p.provider_ref=o.provider_ref AND p.active=1 WHERE o.active=1").all();
+    const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_connect_account_id,e.provider_name,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_address,e.meeting_city,e.meeting_country,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published'").all();
+    const blockedTourTitle = title => /old[ -]?town story walk|turul cu povești al centrului vechi|bucharest bike story/i.test(String(title||""));
+    const legacyOffers=(legacy.results||[]).filter(x=>!blockedTourTitle(x.title)).map(x=>({...x,source:"offer"}));
+    for (const offer of legacyOffers) {
+      if (!translationFieldsNeedRefresh(offer)) continue;
+      try {
+        const translated = await translateOfferFields(offer, { refreshStale: true });
+        await env.DB.prepare("UPDATE offers SET title_en=?,title_ro=?,description_en=?,description_ro=?,meeting_point_name_en=?,meeting_point_name_ro=?,meeting_instructions_en=?,meeting_instructions_ro=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind(translated.titleEn,translated.titleRo,translated.descriptionEn,translated.descriptionRo,translated.meetingPointNameEn,translated.meetingPointNameRo,translated.meetingInstructionsEn,translated.meetingInstructionsRo,offer.id).run();
+        Object.assign(offer, {
+          title_en: translated.titleEn,
+          title_ro: translated.titleRo,
+          description_en: translated.descriptionEn,
+          description_ro: translated.descriptionRo,
+          meeting_point_name_en: translated.meetingPointNameEn,
+          meeting_point_name_ro: translated.meetingPointNameRo,
+          meeting_instructions_en: translated.meetingInstructionsEn,
+          meeting_instructions_ro: translated.meetingInstructionsRo
+        });
+      } catch (error) {
+        console.error("FiiViu public offer translation failed", error);
+      }
+    }
+    const providerExperiences=[];
+    for (const x of (experiences.results||[])) {
+      if (["old-town-walk","bike-bucharest"].includes(String(x.experience_id||"").toLowerCase()) || blockedTourTitle(x.title)) continue;
+      const offerLike={
+        title:x.title,title_en:x.title_en,title_ro:x.title_ro,
+        description:x.description||"",description_en:x.description_en,description_ro:x.description_ro,
+        meeting_point_name:x.meeting_point_name||"",meeting_point_name_en:x.meeting_point_name_en,meeting_point_name_ro:x.meeting_point_name_ro,
+        meeting_instructions:x.meeting_instructions||"",meeting_instructions_en:x.meeting_instructions_en,meeting_instructions_ro:x.meeting_instructions_ro
+      };
+      if (translationFieldsNeedRefresh(offerLike)) {
+        try {
+          const translated=await translateOfferFields(offerLike,{refreshStale:true});
+          await env.DB.prepare("UPDATE experiences SET title_en=?,title_ro=?,description_en=?,description_ro=?,meeting_point_name_en=?,meeting_point_name_ro=?,meeting_instructions_en=?,meeting_instructions_ro=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+            .bind(translated.titleEn,translated.titleRo,translated.descriptionEn,translated.descriptionRo,translated.meetingPointNameEn,translated.meetingPointNameRo,translated.meetingInstructionsEn,translated.meetingInstructionsRo,x.id).run();
+          Object.assign(x,{
+            title_en:translated.titleEn,title_ro:translated.titleRo,
+            description_en:translated.descriptionEn,description_ro:translated.descriptionRo,
+            meeting_point_name_en:translated.meetingPointNameEn,meeting_point_name_ro:translated.meetingPointNameRo,
+            meeting_instructions_en:translated.meetingInstructionsEn,meeting_instructions_ro:translated.meetingInstructionsRo
+          });
+        } catch (error) {
+          console.error("FiiViu public experience translation failed", error);
+        }
+      }
+      providerExperiences.push({
+        id:x.id,experience_id:x.experience_id,provider_ref:"",provider_name:x.provider_name||"",
+        title:x.title,title_en:x.title_en||"",title_ro:x.title_ro||"",
+        description:x.description||"",description_en:x.description_en||"",description_ro:x.description_ro||"",
+        price_cents:x.price_cents,currency:x.currency||"eur",available_times:x.available_times||"",
+        meeting_point_name:x.meeting_point_name||"",meeting_point_name_en:x.meeting_point_name_en||"",meeting_point_name_ro:x.meeting_point_name_ro||"",
+        meeting_address:x.meeting_address||"",meeting_city:x.meeting_city||"",meeting_country:x.meeting_country||"",
+        meeting_instructions:x.meeting_instructions||"",meeting_instructions_en:x.meeting_instructions_en||"",meeting_instructions_ro:x.meeting_instructions_ro||"",
+        arrival_minutes_before:x.arrival_minutes_before,category:x.category||"explore",image_url:x.image_url||"",
+        gallery_urls:x.gallery_urls||"",pay_on_site_card:0,pay_on_site_cash:0,active:1,source:"experience"
+      });
+    }
+    return json({offers:[...legacyOffers,...providerExperiences]});
   }catch(error){return json({offers:[],error:error?.message||"Catalog failed"});}
 }
 
@@ -120,7 +167,6 @@ async function createMarketplacePaymentIntent(request,env,ctx){
   let body;
   try{ body=await request.json(); }catch(_){ return json({error:"Invalid JSON payload"},400); }
   if(!env.DB)return json({error:"D1 database not configured"},500);
-  let capacityReservationBookingId="";
 
   let experienceId=String(body.experienceId||body.tourKey||body.experienceKey||body.experience_id||"").trim().toLowerCase();
   const offerIdRaw=String(body.offerId||"").trim();
@@ -215,26 +261,20 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     let activeProvider=null;
     if(/^acct_[A-Za-z0-9]+$/.test(providerAccount)){
       activeProvider=await env.DB.prepare(
-        "SELECT provider_ref,name,connect_account_id,active,verification_status,trader_self_certified,company_name,cui,contact_email,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number FROM providers WHERE connect_account_id=? AND active=1 LIMIT 1"
+        "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=? AND active=1 LIMIT 1"
       ).bind(providerAccount).first();
       if(!activeProvider){
         return json({error:"Experience provider is not currently active"},409);
       }
     }else{
       activeProvider=await env.DB.prepare(
-        "SELECT provider_ref,name,connect_account_id,active,verification_status,trader_self_certified,company_name,cui,contact_email,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number FROM providers WHERE name=? AND active=1 LIMIT 1"
+        "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE name=? AND active=1 LIMIT 1"
       ).bind(String(experience.provider_name||"").trim()).first();
       if(!activeProvider){
         return json({error:"Experience provider is not currently active"},409);
       }
     }
 
-    const requiredProviderFields = ["company_name","cui","contact_email","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number"];
-    const providerIdentityComplete = requiredProviderFields.every(key => String(activeProvider[key] || "").trim());
-    if(String(activeProvider.verification_status||"legacy_unverified")!=="verified" ||
-       Number(activeProvider.trader_self_certified)!==1 || !providerIdentityComplete){
-      return json({error:"Die Anbieterfirma muss als professioneller Anbieter vollständig verifiziert sein, bevor eine Buchung möglich ist."},409);
-    }
     const validProviderAccount=String(activeProvider.connect_account_id||"").trim();
     const bodyProviderName=String(activeProvider.name||experience.provider_name||"").trim();
 
@@ -275,11 +315,10 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       return json({error:"Die gewählte Uhrzeit ist für dieses Erlebnis nicht verfügbar."},409);
     }
 
-    const capacity=capacityForOfferDate(experience,bookingDate);
+    const capacity=Number(experience.capacity);
     if(Number.isInteger(capacity)&&capacity>0&&experience.offer_id){
       const booked=await countPaidOfferGuests(env,Number(experience.offer_id),bookingDate,bookingTime);
-      const held=await countActiveOfferReservationGuests(env,Number(experience.offer_id),bookingDate,bookingTime);
-      const remaining=Math.max(capacity-booked-held,0);
+      const remaining=Math.max(capacity-booked,0);
       if(remaining<guests)return json({error:remaining<=0?"Dieser Termin ist ausgebucht.":"Für diesen Termin sind nur noch "+remaining+" Plätze verfügbar."},409);
     }
     const unitPrice=Number(experience.price_cents);
@@ -296,7 +335,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     // forged ID cannot collide with or interfere with an existing booking.
     body.bookingId = "FV-" + crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
     body.experienceId=experienceId;
-    body.offerId=Number.isInteger(Number(experience.offer_id))&&Number(experience.offer_id)>0 ? String(Number(experience.offer_id)) : (offerIdRaw || (experienceId.startsWith("offer-") ? experienceId.slice(6) : ""));
+    body.offerId=offerIdRaw || (experienceId.startsWith("offer-") ? experienceId.slice(6) : "");
     body.providerConnectAccountId=validProviderAccount;
     body.providerRef=String(activeProvider.provider_ref||"");
     body.providerName=String(bodyProviderName||experience.provider_name||"");
@@ -318,40 +357,8 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     body.meetingLatitude=String(experience.meeting_latitude||"");
     body.meetingLongitude=String(experience.meeting_longitude||"");
 
-    if(Number.isInteger(capacity)&&capacity>0&&experience.offer_id){
-      const reserved=await reserveOfferCapacity(env,{
-        bookingId:body.bookingId,offerId:Number(experience.offer_id),date:bookingDate,time:bookingTime,
-        guests,capacity
-      });
-      if(!reserved)return json({error:"Die letzten Plätze wurden gerade vergeben. Bitte aktualisiere die Verfügbarkeit und versuche es erneut."},409);
-      capacityReservationBookingId=body.bookingId;
-      body.capacityHoldRequired=true;
-    }else{
-      body.capacityHoldRequired=false;
-    }
-
-    const response=await baseWorker.fetch(new Request(request,{method:"POST",headers:request.headers,body:JSON.stringify(body)}),env,ctx);
-    if(!response.ok){
-      if(capacityReservationBookingId)await releaseOfferCapacityReservation(env,capacityReservationBookingId);
-      capacityReservationBookingId="";
-      return response;
-    }
-    const paymentResult=await response.clone().json().catch(()=>null);
-    if(!paymentResult?.paymentIntentId){
-      if(capacityReservationBookingId)await releaseOfferCapacityReservation(env,capacityReservationBookingId);
-      capacityReservationBookingId="";
-      return response;
-    }
-    if(capacityReservationBookingId){
-      await env.DB.prepare("UPDATE offer_capacity_reservations SET payment_intent_id=?,updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='pending'")
-        .bind(String(paymentResult.paymentIntentId),capacityReservationBookingId).run();
-      capacityReservationBookingId="";
-    }
-    return response;
+    return baseWorker.fetch(new Request(request,{method:"POST",headers:request.headers,body:JSON.stringify(body)}),env,ctx);
   }catch(error){
-    if(capacityReservationBookingId){
-      try{await releaseOfferCapacityReservation(env,capacityReservationBookingId);}catch(releaseError){console.error("FiiViu capacity reservation release failed",releaseError);}
-    }
     console.error("FiiViu marketplace payment routing failed",error);
     return json({error:error?.message||"Marketplace payment routing failed"},500);
   }
@@ -425,37 +432,6 @@ function normalizeAvailabilityTime(value){
   const match=raw.match(/(?:^|\b)(\d{1,2})[:.](\d{2})(?::\d{2}(?:\.\d+)?)?(?:\s*(?:uhr|h))?(?:\b|$)/i);
   return match ? String(Number(match[1])).padStart(2,"0")+":"+match[2] : raw;
 }
-function capacityForOfferDate(experience,date){
-  let capacity=Number(experience?.capacity);
-  try{
-    const rules=JSON.parse(String(experience?.availability_rules||"{}"));
-    const override=rules?.capacityOverrides?.[date];
-    if(Number.isInteger(Number(override))&&Number(override)>0)capacity=Number(override);
-  }catch(_){}
-  return capacity;
-}
-async function countActiveOfferReservationGuests(env,offerId,date,time,excludeBookingId=""){
-  const row=await env.DB.prepare("SELECT COALESCE(SUM(guests),0) AS guests FROM offer_capacity_reservations WHERE offer_id=? AND booking_date=? AND booking_time=? AND status IN ('pending','manual_review','consumed') AND expires_at>CURRENT_TIMESTAMP AND booking_id<>?")
-    .bind(offerId,date,normalizeAvailabilityTime(time),String(excludeBookingId||"")).first();
-  return Math.max(0,Number(row?.guests||0));
-}
-async function reserveOfferCapacity(env,{bookingId,offerId,date,time,guests,capacity}){
-  const booked=await countPaidOfferGuests(env,offerId,date,time);
-  const result=await env.DB.prepare(`
-    INSERT INTO offer_capacity_reservations
-      (booking_id,offer_id,booking_date,booking_time,guests,status,expires_at,created_at,updated_at)
-    SELECT ?,?,?,?,?, 'pending',datetime('now','+15 minutes'),CURRENT_TIMESTAMP,CURRENT_TIMESTAMP
-    WHERE (? - ? - COALESCE((
-      SELECT SUM(guests) FROM offer_capacity_reservations
-      WHERE offer_id=? AND booking_date=? AND booking_time=?
-        AND status IN ('pending','manual_review','consumed') AND expires_at>CURRENT_TIMESTAMP
-    ),0)) >= ?
-  `).bind(bookingId,offerId,date,normalizeAvailabilityTime(time),guests,capacity,booked,offerId,date,normalizeAvailabilityTime(time),guests).run();
-  return Number(result?.meta?.changes||0)===1;
-}
-async function releaseOfferCapacityReservation(env,bookingId){
-  await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='pending'").bind(String(bookingId||"")).run();
-}
 async function countPaidOfferGuests(env,offerId,date,time){
   const offer=await env.DB.prepare(
     "SELECT title,title_en,title_ro FROM offers WHERE id=? LIMIT 1"
@@ -466,7 +442,7 @@ async function countPaidOfferGuests(env,offerId,date,time){
     .filter(Boolean);
   const uniqueTitles=[...new Set(titles)];
   const rows=await env.DB.prepare(
-    "SELECT b.guests,b.booking_date,b.booking_time,b.offer_id,b.experience_name,b.customer_language,b.status,b.payment_status FROM bookings b WHERE (b.payment_status='paid' OR b.status='confirmed') AND b.payment_status<>'refunded' AND b.status NOT IN ('cancelled','canceled','refunded') AND NOT EXISTS (SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed')"
+    "SELECT guests,booking_date,booking_time,offer_id,experience_name,customer_language,status,payment_status FROM bookings WHERE (payment_status='paid' OR status='confirmed') AND status NOT IN ('cancelled','canceled','refunded')"
   ).all();
 
   const targetDate=normalizeAvailabilityDate(date);
@@ -493,39 +469,22 @@ async function countPaidOfferGuests(env,offerId,date,time){
 async function handleOfferAvailability(request,env){
   if(!env.DB)return json({error:"D1 database not configured"},500);
   await ensureOffersTable(env);
-  await ensureExperiencesTable(env);
   const params=new URL(request.url).searchParams;
   const offerId=Number(params.get("offerId")||0);
-  const experienceId=String(params.get("experienceId")||"").trim().toLowerCase();
-  const linkedOfferId=offerId>0?offerId:(/^offer-\d+$/.test(experienceId)?Number(experienceId.slice(6)):0);
   const date=String(params.get("date")||"").trim();
   const time=String(params.get("time")||"").trim();
+  if(!Number.isInteger(offerId)||offerId<1)return json({error:"Ungültige Angebots-ID."},400);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date))return json({error:"Ungültiges Datum."},400);
-  if((!Number.isInteger(offerId)||offerId<1)&&!experienceId)return json({error:"Ungültige Angebots-ID."},400);
-
-  let times=[];
-  let capacity=null;
-  let capacityOfferId=0;
-  let responseIdentity={};
-  if(Number.isInteger(linkedOfferId)&&linkedOfferId>0){
-    const offer=await env.DB.prepare("SELECT id,capacity,available_times,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(linkedOfferId).first();
-    if(!offer||Number(offer.active)!==1)return json({error:"Inserat nicht gefunden."},404);
-    if(!offerDateAllowed(offer.availability_rules,date))return json({offerId:linkedOfferId,experienceId,date,available:false,slots:{}});
-    times=normalizeAvailableTimes(offer.available_times);
-    capacity=Number(offer.capacity);
-    try{const rules=JSON.parse(String(offer.availability_rules||'{}'));const override=rules?.capacityOverrides?.[date];if(Number.isInteger(Number(override))&&Number(override)>0)capacity=Number(override);}catch(_){}
-    capacityOfferId=linkedOfferId;
-    responseIdentity=offerId>0?{offerId}:{experienceId,offerId:linkedOfferId};
-  }else{
-    const experience=await env.DB.prepare("SELECT e.id,e.experience_id,e.available_times,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND p.verification_status='verified' AND p.trader_self_certified=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.experience_id=? AND e.status='published' LIMIT 1").bind(experienceId).first();
-    if(!experience)return json({error:"Erlebnis nicht gefunden."},404);
-    times=normalizeAvailableTimes(experience.available_times);
-    responseIdentity={experienceId};
-  }
-
+  const offer=await env.DB.prepare("SELECT id,capacity,available_times,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
+  if(!offer||Number(offer.active)!==1)return json({error:"Inserat nicht gefunden."},404);
+  if(!offerDateAllowed(offer.availability_rules,date))return json({offerId,date,available:false,slots:{}});
+  const times=normalizeAvailableTimes(offer.available_times);
   const normalizedRequestedTime=normalizeAvailabilityTime(time);
   if(time&&!times.some(value=>normalizeAvailabilityTime(value)===normalizedRequestedTime))return json({error:"Diese Uhrzeit ist für das Inserat nicht verfügbar."},409);
-  const selectedTimes=time?times.filter(value=>normalizeAvailabilityTime(value)===normalizedRequestedTime):times;
+  const selectedTimes=time
+    ? times.filter(value=>normalizeAvailabilityTime(value)===normalizedRequestedTime)
+    : times;
+  const capacity=Number(offer.capacity);
   const slots={};
   for(const slotTime of selectedTimes){
     const normalized=String(slotTime).trim();
@@ -533,14 +492,11 @@ async function handleOfferAvailability(request,env){
       slots[normalized]={capacity:null,booked:0,remaining:null,soldOut:false};
       continue;
     }
-    const effectiveOfferId=capacityOfferId||offerId;
-    const paid=await countPaidOfferGuests(env,effectiveOfferId,date,normalized);
-    const held=await countActiveOfferReservationGuests(env,effectiveOfferId,date,normalized);
-    const booked=paid+held;
+    const booked=await countPaidOfferGuests(env,offerId,date,normalized);
     const remaining=Math.max(capacity-booked,0);
     slots[normalized]={capacity,booked,remaining,soldOut:remaining<=0};
   }
-  return json({...responseIdentity,date,available:true,slots});
+  return json({offerId,date,available:true,slots});
 }
 function offerDateAllowed(rulesValue,date){
   const raw=String(rulesValue||"").trim();if(!raw)return true;

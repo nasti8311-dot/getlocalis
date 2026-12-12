@@ -1,6 +1,5 @@
 import legacyWorker from "./worker.js";
-import { VAPID_PUBLIC_KEY, sendWebPush } from "./web-push.js";
-import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest,providerLoginRateLimitKeys,checkProviderLoginRateLimit,recordProviderLoginFailure,clearProviderLoginRateLimit} from "./provider-auth.js";
+import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
 // FiiViu deployment sync: EmailJS private-key sender
 
 const EMAILJS_SERVICE_ID = "service_0fqphlf";
@@ -10,67 +9,11 @@ const DEFAULT_APP_URL = "https://fiiviu.ro";
 const CANCELLATION_HOURS = 24;
 const BOOKING_TIME_ZONE = "Europe/Bucharest";
 
-function stripeSecretMode(value) {
-  const key = String(value || "").trim();
-  if (/^sk_test_[A-Za-z0-9]+$/.test(key)) return "test";
-  if (/^sk_live_[A-Za-z0-9]+$/.test(key)) return "live";
-  return null;
-}
-
 export { authenticateProviderSession, providerSessionFromRequest, getCancellationState, parseBookingDateTime };
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname === "/api/consumer-withdrawal") return handleConsumerWithdrawal(request, env);
-
-    if (url.pathname === "/api/admin/session") {
-      const origin = String(request.headers.get("Origin") || "").replace(/\/$/, "");
-      const allowed = new Set([String(env.PUBLIC_APP_URL || DEFAULT_APP_URL).replace(/\/$/, ""), DEFAULT_APP_URL, "https://www.fiiviu.ro"]);
-      const cors = { "Cache-Control": "no-store", "Vary": "Origin" };
-      if (origin && !allowed.has(origin)) return json({ error: "Origin not allowed." }, 403, cors);
-      if (origin) cors["Access-Control-Allow-Origin"] = origin;
-      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS", "Access-Control-Allow-Headers": "Content-Type" } });
-      if (request.method === "POST") {
-        if (!env.DB) return json({ error: "Admin login is not configured." }, 503, cors);
-        const body = await request.json().catch(() => null);
-        const supplied = String(body?.key || "").trim();
-        const expected = String(env.ADMIN_PAYOUT_KEY || "").trim();
-        if (!supplied || supplied.length > 512 || !expected) return json({ error: "Ungültiger Admin-Schlüssel." }, 401, cors);
-        try {
-          await ensureProviderAuthTables(env);
-          const keys = await providerLoginRateLimitKeys(request, "admin-login");
-          const limit = await checkProviderLoginRateLimit(env, keys);
-          if (limit.limited) return new Response(JSON.stringify({ error: "Zu viele Anmeldeversuche. Bitte später erneut versuchen." }), { status: 429, headers: { ...cors, "Content-Type": "application/json", "Retry-After": String(limit.retryAfter) } });
-          if (!constantTimeStringEqual(supplied, expected)) {
-            await recordProviderLoginFailure(env, keys);
-            return json({ error: "Ungültiger Admin-Schlüssel." }, 401, cors);
-          }
-          await clearProviderLoginRateLimit(env, keys);
-          const exp = Math.floor(Date.now() / 1000) + 8 * 60 * 60;
-          const payload = btoa(JSON.stringify({ exp })).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-          const signature = await signAdminSession(payload, expected);
-          return new Response(JSON.stringify({ success: true, expiresAt: exp }), { status: 200, headers: { "Content-Type": "application/json", ...cors, "Set-Cookie": "__Host-fiiviu_admin_session=" + payload + "." + signature + "; Path=/; Max-Age=28800; HttpOnly; Secure; SameSite=Strict" } });
-        } catch (error) {
-          console.error("FiiViu admin session login failed", { message: error?.message || "unknown" });
-          return json({ error: "Admin-Anmeldung ist derzeit nicht verfügbar." }, 503, cors);
-        }
-      }
-      if (request.method === "DELETE") return new Response(JSON.stringify({ success: true }), { status: 200, headers: { "Content-Type": "application/json", ...cors, "Set-Cookie": "__Host-fiiviu_admin_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict" } });
-      if (request.method === "GET") return json({ authenticated: await hasAdminSession(request, env) }, 200, cors);
-      return json({ error: "Method Not Allowed" }, 405, cors);
-    }
-
-    const adminProtectedPath = url.pathname.startsWith("/api/admin/") || url.pathname === "/api/partner-stats";
-    const adminSession = adminProtectedPath ? await hasAdminSession(request, env) : false;
-    if (adminSession && adminProtectedPath) {
-      const origin = String(request.headers.get("Origin") || "").replace(/\/$/, "");
-      const allowed = new Set([String(env.PUBLIC_APP_URL || DEFAULT_APP_URL).replace(/\/$/, ""), DEFAULT_APP_URL]);
-      if (origin && !allowed.has(origin)) return json({ error: "Origin not allowed." }, 403);
-      const headers = new Headers(request.headers);
-      headers.set("Authorization", "Bearer " + String(env.ADMIN_PAYOUT_KEY || ""));
-      request = new Request(request, { headers });
-    }
 
     if (url.pathname === "/api/booking") return handleBookingAccess(request, env);
     if (url.pathname === "/api/booking-proof") return handleBookingProof(request, env);
@@ -159,9 +102,6 @@ export default {
     if (url.pathname === "/api/provider-register") return handleProviderRegistration(request, env);
     if (url.pathname === "/api/provider-login") return handleProviderLogin(request, env);
     if (url.pathname === "/api/provider-session") return handleProviderSession(request, env);
-    if (url.pathname === "/api/provider/profile") return handleProviderProfile(request, env);
-    if (url.pathname === "/api/provider/push-config") return handleProviderPushConfig(request, env);
-    if (url.pathname === "/api/provider/push-subscription") return handleProviderPushSubscription(request, env);
     if (url.pathname === "/api/provider-logout") return handleProviderLogout(request, env);
     if (url.pathname === "/api/provider-account-cancel") return handleProviderAccountCancellation(request, env);
     if (url.pathname === "/api/provider-test-booking") return handleProviderTestBooking(request, env);
@@ -186,9 +126,8 @@ export default {
           return json({ error: "paymentIntentId and clientSecret are required." }, 400);
         }
 
-        const configuredStripeMode = stripeSecretMode(env.STRIPE_SECRET_KEY);
-        if (!env.DB || !configuredStripeMode) {
-          return json({ error: "Booking finalization is not configured with a valid Stripe secret key." }, 500);
+        if (!env.DB || !env.STRIPE_SECRET_KEY) {
+          return json({ error: "Booking finalization is not configured." }, 500);
         }
 
         const paymentIntent = await stripeGet(
@@ -207,11 +146,7 @@ export default {
           return json({ error: "Payment confirmation credentials do not match." }, 403);
         }
 
-        if (typeof paymentIntent?.livemode !== "boolean" ||
-            paymentIntent.livemode !== (configuredStripeMode === "live")) {
-          return json({ error: "PaymentIntent Stripe mode does not match the configured account." }, 409);
-        }
-        const configuredTestMode = configuredStripeMode === "test";
+        const configuredTestMode = String(env.STRIPE_SECRET_KEY || "").startsWith("sk_test_");
         const validProviderConnectAccount = /^acct_[A-Za-z0-9]+$/.test(
           String(paymentIntent?.metadata?.provider_connect_account_id || "")
         );
@@ -283,9 +218,8 @@ export default {
           const event = JSON.parse(body);
           if (event?.type === "payment_intent.succeeded") {
             const stripeSecretKey = String(env.STRIPE_SECRET_KEY || "").trim();
-            const configuredMode = stripeSecretMode(stripeSecretKey);
-            const eventHasValidMode = typeof event?.livemode === "boolean";
-            const eventIsLiveMode = event?.livemode === true;
+            const configuredTestMode = stripeSecretKey.startsWith("sk_test_");
+            const eventIsTestMode = event?.livemode === false;
 
             // Safety guard: never finalize a live event while the Worker is
             // configured with test credentials, or vice versa.
@@ -294,22 +228,17 @@ export default {
             const isFiiViuCheckout =
               String(paymentIntent?.metadata?.fiiviu_checkout || "") === "1" &&
               String(paymentIntent?.metadata?.booking_id || "").startsWith("FV-") &&
-              (configuredMode !== null || directPaymentModel ||
+              (configuredTestMode || directPaymentModel ||
                 /^acct_[A-Za-z0-9]+$/.test(String(paymentIntent?.metadata?.provider_connect_account_id || "")));
 
-            if (!configuredMode || !eventHasValidMode || (configuredMode === "live") !== eventIsLiveMode) {
+            if (configuredTestMode !== eventIsTestMode) {
               console.error("FiiViu Stripe mode mismatch; booking finalization skipped", {
                 configuredTestMode,
                 eventIsTestMode,
               });
             } else if (!isFiiViuCheckout) {
               console.warn("FiiViu Stripe event is not a recognized checkout; booking finalization skipped");
-            } else if (!directPaymentModel) {
-              // The canonical Stripe webhook handler already awaits finalization
-              // for the current 20/80 checkout. Do not run it a second time here:
-              // concurrent finalizers can duplicate customer/provider emails.
-              // Keep this compatibility path only for legacy Connect checkouts,
-              // whose webhook handler records settlement but does not create bookings.
+            } else {
               ctx.waitUntil(finalizePaidBooking(env, paymentIntent));
             }
           }
@@ -345,10 +274,8 @@ export default {
         data.meetingLongitude = data.meetingLongitude || "";
         data.providerConnectAccountId = data.providerConnectAccountId || "";
 
-        // FiiViu checkout remains test-only until the owner explicitly launches live payments.
-        // Never allow a live Stripe secret to create a PaymentIntent.
-        if (stripeSecretMode(env.STRIPE_SECRET_KEY) !== "test") {
-          return json({error:"Stripe test mode is required; live payments are disabled."},503);
+        if (!env.STRIPE_SECRET_KEY) {
+          return json({error:"Stripe secret not configured"},500);
         }
 
         // This worker is called internally by marketplace-entry.js, which has
@@ -393,7 +320,6 @@ export default {
         params.set("metadata[experience_id]",String(data.experienceId||""));
         params.set("metadata[guests]",String(data.guests||1));
         params.set("metadata[offer_id]",String(data.offerId||""));
-        params.set("metadata[capacity_hold_required]",data.capacityHoldRequired===true?"1":"0");
         params.set("metadata[customer_name]",String(data.customerName||""));
         params.set("metadata[customer_email]",String(data.customerEmail||""));
         params.set("metadata[customer_note]",String(data.customerNote||"").slice(0,500));
@@ -489,12 +415,6 @@ async function handleAdminExperiences(request,env){
       const body=await request.json().catch(()=>({})),id=Number(body.id);
       if(!Number.isInteger(id)||id<1)return json({error:"Ungültige Erlebnis-ID."},400);
       const allowed={title:"TEXT",description:"TEXT",category:"TEXT",price_cents:"INTEGER",currency:"TEXT",active:"INTEGER",approval_status:"TEXT",pay_on_site_card:"INTEGER",pay_on_site_cash:"INTEGER"};
-      if(body.approval_status==="approved"||Number(body.active)===1){
-        const owner=await env.DB.prepare("SELECT p.verification_status,p.active FROM offers o JOIN providers p ON p.provider_ref=o.provider_ref WHERE o.id=? LIMIT 1").bind(id).first();
-        const verification=String(owner?.verification_status||"legacy_unverified");
-        if(!owner||Number(owner.active)!==1)return json({error:"Anbieter ist nicht aktiv."},409);
-        if(verification!=="verified")return json({error:"Die Anbieterfirma muss vor der Veröffentlichung verifiziert werden."},409);
-      }
       const sets=[],values=[];
       for(const [key] of Object.entries(allowed)){
         if(!Object.prototype.hasOwnProperty.call(body,key))continue;
@@ -529,9 +449,9 @@ async function handleAdminExperienceApprovals(request,env){
   if(!isAdminRequest(request,env))return json({error:"Unauthorized"},401);
   if(!env.DB)return json({error:"D1 database not configured."},500);
   try{await ensureProviderRegistrationSchema(env);await ensureOffersTable(env);
-    if(request.method==="GET"){const rows=await env.DB.prepare("SELECT o.*,p.name AS provider_name,p.active AS provider_active FROM offers o LEFT JOIN providers p ON p.provider_ref=o.provider_ref WHERE o.approval_status='pending' ORDER BY o.id ASC").all();return json({experiences:rows.results||[]});}
+    if(request.method==="GET"){const rows=await env.DB.prepare("SELECT o.id,o.provider_ref,o.title,o.description,o.price_cents,o.currency,o.image_url,o.gallery_urls,o.category ,o.duration,p.name AS provider_name FROM offers o LEFT JOIN providers p ON p.provider_ref=o.provider_ref WHERE o.approval_status='pending' ORDER BY o.id ASC").all();return json({experiences:rows.results||[]});}
     if(request.method==="POST"){const body=await request.json().catch(()=>({})),id=Number(body.id),action=String(body.action||"");if(!Number.isInteger(id)||id<1)return json({error:"Ungültige Erlebnis-ID."},400);
-      if(action==="approve"){const result=await env.DB.prepare("UPDATE offers SET approval_status='approved',active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND approval_status='pending' AND EXISTS (SELECT 1 FROM providers p WHERE p.provider_ref=offers.provider_ref AND p.active=1 AND p.verification_status='verified')").bind(id).run();if(!Number(result.meta?.changes||0)){const provider=await env.DB.prepare("SELECT p.verification_status FROM offers o JOIN providers p ON p.provider_ref=o.provider_ref WHERE o.id=?").bind(id).first();if(provider&&String(provider.verification_status||"legacy_unverified")==="pending")return json({error:"Die Anbieterfirma muss zuerst im Anbieterprofil verifiziert werden."},409);if(provider&&String(provider.verification_status||"legacy_unverified")==="rejected")return json({error:"Die Anbieterprüfung wurde abgelehnt. Das Angebot kann nicht veröffentlicht werden."},409);return json({error:"Erlebnis nicht gefunden, Anbieter inaktiv oder bereits bearbeitet."},404);}return json({success:true,approved:true});}
+      if(action==="approve"){const result=await env.DB.prepare("UPDATE offers SET approval_status='approved',active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND approval_status='pending'").bind(id).run();if(!Number(result.meta?.changes||0))return json({error:"Erlebnis nicht gefunden oder bereits bearbeitet."},404);return json({success:true,approved:true});}
       if(action==="reject"){const result=await env.DB.prepare("UPDATE offers SET approval_status='rejected',active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND approval_status='pending'").bind(id).run();if(!Number(result.meta?.changes||0))return json({error:"Erlebnis nicht gefunden oder bereits bearbeitet."},404);return json({success:true,rejected:true});}
       return json({error:"Unbekannte Aktion."},400);}
     return json({error:"Method Not Allowed"},405);
@@ -599,11 +519,11 @@ async function handleAdminTestEmail(request, env) {
 async function handleAdminProviderDirectory(request, env) {
   if (!env.ADMIN_PAYOUT_KEY) return json({ error: "Admin key is not configured." }, 500);
   if (!isAdminRequest(request, env)) return json({ error: "Unauthorized" }, 401);
-  if (!["GET","PATCH"].includes(request.method)) return json({ error: "Method Not Allowed" }, 405);
+  if (request.method !== "GET") return json({ error: "Method Not Allowed" }, 405);
   if (!env.DB) return json({ error: "D1 database not configured." }, 500);
 
   try {
-    // GET is read-only; PATCH records an explicit, audited verification decision.
+    // Strictly read-only directory: validate the existing schemas, never migrate or mutate.
     await ensureProvidersTable(env);
     await ensureProviderRegistrationSchema(env);
     await ensureOffersTable(env);
@@ -615,62 +535,13 @@ async function handleAdminProviderDirectory(request, env) {
 
     const url = new URL(request.url);
     const providerRef = String(url.searchParams.get("ref") || "").trim();
-    if (request.method === "PATCH") {
-      const body = await request.json().catch(() => ({}));
-      const ref = providerRef || String(body.provider_ref || "").trim();
-      const status = String(body.verification_status || "").trim().toLowerCase();
-      const note = String(body.note || "").trim().slice(0,1000);
-      const sourceLabel = String(body.source_label || "").trim().slice(0,120);
-      const sourceCheckedAt = String(body.source_checked_at || "").trim();
-      const sourceExpiresAt = String(body.source_expires_at || "").trim();
-      const sourceUrlInput = String(body.source_url || "").trim();
-      if (!ref || !["verified","rejected"].includes(status)) return json({error:"Anbieter oder Prüfentscheidung ungültig."},400);
-      if (note.length < 10) return json({error:"Bitte dokumentieren Sie die Prüfung mit mindestens 10 Zeichen."},400);
-      if (!sourceLabel || !sourceUrlInput || !/^\d{4}-\d{2}-\d{2}$/.test(sourceCheckedAt)) return json({error:"Bitte Quelle, HTTPS-Link und Prüfdatum strukturiert erfassen."},400);
-      let sourceUrl;
-      try {
-        sourceUrl = new URL(sourceUrlInput);
-        const host = sourceUrl.hostname.toLowerCase();
-        const isIpLiteral = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) || host.startsWith("[");
-        if (sourceUrl.protocol !== "https:" || sourceUrl.username || sourceUrl.password || !host || isIpLiteral || host === "localhost" || /\.(?:localhost|local|internal|test|example|invalid)$/.test(host)) throw new Error("invalid");
-        sourceUrl.search = "";
-        sourceUrl.hash = "";
-      } catch {
-        return json({error:"Die Quellenadresse muss eine gültige öffentliche HTTPS-Adresse ohne Zugangsdaten sein."},400);
-      }
-      const checkedDate = new Date(sourceCheckedAt + "T00:00:00.000Z");
-      const today = new Date(new Date().toISOString().slice(0,10) + "T00:00:00.000Z");
-      if (Number.isNaN(checkedDate.getTime()) || checkedDate.toISOString().slice(0,10) !== sourceCheckedAt || checkedDate > today) return json({error:"Das Prüfdatum ist ungültig oder liegt in der Zukunft."},400);
-      if (sourceExpiresAt) {
-        const expiresDate = new Date(sourceExpiresAt + "T00:00:00.000Z");
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(sourceExpiresAt) || Number.isNaN(expiresDate.getTime()) || expiresDate.toISOString().slice(0,10) !== sourceExpiresAt || sourceExpiresAt < sourceCheckedAt) return json({error:"Das Ablaufdatum ist ungültig oder liegt vor dem Prüfdatum."},400);
-      }
-      const provider = await env.DB.prepare("SELECT provider_ref,verification_status,company_name,cui,representative_name,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number,trader_self_certified FROM providers WHERE provider_ref=? LIMIT 1").bind(ref).first();
-      if (!provider) return json({error:"Erlebnisanbieter nicht gefunden."},404);
-      if (status === "verified") {
-        const required = ["company_name","cui","representative_name","contact_email","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number"];
-        const missing = required.filter(key => !String(provider[key] || "").trim());
-        if (missing.length || Number(provider.trader_self_certified) !== 1) {
-          return json({error:"Der Anbieter kann erst freigegeben werden, wenn alle Unternehmensdaten vollständig sind und die ausdrückliche Unternehmer-/Rechtmäßigkeits-Erklärung vorliegt."},409);
-        }
-      }
-      const eventId = crypto.randomUUID();
-      const sourceId = crypto.randomUUID();
-      await env.DB.batch([
-        env.DB.prepare("UPDATE providers SET verification_status=?,verification_reviewed_at=CURRENT_TIMESTAMP,verification_reviewed_by='admin',verification_note=? WHERE provider_ref=?").bind(status,note,ref),
-        env.DB.prepare("INSERT INTO provider_verification_events (id,provider_ref,status,note,actor,created_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(eventId,ref,status,note,"admin"),
-        env.DB.prepare("INSERT INTO provider_verification_sources (id,event_id,provider_ref,label,url,checked_at,expires_at,created_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)").bind(sourceId,eventId,ref,sourceLabel,sourceUrl.toString(),sourceCheckedAt,sourceExpiresAt||null),
-        env.DB.prepare("UPDATE offers SET active=0,approval_status='rejected',updated_at=CURRENT_TIMESTAMP WHERE provider_ref=? AND ?='rejected' AND active=1").bind(ref,status)
-      ]);
-      return json({success:true,providerRef:ref,verificationStatus:status});
-    }
     if (providerRef) {
       const provider = await env.DB.prepare(
         "SELECT * FROM providers WHERE provider_ref=? LIMIT 1"
       ).bind(providerRef).first();
       if (!provider) return json({ error: "Erlebnisanbieter nicht gefunden." }, 404);
 
-      const [experiences, bookings, contracts, verificationEvents, verificationSources] = await Promise.all([
+      const [experiences, bookings, contracts] = await Promise.all([
         env.DB.prepare("SELECT * FROM offers WHERE provider_ref=? ORDER BY id DESC").bind(providerRef).all(),
         env.DB.prepare(`
           SELECT booking_id,experience_name,customer_name,customer_email,customer_phone,
@@ -684,9 +555,7 @@ async function handleAdminProviderDirectory(request, env) {
         env.DB.prepare(`
           SELECT id,accepted_at,ip_address,user_agent,contract_version,contract_sha256,created_at
           FROM vendor_contract_logs WHERE provider_ref=? ORDER BY accepted_at DESC,id DESC
-        `).bind(providerRef).all(),
-        env.DB.prepare("SELECT id,status,note,actor,created_at FROM provider_verification_events WHERE provider_ref=? ORDER BY created_at DESC,id DESC").bind(providerRef).all(),
-        env.DB.prepare("SELECT id,event_id,label,url,checked_at,expires_at,created_at FROM provider_verification_sources WHERE provider_ref=? ORDER BY checked_at DESC,id DESC").bind(providerRef).all()
+        `).bind(providerRef).all()
       ]);
 
       const bookingRows = bookings.results || [];
@@ -702,8 +571,6 @@ async function handleAdminProviderDirectory(request, env) {
         experiences: experiences.results || [],
         bookings: bookingRows,
         contracts: contracts.results || [],
-        verificationEvents: verificationEvents.results || [],
-        verificationSources: verificationSources.results || [],
         metrics: {
           experienceCount: (experiences.results || []).length,
           bookingCount: bookingRows.length,
@@ -1275,7 +1142,6 @@ async function handleCancellation(request, env) {
         )
         .bind(refund ? "refunded" : "paid", refund?.id || null, token)
         .run();
-      await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review','consumed')").bind(String(booking.booking_id||"")).run();
 
       const cancelledBooking = await env.DB
         .prepare("SELECT * FROM bookings WHERE cancellation_token=? LIMIT 1")
@@ -1360,7 +1226,6 @@ async function handleProviderCancellation(request, env) {
     try {
       const refund = await stripeRefundPaymentIntent(env, booking.payment_intent_id, "provider-cancel-" + booking.booking_id);
       await env.DB.prepare("UPDATE bookings SET status='cancelled',payment_status='refunded',cancelled_at=CURRENT_TIMESTAMP,cancellation_refund_id=?,cancellation_reason='provider',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(refund.id, bookingId).run();
-      await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review','consumed')").bind(bookingId).run();
       const cancelledBooking = await env.DB.prepare("SELECT * FROM bookings WHERE booking_id=? LIMIT 1").bind(bookingId).first();
       const notifications = await sendCancellationNotifications(env, cancelledBooking || { ...booking, status: "cancelled", payment_status: "refunded", cancellation_refund_id: refund.id });
       return json({ success: true, status: "cancelled", refunded: true, refund_id: refund.id, message: "Anbieter-Stornierung: Die Onlinegebühr wurde vollständig zur Rückerstattung angewiesen.", notifications });
@@ -1800,35 +1665,6 @@ export async function finalizePaidBooking(
       )}?expand[]=payment_method`
     );
 
-    const existingBooking=await env.DB.prepare(
-      "SELECT status,payment_status FROM bookings WHERE payment_intent_id=? LIMIT 1"
-    ).bind(paymentIntent.id).first();
-    const existingStatus=String(existingBooking?.status||"").toLowerCase();
-    const existingPaymentStatus=String(existingBooking?.payment_status||"").toLowerCase();
-    if(existingBooking && (
-      ["cancelled","canceled","cancellation_processing","refunded"].includes(existingStatus) ||
-      existingPaymentStatus==="refunded"
-    )){
-      // Duplicate Stripe success events must never reactivate a cancelled or refunded booking.
-      return;
-    }
-    const existingMetadata=pi.metadata||{};
-    const reservationBookingId=String(existingMetadata.booking_id||`FV-${paymentIntent.id.slice(-8).toUpperCase()}`).trim();
-    const existingReservation=await env.DB.prepare(
-      "SELECT status FROM offer_capacity_reservations WHERE booking_id=? LIMIT 1"
-    ).bind(reservationBookingId).first();
-    if(String(existingReservation?.status||"").toLowerCase()==="released"){
-      // A refund/cancellation may arrive before the success webhook; do not resurrect its released hold.
-      return;
-    }
-    const existingRefund=await env.DB.prepare(
-      "SELECT refund_id FROM stripe_refund_events WHERE payment_intent_id=? AND status='succeeded' LIMIT 1"
-    ).bind(paymentIntent.id).first();
-    if(existingRefund){
-      await env.DB.prepare("UPDATE offer_capacity_reservations SET status='released',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review','consumed')").bind(reservationBookingId).run();
-      return;
-    }
-
     const metadata = pi.metadata || {};
 
     const billing =
@@ -1924,50 +1760,22 @@ export async function finalizePaidBooking(
 
     const offerId=Number(metadata.offer_id||0);
     if(Number.isInteger(offerId)&&offerId>0){
-      const offer=await env.DB.prepare("SELECT title,title_en,title_ro,capacity,availability_rules,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
+      const offer=await env.DB.prepare("SELECT capacity,active FROM offers WHERE id=? LIMIT 1").bind(offerId).first();
       if(offer&&Number(offer.active)===1){
-        let capacity=Number(offer.capacity);
-        const targetDate=normalizeCapacityBookingDate(metadata.booking_date);
-        try{const rules=JSON.parse(String(offer.availability_rules||"{}"));const override=rules?.capacityOverrides?.[targetDate];if(Number.isInteger(Number(override))&&Number(override)>0)capacity=Number(override);}catch(_){}
+        const capacity=Number(offer.capacity);
         if(Number.isInteger(capacity)&&capacity>0){
+          const bookedRows=await env.DB.prepare("SELECT guests,booking_date,booking_time,customer_language,payment_status,status FROM bookings WHERE offer_id=? AND payment_status='paid' AND status NOT IN ('cancelled','canceled','refunded') AND payment_intent_id<>?").bind(offerId,paymentIntent.id).all();
+          const targetDate=normalizeCapacityBookingDate(metadata.booking_date);
           const targetTime=normalizeCapacityBookingTime(metadata.booking_time);
-          // Claim the paid booking's place before checking competing holds. This
-          // closes the gap where a new checkout could reserve capacity between
-          // the finalizer's read and its booking insert. If finalization fails,
-          // the long-lived manual_review hold keeps the paid slot visible.
-          await env.DB.prepare(`
-            INSERT INTO offer_capacity_reservations
-              (booking_id,payment_intent_id,offer_id,booking_date,booking_time,guests,status,expires_at,created_at,updated_at)
-            VALUES (?,?,?,?,?,?,'manual_review','9999-12-31 23:59:59',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
-            ON CONFLICT(booking_id) DO UPDATE SET
-              payment_intent_id=excluded.payment_intent_id,
-              status=CASE WHEN offer_capacity_reservations.status='consumed' THEN 'consumed' ELSE 'manual_review' END,
-              expires_at='9999-12-31 23:59:59',
-              updated_at=CURRENT_TIMESTAMP
-          `).bind(bookingId,paymentIntent.id,offerId,targetDate,targetTime,guests).run();
-          const offerTitles=[offer.title,offer.title_en,offer.title_ro]
-            .map(value=>String(value||"").trim().toLowerCase().replace(/\\s+/g," "))
-            .filter(Boolean);
-          const bookedRows=await env.DB.prepare("SELECT b.guests,b.booking_date,b.booking_time,b.customer_language,b.payment_status,b.status,b.offer_id,b.experience_name FROM bookings b WHERE (b.payment_status='paid' OR b.status='confirmed') AND b.payment_status<>'refunded' AND b.status NOT IN ('cancelled','canceled','refunded') AND b.payment_intent_id<>? AND NOT EXISTS (SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed')").bind(paymentIntent.id).all();
           const booked=(bookedRows.results||[]).reduce((sum,row)=>{
             if(normalizeCapacityBookingDate(row?.booking_date,row?.customer_language)!==targetDate)return sum;
             if(normalizeCapacityBookingTime(row?.booking_time)!==targetTime)return sum;
-            const bookingOfferId=Number(row?.offer_id||0);
-            const sameOfferById=Number.isInteger(bookingOfferId)&&bookingOfferId>0&&bookingOfferId===offerId;
-            const bookingName=String(row?.experience_name||"").trim().toLowerCase().replace(/\\s+/g," ");
-            const sameOfferByName=offerTitles.some(title=>bookingName && (
-              bookingName===title || bookingName.startsWith(title+" ·") ||
-              bookingName.startsWith(title+" -") || bookingName.includes(title)
-            ));
-            if(!sameOfferById&&!sameOfferByName)return sum;
             return sum+Math.max(0,Number(row?.guests||0));
           },0);
-          const activeHolds=await env.DB.prepare("SELECT COALESCE(SUM(guests),0) AS guests FROM offer_capacity_reservations WHERE offer_id=? AND booking_date=? AND booking_time=? AND status IN ('pending','manual_review','consumed') AND expires_at>CURRENT_TIMESTAMP AND booking_id<>?")
-            .bind(offerId,targetDate,targetTime,bookingId).first();
-          const held=Number(activeHolds?.guests||0);
-          if(booked+held+guests>capacity){
-            // Keep a paid-but-unconfirmed reservation visible in capacity until
-            // an operator resolves the conflict. Never auto-refund here.
+          if(booked+guests>capacity){
+            // Never create an automatic refund while recovering a paid booking.
+            // Keep the successful payment intact and surface the capacity conflict
+            // for a human decision instead of moving money without approval.
             throw new Error("Kapazität für diesen Termin überschritten. Zahlung bleibt unangetastet; manuelle Prüfung erforderlich.");
           }
         }
@@ -2091,10 +1899,6 @@ export async function finalizePaidBooking(
       .run();
 
     bookingCreated = true;
-    if(Number.isInteger(offerId)&&offerId>0){
-      await env.DB.prepare("UPDATE offer_capacity_reservations SET payment_intent_id=?,status='consumed',expires_at='9999-12-31 23:59:59',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status IN ('pending','manual_review')")
-        .bind(paymentIntent.id,bookingId).run();
-    }
 
     const booking = await env.DB
       .prepare(
@@ -2179,13 +1983,6 @@ export async function finalizePaidBooking(
       await sendProviderBookingNotification(env, booking);
     } catch (error) {
       console.error("FiiViu provider booking notification failed", error);
-    }
-
-    // Push delivery is independent from e-mail and never blocks successful booking finalization.
-    try {
-      await sendProviderBookingPush(env, booking);
-    } catch (error) {
-      console.error("FiiViu provider booking push failed", error);
     }
 
     if (!booking || booking.confirmation_email_sent_at) {
@@ -3458,9 +3255,9 @@ async function handleAdminResendProviderContract(request, env) {
     if (!row) return json({ error: "No matching provider contract found." }, 404);
     const acceptedAt = String(row.accepted_at || ""); const version = String(row.contract_version || "");
     if (!acceptedAt || !["v1.0","v1.1","v1.2"].includes(version)) return json({ error: "Stored contract metadata is incomplete." }, 409);
-    let snapshot = ["FiiViu Partnervertrag / Bedingungen fuer Erlebnisanbieter","Vertragsversion: " + version,"Platformă: [FULL LEGAL COMPANY NAME] | https://fiiviu.ro/legal/anbieter-bedingungen.html","Anbieter: " + String(row.company_name || row.name || ""),"CUI: " + String(row.cui || ""),"Gesetzlicher Vertreter: " + String(row.representative_name || ""),"E-Mail: " + email,"Akzeptiert am (UTC): " + acceptedAt,"","1. Gegenstand und Vermittlung: FiiViu vermittelt Kunden an Anbieter und stellt Buchungs-, Zahlungs- und Kommunikationsfunktionen bereit. Der Dienstleistungsvertrag kommt direkt zwischen Kunde und Anbieter zustande. Im 20/80-Modell zahlt der Kunde 20 Prozent des Gesamtpreises online an FiiViu; die verbleibenden 80 Prozent zahlt er direkt vor Ort an den Anbieter.","2. Anbieterangaben: Der Anbieter stellt vollstaendige und richtige Unternehmens-, Kontakt-, Register- und Zahlungsdaten sowie gesetzlich erforderliche Nachweise bereit.","3. Qualitaet und Rechtmaessigkeit: Der Anbieter bietet nur rechtmaessige Leistungen an, fuer die erforderliche Genehmigungen, Versicherungen und Qualifikationen vorliegen. Preise, Verfuegbarkeit, Treffpunkt, Teilnahme-, Sicherheits- und Stornierungsangaben muessen aktuell sein.","4. Provision und Zahlungen: Die 20-Prozent-Online-Anzahlung wird ueber Stripe direkt an FiiViu gezahlt und deckt die vereinbarte Vermittlungsprovision vollstaendig ab. Der Anbieter zieht die verbleibenden 80 Prozent direkt vor Ort ein, bar und/oder per Kartenterminal entsprechend den im Angebot angegebenen Zahlungsarten.","5. Ranking und Sichtbarkeit: Die Platzierung kann von Kategorie, Verfuegbarkeit, Relevanz, Aktualitaet, Preis, Nachfrage, Qualitaet und Vollstaendigkeit abhaengen. Eine bestimmte Platzierung wird nicht garantiert.","6. Sperrung und Beendigung: FiiViu kann Angebote bei gesetzlichen Pflichten, Sicherheitsrisiken, fehlenden Nachweisen, erheblichen Vertragsverletzungen oder unrichtigen Angaben sperren oder entfernen. Gesetzliche Rechte bleiben unberuehrt.","7. Anbieterbeschwerden: Beschwerden zu technischen Problemen, Massnahmen oder diesen Bedingungen koennen kostenlos an info@fiiviu.ro gerichtet werden.","8. Datenschutz: Beide Parteien beachten die anwendbaren Datenschutzgesetze. Der Anbieter verwendet Kundendaten nur im rechtlich zulaessigen Umfang.","9. Geistiges Eigentum: Der Anbieter gewaehrleistet die rechtmaessige Nutzung seiner Bilder, Texte, Marken und sonstigen Inhalte und raeumt FiiViu ein einfaches Nutzungsrecht fuer die Plattformdarstellung ein.","10. Haftung: Der Anbieter haftet nach den gesetzlichen Vorschriften fuer seine Leistung und fuer rechtswidrige oder unrichtige von ihm bereitgestellte Inhalte.","11. Aenderungen: Bedingungen werden mit angemessener Vorankuendigung geaendert, soweit gesetzlich erforderlich. Wesentliche Aenderungen wirken nicht unzulaessig auf bereits geschlossene Buchungen zurueck.","12. Anwendbares Recht: Es gilt rumaenisches Recht unter Beachtung zwingender EU- und Verbraucherschutzvorschriften.","13. Unternehmensangaben: Die vollstaendigen Unternehmensdaten von [FULL LEGAL COMPANY NAME] werden vor dem oeffentlichen Launch im Impressum veroeffentlicht.","","Diese Vertragsfassung wird durch die ausdrueckliche elektronische Zustimmung des angegebenen gesetzlichen Vertreters angenommen. Die Zustimmung wird mit Zeitstempel, IP-Adresse, User-Agent, Vertragsversion und SHA-256-Pruefsumme protokolliert."].join("\n");
+    let snapshot = ["FiiViu Partnervertrag / Bedingungen fuer Erlebnisanbieter","Vertragsversion: " + version,"Platformă: FiiViu S.R.L. | https://fiiviu.ro/legal/anbieter-bedingungen.html","Anbieter: " + String(row.company_name || row.name || ""),"CUI: " + String(row.cui || ""),"Gesetzlicher Vertreter: " + String(row.representative_name || ""),"E-Mail: " + email,"Akzeptiert am (UTC): " + acceptedAt,"","1. Gegenstand und Vermittlung: FiiViu vermittelt Kunden an Anbieter und stellt Buchungs-, Zahlungs- und Kommunikationsfunktionen bereit. Der Dienstleistungsvertrag kommt direkt zwischen Kunde und Anbieter zustande. Im 20/80-Modell zahlt der Kunde 20 Prozent des Gesamtpreises online an FiiViu; die verbleibenden 80 Prozent zahlt er direkt vor Ort an den Anbieter.","2. Anbieterangaben: Der Anbieter stellt vollstaendige und richtige Unternehmens-, Kontakt-, Register- und Zahlungsdaten sowie gesetzlich erforderliche Nachweise bereit.","3. Qualitaet und Rechtmaessigkeit: Der Anbieter bietet nur rechtmaessige Leistungen an, fuer die erforderliche Genehmigungen, Versicherungen und Qualifikationen vorliegen. Preise, Verfuegbarkeit, Treffpunkt, Teilnahme-, Sicherheits- und Stornierungsangaben muessen aktuell sein.","4. Provision und Zahlungen: Die 20-Prozent-Online-Anzahlung wird ueber Stripe direkt an FiiViu gezahlt und deckt die vereinbarte Vermittlungsprovision vollstaendig ab. Der Anbieter zieht die verbleibenden 80 Prozent direkt vor Ort ein, bar und/oder per Kartenterminal entsprechend den im Angebot angegebenen Zahlungsarten.","5. Ranking und Sichtbarkeit: Die Platzierung kann von Kategorie, Verfuegbarkeit, Relevanz, Aktualitaet, Preis, Nachfrage, Qualitaet und Vollstaendigkeit abhaengen. Eine bestimmte Platzierung wird nicht garantiert.","6. Sperrung und Beendigung: FiiViu kann Angebote bei gesetzlichen Pflichten, Sicherheitsrisiken, fehlenden Nachweisen, erheblichen Vertragsverletzungen oder unrichtigen Angaben sperren oder entfernen. Gesetzliche Rechte bleiben unberuehrt.","7. Anbieterbeschwerden: Beschwerden zu technischen Problemen, Massnahmen oder diesen Bedingungen koennen kostenlos an info@fiiviu.ro gerichtet werden.","8. Datenschutz: Beide Parteien beachten die anwendbaren Datenschutzgesetze. Der Anbieter verwendet Kundendaten nur im rechtlich zulaessigen Umfang.","9. Geistiges Eigentum: Der Anbieter gewaehrleistet die rechtmaessige Nutzung seiner Bilder, Texte, Marken und sonstigen Inhalte und raeumt FiiViu ein einfaches Nutzungsrecht fuer die Plattformdarstellung ein.","10. Haftung: Der Anbieter haftet nach den gesetzlichen Vorschriften fuer seine Leistung und fuer rechtswidrige oder unrichtige von ihm bereitgestellte Inhalte.","11. Aenderungen: Bedingungen werden mit angemessener Vorankuendigung geaendert, soweit gesetzlich erforderlich. Wesentliche Aenderungen wirken nicht unzulaessig auf bereits geschlossene Buchungen zurueck.","12. Anwendbares Recht: Es gilt rumaenisches Recht unter Beachtung zwingender EU- und Verbraucherschutzvorschriften.","13. Unternehmensangaben: Die vollstaendigen Unternehmensdaten von FiiViu S.R.L. werden vor dem oeffentlichen Launch im Impressum veroeffentlicht.","","Diese Vertragsfassung wird durch die ausdrueckliche elektronische Zustimmung des angegebenen gesetzlichen Vertreters angenommen. Die Zustimmung wird mit Zeitstempel, IP-Adresse, User-Agent, Vertragsversion und SHA-256-Pruefsumme protokolliert."].join("\n");
     if (version === "v1.2") snapshot = buildProviderContractSnapshotV12({companyName:String(row.company_name || row.name || ""),cui:String(row.cui || ""),representativeName:String(row.representative_name || ""),email,acceptedAt});
-    if (version === "v1.1") snapshot = ["FiiViu – Contract de parteneriat și condiții pentru furnizorii de experiențe","Versiunea contractului: "+version,"Platformă: [FULL LEGAL COMPANY NAME] | https://fiiviu.ro/legal/anbieter-bedingungen.html","Furnizor: "+String(row.company_name || row.name || ""),"CUI: "+String(row.cui || ""),"Reprezentant legal: "+String(row.representative_name || ""),"E-mail: "+email,"Acceptat la (UTC): "+acceptedAt,"","1. Obiect și intermediere: FiiViu conectează clienții cu furnizorii și oferă funcții de rezervare, plată și comunicare. Contractul de prestare a serviciului se încheie direct între client și furnizor. În modelul 20/80, clientul plătește online către FiiViu 20% din prețul total, iar restul de 80% direct furnizorului, la fața locului.","2. Datele furnizorului: Furnizorul transmite date complete și corecte despre companie, contact, registru și plăți, precum și documentele justificative cerute de lege.","3. Calitate și legalitate: Furnizorul oferă numai servicii legale pentru care deține autorizațiile, asigurările și calificările necesare. Informațiile despre preț, disponibilitate, locul întâlnirii, participare, siguranță și anulare trebuie să fie actuale.","4. Comision și plăți: Avansul online de 20% este plătit prin Stripe direct către FiiViu și acoperă integral comisionul de intermediere convenit. Furnizorul încasează restul de 80% direct la fața locului, în numerar și/sau prin terminal de card, conform metodelor indicate în ofertă.","5. Ordine și vizibilitate: Poziționarea poate depinde de categorie, disponibilitate, relevanță, actualitate, preț, cerere, calitate și completitudinea datelor. Nu este garantată o anumită poziție.","6. Suspendare și încetare: FiiViu poate suspenda sau elimina ofertele atunci când o impun obligațiile legale, riscurile de siguranță, lipsa documentelor, încălcările contractuale grave sau informațiile incorecte. Drepturile prevăzute de lege rămân valabile.","7. Reclamațiile furnizorilor: Reclamațiile privind probleme tehnice, măsuri sau aceste condiții pot fi trimise gratuit la info@fiiviu.ro.","8. Protecția datelor: Ambele părți respectă legislația aplicabilă privind protecția datelor. Furnizorul utilizează datele clienților numai în limitele permise de lege.","9. Proprietate intelectuală: Furnizorul garantează utilizarea legală a imaginilor, textelor, mărcilor și celorlalte materiale și acordă FiiViu un drept neexclusiv de utilizare pentru afișarea pe platformă.","10. Răspundere: Furnizorul răspunde potrivit legii pentru serviciile sale și pentru conținutul ilegal sau incorect furnizat.","11. Modificări: Modificările condițiilor sunt comunicate cu un preaviz rezonabil atunci când legea o cere. Modificările importante nu se aplică retroactiv rezervărilor încheiate, cu excepția cazurilor permise de lege.","12. Legea aplicabilă: Se aplică dreptul român, cu respectarea normelor imperative ale UE și a protecției consumatorilor.","13. Datele societății: Datele complete ale [FULL LEGAL COMPANY NAME] vor fi publicate înainte de lansarea publică pe pagina de informații juridice.","","Această versiune a contractului este acceptată prin consimțământul electronic expres al reprezentantului legal indicat. Acceptarea este înregistrată cu marcaj temporal, adresă IP, User-Agent, versiunea contractului și amprenta SHA-256."].join("\n");
+    if (version === "v1.1") snapshot = ["FiiViu – Contract de parteneriat și condiții pentru furnizorii de experiențe","Versiunea contractului: "+version,"Platformă: FiiViu S.R.L. | https://fiiviu.ro/legal/anbieter-bedingungen.html","Furnizor: "+String(row.company_name || row.name || ""),"CUI: "+String(row.cui || ""),"Reprezentant legal: "+String(row.representative_name || ""),"E-mail: "+email,"Acceptat la (UTC): "+acceptedAt,"","1. Obiect și intermediere: FiiViu conectează clienții cu furnizorii și oferă funcții de rezervare, plată și comunicare. Contractul de prestare a serviciului se încheie direct între client și furnizor. În modelul 20/80, clientul plătește online către FiiViu 20% din prețul total, iar restul de 80% direct furnizorului, la fața locului.","2. Datele furnizorului: Furnizorul transmite date complete și corecte despre companie, contact, registru și plăți, precum și documentele justificative cerute de lege.","3. Calitate și legalitate: Furnizorul oferă numai servicii legale pentru care deține autorizațiile, asigurările și calificările necesare. Informațiile despre preț, disponibilitate, locul întâlnirii, participare, siguranță și anulare trebuie să fie actuale.","4. Comision și plăți: Avansul online de 20% este plătit prin Stripe direct către FiiViu și acoperă integral comisionul de intermediere convenit. Furnizorul încasează restul de 80% direct la fața locului, în numerar și/sau prin terminal de card, conform metodelor indicate în ofertă.","5. Ordine și vizibilitate: Poziționarea poate depinde de categorie, disponibilitate, relevanță, actualitate, preț, cerere, calitate și completitudinea datelor. Nu este garantată o anumită poziție.","6. Suspendare și încetare: FiiViu poate suspenda sau elimina ofertele atunci când o impun obligațiile legale, riscurile de siguranță, lipsa documentelor, încălcările contractuale grave sau informațiile incorecte. Drepturile prevăzute de lege rămân valabile.","7. Reclamațiile furnizorilor: Reclamațiile privind probleme tehnice, măsuri sau aceste condiții pot fi trimise gratuit la info@fiiviu.ro.","8. Protecția datelor: Ambele părți respectă legislația aplicabilă privind protecția datelor. Furnizorul utilizează datele clienților numai în limitele permise de lege.","9. Proprietate intelectuală: Furnizorul garantează utilizarea legală a imaginilor, textelor, mărcilor și celorlalte materiale și acordă FiiViu un drept neexclusiv de utilizare pentru afișarea pe platformă.","10. Răspundere: Furnizorul răspunde potrivit legii pentru serviciile sale și pentru conținutul ilegal sau incorect furnizat.","11. Modificări: Modificările condițiilor sunt comunicate cu un preaviz rezonabil atunci când legea o cere. Modificările importante nu se aplică retroactiv rezervărilor încheiate, cu excepția cazurilor permise de lege.","12. Legea aplicabilă: Se aplică dreptul român, cu respectarea normelor imperative ale UE și a protecției consumatorilor.","13. Datele societății: Datele complete ale FiiViu S.R.L. vor fi publicate înainte de lansarea publică pe pagina de informații juridice.","","Această versiune a contractului este acceptată prin consimțământul electronic expres al reprezentantului legal indicat. Acceptarea este înregistrată cu marcaj temporal, adresă IP, User-Agent, versiunea contractului și amprenta SHA-256."].join("\n");
     if (await hashProviderSession(snapshot) !== String(row.contract_sha256 || "")) return json({ error: "Contract hash mismatch; no email sent." }, 409);
     const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { "Authorization": "Bearer " + String(env.RESEND_API_KEY).trim(), "Content-Type": "application/json" }, body: JSON.stringify({ from: "FiiViu <noreply@fiiviu.ro>", to: [email], subject: "Contractul de parteneriat FiiViu acceptat (" + version + ")", text: "În atașament găsiți contractul de parteneriat acceptat la data de " + acceptedAt + " UTC.", attachments: [{ filename: "FiiViu-Contract-Parteneriat-" + version + ".pdf", content: buildProviderContractPdf(snapshot) }] }) });
     const result = await response.json().catch(() => ({})); if (!response.ok) return json({ error: result.message || result.error || "Resend rejected the request." }, 502);
@@ -3480,23 +3277,10 @@ async function handleProviderRegistration(request,env){
     const cuiRaw=String(body.cui||"").trim().toUpperCase().replace(/\s+/g,"");
     const cui=cuiRaw.replace(/^RO/,"");
     const representativeName=String(body.representative_name||"").trim().slice(0,160);
-    const registeredAddress=String(body.registered_address||"").trim().slice(0,240);
-    const registeredPostalCode=String(body.registered_postal_code||"").trim().slice(0,20);
-    const registeredCity=String(body.registered_city||"").trim().slice(0,100);
-    const registeredCountry=String(body.registered_country||"").trim().slice(0,80);
-    const businessPhone=String(body.business_phone||"").trim().slice(0,40);
-    const tradeRegisterNumber=String(body.trade_register_number||"").trim().slice(0,80);
-    const vatNumber=String(body.vat_number||"").trim().toUpperCase().slice(0,24);
-    const traderSelfCertified=body.trader_self_certified===true;
     const email=String(body.email||"").trim().toLowerCase();
     const password=String(body.password||"");
-    if(!companyName||!representativeName||!registeredAddress||!registeredPostalCode||!registeredCity||!registeredCountry||!businessPhone||!tradeRegisterNumber||!email||!cui)return json({error:"Completați toate câmpurile obligatorii."},400);
+    if(!companyName||!representativeName||!email||!cui)return json({error:"Completați toate câmpurile obligatorii."},400);
     if(!/^\d{2,10}$/.test(cui))return json({error:"Introduceți un CUI românesc valid, format din 2 până la 10 cifre."},400);
-    if(registeredAddress.length<6||registeredPostalCode.length<3||registeredCity.length<2||registeredCountry.length<2)return json({error:"Completați o adresă comercială validă."},400);
-    if(!/^[+0-9() .-]{7,40}$/.test(businessPhone)||businessPhone.replace(/\D/g,"").length<7)return json({error:"Introduceți un număr de telefon valid."},400);
-    if(!/^[A-Za-z0-9./ -]{3,80}$/.test(tradeRegisterNumber))return json({error:"Introduceți numărul de înregistrare la Registrul Comerțului."},400);
-    if(vatNumber&&!/^(RO)?[0-9A-Z-]{2,22}$/.test(vatNumber))return json({error:"Numărul TVA nu este valid."},400);
-    if(!traderSelfCertified)return json({error:"Trebuie să confirmați declarația privind legalitatea serviciilor oferite."},400);
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return json({error:"Introduceți o adresă de e-mail validă."},400);
     if(password.length<12||password.length>128)return json({error:"Parola trebuie să conțină între 12 și 128 de caractere."},400);
     if(body.accept_contract!==true)return json({error:"Trebuie să acceptați în mod explicit contractul de parteneriat și condițiile privind comisionul."},400);
@@ -3522,10 +3306,9 @@ async function handleProviderRegistration(request,env){
     const contractHash=await hashProviderSession(contractSnapshot);
     const contractLogId=crypto.randomUUID();
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO providers (provider_ref,name,contact_email,company_name,cui,representative_name,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number,vat_number,trader_self_certified,verification_status,verification_submitted_at,active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,'pending',?,1)").bind(providerRef,companyName,email,companyName,cui,representativeName,registeredAddress,registeredPostalCode,registeredCity,registeredCountry,businessPhone,tradeRegisterNumber,vatNumber||null,acceptedAt),
+      env.DB.prepare("INSERT INTO providers (provider_ref,name,contact_email,company_name,cui,representative_name,active) VALUES (?,?,?,?,?,?,1)").bind(providerRef,companyName,email,companyName,cui,representativeName),
       env.DB.prepare("INSERT INTO provider_accounts (provider_ref,email,password_salt,password_hash,active,updated_at) VALUES (?,?,?,?,1,CURRENT_TIMESTAMP)").bind(providerRef,email,salt,passwordHash),
-      env.DB.prepare("INSERT INTO vendor_contract_logs (id,provider_ref,accepted_at,ip_address,user_agent,contract_version,contract_sha256) VALUES (?,?,?,?,?,?,?)").bind(contractLogId,providerRef,acceptedAt,ipAddress,userAgent,contractVersion,contractHash),
-      env.DB.prepare("INSERT INTO provider_verification_events (id,provider_ref,status,note,actor,created_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(crypto.randomUUID(),providerRef,"pending","Registrierung mit Unternehmensdaten und Selbstzertifizierung eingereicht.","provider_registration")
+      env.DB.prepare("INSERT INTO vendor_contract_logs (id,provider_ref,accepted_at,ip_address,user_agent,contract_version,contract_sha256) VALUES (?,?,?,?,?,?,?)").bind(contractLogId,providerRef,acceptedAt,ipAddress,userAgent,contractVersion,contractHash)
     ]);
     let emailSent=false;
     try{
@@ -3548,7 +3331,7 @@ async function handleProviderRegistration(request,env){
     }catch(mailError){
       console.error("Provider contract email delivery failed",{providerRef,code:mailError?.code||"EMAIL_SEND_FAILED",message:mailError?.message||""});
     }
-    return json({success:true,providerRef,emailSent,contractVersion,contractAcceptedAt:acceptedAt,verificationStatus:"pending",message:emailSent?"Înregistrarea a fost primită. Publicarea ofertelor va fi disponibilă după verificarea datelor companiei; contractul acceptat a fost trimis în format PDF.":"Înregistrarea și acceptarea contractului au fost salvate, dar e-mailul PDF nu a putut fi trimis. Publicarea ofertelor rămâne blocată până la verificarea companiei. Contactați info@fiiviu.ro."},201);
+    return json({success:true,providerRef,emailSent,contractVersion,contractAcceptedAt:acceptedAt,message:emailSent?"Înregistrarea a fost finalizată, iar contractul de parteneriat acceptat a fost trimis în format PDF.":"Contul și acceptarea contractului au fost înregistrate, dar trimiterea contractului PDF prin e-mail a eșuat. Contactați info@fiiviu.ro."},201);
   }catch(error){
     console.error("Provider self-registration failed",{message:error?.message||"unknown"});
     return json({error:error?.message||"Înregistrarea a eșuat."},500);
@@ -3652,13 +3435,10 @@ async function ensureProviderRegistrationSchema(env){
   const offerRows=await env.DB.prepare("PRAGMA table_info(offers)").all();
   const offerColumns=new Set((offerRows.results||[]).map(row=>String(row.name||"")));
   const logTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='vendor_contract_logs' LIMIT 1").first();
-  const requiredProviderColumns=["company_name","cui","representative_name","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number","vat_number","trader_self_certified","verification_status","verification_submitted_at","verification_reviewed_at","verification_reviewed_by","verification_note"];
-  const missing=requiredProviderColumns.filter(name=>!providerColumns.has(name));
+  const missing=["company_name","cui","representative_name"].filter(name=>!providerColumns.has(name));
   for(const name of ["pay_on_site_cash","pay_on_site_card"])if(!offerColumns.has(name))missing.push("offers."+name);
   if(!logTable)missing.push("vendor_contract_logs");
-  const verificationTable=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='provider_verification_events' LIMIT 1").first();
-  if(!verificationTable)missing.push("provider_verification_events");
-  if(missing.length)throw new Error("Provider registration / verification schema is incomplete. Apply migrations 018 and 027. Missing: "+missing.join(", "));
+  if(missing.length)throw new Error("Provider registration schema is incomplete. Apply migration 018_provider_self_registration_contracts.sql. Missing: "+missing.join(", "));
 }
 
 async function handleProviderLogin(request,env){
@@ -3668,29 +3448,12 @@ async function handleProviderLogin(request,env){
     await ensureProvidersTable(env); await ensureProviderAuthTables(env);
     const body=await request.json(),email=clean(body.email).toLowerCase(),password=String(body.password||"");
     if(!email||!password)return json({error:"Adresa de e-mail și parola sunt obligatorii."},400);
-    if(email.length>254||password.length>4096)return json({error:"Datele de autentificare nu sunt valide."},400);
-    const rateLimitKeys=await providerLoginRateLimitKeys(request,email);
-    const rateLimit=await checkProviderLoginRateLimit(env,rateLimitKeys);
-    if(rateLimit.limited){
-      const response=json({error:"Prea multe încercări de autentificare. Încearcă din nou peste câteva minute."},429);
-      response.headers.set("Retry-After",String(rateLimit.retryAfter));
-      response.headers.set("Cache-Control","no-store");
-      return response;
-    }
     const account=await env.DB.prepare("SELECT a.provider_ref,a.password_salt,a.password_hash,a.active,p.name,p.connect_account_id,p.active AS provider_active FROM provider_accounts a JOIN providers p ON p.provider_ref=a.provider_ref WHERE lower(a.email)=? LIMIT 1").bind(email).first();
-    const candidateHash=await hashProviderPassword(password,account?.password_salt||"fiiviu-provider-login-dummy-salt-v1");
-    const valid=Boolean(account)&&Number(account.active)===1&&Number(account.provider_active)===1&&candidateHash===String(account.password_hash||"");
-    if(!valid){
-      await recordProviderLoginFailure(env,rateLimitKeys);
-      const response=json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
-      response.headers.set("Cache-Control","no-store");
-      return response;
-    }
-    await clearProviderLoginRateLimit(env,rateLimitKeys);
+    if(!account||Number(account.active)!==1||Number(account.provider_active)!==1)return json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
+    if(await hashProviderPassword(password,account.password_salt)!==String(account.password_hash||""))return json({error:"Adresa de e-mail sau parola sunt incorecte."},401);
     const session=await createProviderSession(env,String(account.provider_ref));
     const response=json({success:true,providerRef:String(account.provider_ref),provider:{name:account.name,connectAccountId:account.connect_account_id}});
     response.headers.set("Set-Cookie",providerSessionCookie(session.raw));
-    response.headers.set("Cache-Control","no-store");
     return response;
   }catch(error){return json({error:error?.message||"Autentificarea nu a reușit."},500)}
 }
@@ -3699,183 +3462,9 @@ async function handleProviderSession(request,env){
   if(request.method!=="GET")return json({error:"Method Not Allowed"},405);
   const providerRef=await authenticateProviderSession(request,env);
   if(!providerRef)return json({authenticated:false},401);
-  const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,connect_account_id,active,company_name,cui,representative_name,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number,vat_number,trader_self_certified,verification_status,verification_submitted_at,verification_reviewed_at,verification_note FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
+  const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,connect_account_id,active FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
   if(!provider||Number(provider.active)!==1)return json({authenticated:false},401);
   return json({authenticated:true,provider});
-}
-
-
-async function handleProviderProfile(request,env){
-  if(!["GET","POST"].includes(request.method))return json({error:"Method Not Allowed"},405);
-  const providerRef=await providerRefFromSession(request,env);
-  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
-  if(!env.DB)return json({error:"D1 database not configured."},500);
-  try{
-    await ensureProvidersTable(env); await ensureProviderRegistrationSchema(env);
-    if(request.method==="GET"){
-      const provider=await env.DB.prepare("SELECT provider_ref,company_name,cui,representative_name,registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number,vat_number,trader_self_certified,verification_status,verification_submitted_at,verification_reviewed_at,verification_note FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
-      if(!provider)return json({error:"Provider account not found."},404);
-      return json({provider},200,{"Cache-Control":"no-store"});
-    }
-    const body=await request.json().catch(()=>({}));
-    const companyName=String(body.company_name||"").trim().slice(0,180);
-    const cui=String(body.cui||"").trim().toUpperCase().replace(/^RO/,"").replace(/\s+/g,"");
-    const representative=String(body.representative_name||"").trim().slice(0,160);
-    const address=String(body.registered_address||"").trim().slice(0,240);
-    const postal=String(body.registered_postal_code||"").trim().slice(0,20);
-    const city=String(body.registered_city||"").trim().slice(0,100);
-    const country=String(body.registered_country||"").trim().slice(0,80);
-    const phone=String(body.business_phone||"").trim().slice(0,40);
-    const trade=String(body.trade_register_number||"").trim().slice(0,80);
-    const vat=String(body.vat_number||"").trim().toUpperCase().slice(0,24);
-    if(!companyName||!representative||!address||!postal||!city||!country||!phone||!trade||!cui)return json({error:"Completați toate datele obligatorii ale companiei."},400);
-    if(!/^\d{2,10}$/.test(cui))return json({error:"CUI invalid. Introduceți 2 până la 10 cifre."},400);
-    if(address.length<6||postal.length<3||city.length<2||country.length<2)return json({error:"Adresa companiei este incompletă."},400);
-    if(!/^[+0-9() .-]{7,40}$/.test(phone)||phone.replace(/\D/g,"").length<7)return json({error:"Număr de telefon invalid."},400);
-    if(!/^[A-Za-z0-9./ -]{3,80}$/.test(trade))return json({error:"Număr Registrul Comerțului invalid."},400);
-    if(vat&&!/^(RO)?[0-9A-Z-]{2,22}$/.test(vat))return json({error:"Cod TVA invalid."},400);
-    if(body.trader_self_certified!==true)return json({error:"Confirmați declarația privind legalitatea serviciilor."},400);
-    const current=await env.DB.prepare("SELECT cui FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
-    if(!current)return json({error:"Provider account not found."},404);
-    const duplicate=await env.DB.prepare("SELECT provider_ref FROM providers WHERE cui=? AND provider_ref<>? LIMIT 1").bind(cui,providerRef).first();
-    if(duplicate)return json({error:"Acest CUI este deja asociat altui cont."},409);
-    const submittedAt=new Date().toISOString();
-    await env.DB.batch([
-      env.DB.prepare("UPDATE providers SET name=?,company_name=?,cui=?,representative_name=?,registered_address=?,registered_postal_code=?,registered_city=?,registered_country=?,business_phone=?,trade_register_number=?,vat_number=?,trader_self_certified=1,verification_status='pending',verification_submitted_at=?,verification_reviewed_at=NULL,verification_reviewed_by=NULL,verification_note=NULL WHERE provider_ref=?").bind(companyName,companyName,cui,representative,address,postal,city,country,phone,trade,vat||null,submittedAt,providerRef),
-      env.DB.prepare("INSERT INTO provider_verification_events (id,provider_ref,status,note,actor,created_at) VALUES (?,?,?,?,?,CURRENT_TIMESTAMP)").bind(crypto.randomUUID(),providerRef,"pending","Furnizorul a transmis sau actualizat datele companiei. Este necesară verificarea administrativă.","provider_profile_update")
-    ]);
-    return json({success:true,verificationStatus:"pending",submittedAt,requiresReview:true},200,{"Cache-Control":"no-store"});
-  }catch(error){console.error("Provider profile submission failed",{message:error?.message||"unknown"});return json({error:"Datele companiei nu au putut fi salvate. Încercați din nou."},500);}
-}
-
-async function handleProviderPushConfig(request, env) {
-  if (request.method !== "GET") return json({ error: "Method Not Allowed" }, 405);
-  const providerRef = await providerRefFromSession(request, env);
-  if (!providerRef) return json({ error: "Unauthorized provider credentials" }, 401);
-  if (!env.DB) return json({ error: "D1 database not configured." }, 500);
-  try {
-    const row = await env.DB.prepare("SELECT COUNT(*) AS total FROM provider_push_subscriptions WHERE provider_ref=?").bind(providerRef).first();
-    const enabled = Boolean(env.VAPID_PRIVATE_KEY);
-    return json({
-      enabled,
-      publicKey: enabled ? VAPID_PUBLIC_KEY : "",
-      subscriptions: Number(row?.total || 0)
-    }, 200, { "Cache-Control": "no-store" });
-  } catch (error) {
-    console.error("FiiViu provider push status failed", error);
-    return json({ error: "Notificările push nu sunt încă pregătite. Încearcă din nou mai târziu." }, 503);
-  }
-}
-
-async function handleProviderPushSubscription(request, env) {
-  if (!["POST", "DELETE"].includes(request.method)) return json({ error: "Method Not Allowed" }, 405);
-  const providerRef = await providerRefFromSession(request, env);
-  if (!providerRef) return json({ error: "Unauthorized provider credentials" }, 401);
-  if (!env.DB) return json({ error: "D1 database not configured." }, 500);
-  try {
-    const body = await request.json().catch(() => ({}));
-    if (request.method === "DELETE") {
-      const endpoint = String(body.endpoint || "").trim();
-      if (!endpoint || endpoint.length > 2048) return json({ error: "Invalid push endpoint." }, 400);
-      await env.DB.prepare("DELETE FROM provider_push_subscriptions WHERE provider_ref=? AND endpoint=?").bind(providerRef, endpoint).run();
-      return json({ success: true });
-    }
-    if (!env.VAPID_PRIVATE_KEY) return json({ error: "Push notifications are not configured on the server." }, 503);
-    const subscription = body.subscription || {};
-    const endpoint = String(subscription.endpoint || "").trim();
-    const keys = subscription.keys || {};
-    const p256dh = String(keys.p256dh || "").trim();
-    const auth = String(keys.auth || "").trim();
-    let endpointUrl;
-    try { endpointUrl = new URL(endpoint); } catch (_) { return json({ error: "Invalid push endpoint." }, 400); }
-    const host = endpointUrl.hostname.toLowerCase();
-    const allowedPushHost = host === "fcm.googleapis.com" || host === "updates.push.services.mozilla.com" ||
-      host.endsWith(".push.apple.com") || host === "web.push.apple.com";
-    if (!endpoint || endpoint.length > 2048 || endpointUrl.protocol !== "https:" || !allowedPushHost ||
-        endpointUrl.username || endpointUrl.password || endpointUrl.port) return json({ error: "Unsupported push endpoint." }, 400);
-    if (!p256dh || !auth || p256dh.length > 200 || auth.length > 100) return json({ error: "Invalid push encryption keys." }, 400);
-    const decodeLength = value => {
-      const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
-      return atob(normalized + "=".repeat((4 - normalized.length % 4) % 4)).length;
-    };
-    if (decodeLength(p256dh) !== 65 || decodeLength(auth) !== 16) return json({ error: "Invalid push encryption key lengths." }, 400);
-    const userAgent = String(body.userAgent || "").slice(0, 500);
-    const result = await env.DB.prepare(`
-      INSERT INTO provider_push_subscriptions (provider_ref,endpoint,p256dh,auth,user_agent,updated_at,last_error)
-      VALUES (?,?,?,?,?,CURRENT_TIMESTAMP,NULL)
-      ON CONFLICT(endpoint) DO UPDATE SET
-        p256dh=excluded.p256dh,auth=excluded.auth,user_agent=excluded.user_agent,
-        updated_at=CURRENT_TIMESTAMP,last_error=NULL
-      WHERE provider_push_subscriptions.provider_ref=excluded.provider_ref
-    `).bind(providerRef, endpoint, p256dh, auth, userAgent).run();
-    if (Number(result?.meta?.changes || 0) !== 1) return json({ error: "This device subscription is already linked to another provider account. Sign out of the other account first." }, 409);
-    return json({ success: true });
-  } catch (error) {
-    console.error("FiiViu provider push subscription update failed", error);
-    return json({ error: "Abonamentul pentru notificări nu a putut fi salvat." }, 500);
-  }
-}
-
-async function sendProviderBookingPush(env, booking) {
-  if (!env.DB || !env.VAPID_PRIVATE_KEY || !booking) return;
-  const providerRef = clean(booking.provider_ref);
-  const bookingId = clean(booking.booking_id);
-  if (!providerRef || !bookingId) return;
-  const subscriptions = await env.DB.prepare(
-    "SELECT id,endpoint,p256dh,auth FROM provider_push_subscriptions WHERE provider_ref=?"
-  ).bind(providerRef).all();
-  const rows = subscriptions.results || [];
-  if (!rows.length) return;
-  const experience = String(booking.experience_name || "Experiență FiiViu").trim();
-  const bookingDate = String(booking.booking_date || "").trim();
-  const bookingTime = String(booking.booking_time || "").trim();
-  const url = "https://fiiviu.ro/provider?booking=" + encodeURIComponent(bookingId) + "#providerUpcoming";
-  const payload = {
-    title: "Rezervare nouă – FiiViu",
-    body: experience + " · " + [bookingDate, bookingTime].filter(Boolean).join(" la ") + ". Apasă pentru detalii.",
-    url,
-    tag: "fiiviu-booking-" + bookingId
-  };
-  for (const subscription of rows) {
-    try {
-      const inserted = await env.DB.prepare(
-        "INSERT OR IGNORE INTO provider_push_notifications (booking_id,subscription_id,status,updated_at) VALUES (?,?,'sending',CURRENT_TIMESTAMP)"
-      ).bind(bookingId, subscription.id).run();
-      let claimed = Number(inserted?.meta?.changes || 0) === 1;
-      if (!claimed) {
-        const retryClaim = await env.DB.prepare(
-          "UPDATE provider_push_notifications SET status='sending',updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE booking_id=? AND subscription_id=? AND status<>'sent' AND (status<>'sending' OR updated_at<datetime('now','-10 minutes'))"
-        ).bind(bookingId, subscription.id).run();
-        claimed = Number(retryClaim?.meta?.changes || 0) === 1;
-      }
-      if (!claimed) continue;
-      const result = await sendWebPush(env, {
-        endpoint: subscription.endpoint,
-        keys: { p256dh: subscription.p256dh, auth: subscription.auth }
-      }, payload);
-      if (!result.ok) {
-        if (result.status === 404 || result.status === 410) {
-          await env.DB.prepare("DELETE FROM provider_push_subscriptions WHERE id=?").bind(subscription.id).run();
-        }
-        throw new Error("Push service returned HTTP " + result.status);
-      }
-      await env.DB.prepare(
-        "UPDATE provider_push_notifications SET status='sent',sent_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE booking_id=? AND subscription_id=?"
-      ).bind(bookingId, subscription.id).run();
-      await env.DB.prepare(
-        "UPDATE provider_push_subscriptions SET last_success_at=CURRENT_TIMESTAMP,last_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?"
-      ).bind(subscription.id).run();
-    } catch (error) {
-      const message = String(error?.message || error).slice(0, 500);
-      await env.DB.prepare(
-        "UPDATE provider_push_notifications SET status='failed',updated_at=CURRENT_TIMESTAMP,last_error=? WHERE booking_id=? AND subscription_id=? AND status<>'sent'"
-      ).bind(message, bookingId, subscription.id).run().catch(() => {});
-      await env.DB.prepare(
-        "UPDATE provider_push_subscriptions SET last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?"
-      ).bind(message, subscription.id).run().catch(() => {});
-      console.error("FiiViu provider push delivery failed", { bookingId, subscriptionId: subscription.id, message });
-    }
-  }
 }
 
 async function handleProviderTestBooking(request, env) {
@@ -3933,7 +3522,6 @@ async function handleProviderTestBooking(request, env) {
       meeting_latitude: "",
       meeting_longitude: "",
       partner_ref: null,
-      provider_ref: providerRef,
       provider_name: provider.name,
       provider_connect_account_id: provider.connect_account_id,
       cancellation_token: cancellationToken
@@ -3944,7 +3532,7 @@ async function handleProviderTestBooking(request, env) {
         booking_id,payment_intent_id,status,payment_status,customer_name,customer_email,customer_phone,
         customer_language,experience_name,booking_date,booking_time,guests,amount_cents,currency,
         meeting_point_name,meeting_address,meeting_city,meeting_country,meeting_instructions,
-        arrival_minutes_before,meeting_latitude,meeting_longitude,partner_ref,provider_ref,provider_name,
+        arrival_minutes_before,meeting_latitude,meeting_longitude,partner_ref,provider_name,
         provider_connect_account_id,cancellation_token,created_at,updated_at
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`
     ).bind(
@@ -3953,7 +3541,7 @@ async function handleProviderTestBooking(request, env) {
       booking.experience_name,booking.booking_date,booking.booking_time,booking.guests,booking.amount_cents,
       booking.currency,booking.meeting_point_name,booking.meeting_address,booking.meeting_city,
       booking.meeting_country,booking.meeting_instructions,booking.arrival_minutes_before,
-      booking.meeting_latitude,booking.meeting_longitude,booking.partner_ref,booking.provider_ref,booking.provider_name,
+      booking.meeting_latitude,booking.meeting_longitude,booking.partner_ref,booking.provider_name,
       booking.provider_connect_account_id,booking.cancellation_token
     ).run();
 
@@ -3962,11 +3550,6 @@ async function handleProviderTestBooking(request, env) {
       await sendProviderBookingNotification(env, booking);
     } catch (error) {
       emailErrors.push("E-mail către furnizor: trimiterea nu a reușit.");
-    }
-    try {
-      await sendProviderBookingPush(env, booking);
-    } catch (error) {
-      console.error("FiiViu test booking push failed", error);
     }
 
     try {
@@ -4094,7 +3677,7 @@ async function handleProviderImageRead(request,env){
 async function notifyAdminExperienceSubmission(env, provider, experience, isUpdate) {
   try {
     const recipient = String(env.ADMIN_EXPERIENCE_EMAIL || env.ADMIN_BOOKING_EMAIL || "info@fiiviu.ro").trim();
-    if (!/^[^\\s@]+@[^\\s@]+\.[^\\s@]+$/.test(recipient)) throw new Error("Admin notification recipient is invalid.");
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient)) throw new Error("Admin notification recipient is invalid.");
     if (!env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is not configured.");
     const title = String(experience?.title || "Erlebnis").trim();
     const subject = (isUpdate ? "Erlebnis zur erneuten Prüfung" : "Neues Erlebnis zur Freigabe") + " – " + title;
@@ -4140,56 +3723,16 @@ async function handleProviderExperiences(request,env){
     }
     if(request.method==="POST"){
       const body=await request.json().catch(()=>({}));
-      if(body.scheduleOnly===true){
-        const offerId=Number(body.offerId),rules=body.availabilityRules;
-        if(!Number.isInteger(offerId)||offerId<1||!rules||typeof rules!=="object"||Array.isArray(rules))return json({error:"Experiență sau program invalid."},400);
-        const startDate=String(rules.startDate||""),endDate=rules.endDate?String(rules.endDate):null;
-        const weekdays=rules.weekdays,extraDates=rules.extraDates,blockedDates=rules.blockedDates;
-        if(!/^\d{4}-\d{2}-\d{2}$/.test(startDate)||(endDate&&!/^\d{4}-\d{2}-\d{2}$/.test(endDate))||(endDate&&endDate<startDate)||!Array.isArray(weekdays)||!Array.isArray(extraDates)||!Array.isArray(blockedDates)||(!weekdays.length&&!extraDates.length))return json({error:"Alege cel puțin o zi săptămânală sau o dată specială și verifică intervalul."},400);
-        if(weekdays.some(day=>!Number.isInteger(day)||day<0||day>6)||[...extraDates,...blockedDates].some(date=>!/^\d{4}-\d{2}-\d{2}$/.test(String(date))))return json({error:"Programul calendarului nu este valid."},400);
-        const overrides=rules.capacityOverrides&&typeof rules.capacityOverrides==="object"&&!Array.isArray(rules.capacityOverrides)?rules.capacityOverrides:{};
-        if(Object.entries(overrides).some(([date,value])=>!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(value)||value<1||value>10000))return json({error:"Capacitatea specială pentru o dată nu este validă."},400);
-        const offer=await env.DB.prepare("SELECT id FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
-        if(!offer)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
-        await env.DB.prepare("UPDATE offers SET availability_rules=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(JSON.stringify({startDate,endDate,weekdays,extraDates:extraDates.map(String),blockedDates:blockedDates.map(String),capacityOverrides:overrides}),offerId,providerRef).run();
-        return json({success:true,offerId,availabilityRules:{startDate,endDate,weekdays,extraDates,blockedDates,capacityOverrides:overrides}});
-      }
-      if(body.standardCapacityOnly===true){
-         const offerId=Number(body.offerId),capacity=Number(body.capacity);
-         if(!Number.isInteger(offerId)||offerId<1||!Number.isInteger(capacity)||capacity<1||capacity>10000)return json({error:"Introdu un număr de locuri între 1 și 10000."},400);
-         const offer=await env.DB.prepare("SELECT id FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
-         if(!offer)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
-         await env.DB.prepare("UPDATE offers SET capacity=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(capacity,offerId,providerRef).run();
-         return json({success:true,offerId,capacity});
-       }
-       if(body.capacityOnly===true){
-        const offerId=Number(body.offerId),date=String(body.date||"");
-        const capacity=body.capacity===null||body.capacity===""?null:Number(body.capacity);
-        if(!Number.isInteger(offerId)||offerId<1||!/^\d{4}-\d{2}-\d{2}$/.test(date))return json({error:"Data sau experiență invalidă."},400);
-        if(capacity!==null&&(!Number.isInteger(capacity)||capacity<1||capacity>10000))return json({error:"Introdu un număr de locuri între 1 și 10000."},400);
-        const offer=await env.DB.prepare("SELECT id,availability_rules FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
-        if(!offer)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
-        let rules={};try{rules=JSON.parse(String(offer.availability_rules||"{}"));if(!rules||typeof rules!=="object"||Array.isArray(rules))rules={};}catch(_){rules={};}
-        const overrides=rules.capacityOverrides&&typeof rules.capacityOverrides==="object"&&!Array.isArray(rules.capacityOverrides)?{...rules.capacityOverrides}:{};
-        if(capacity===null)delete overrides[date];else overrides[date]=capacity;
-        rules.capacityOverrides=overrides;
-        await env.DB.prepare("UPDATE offers SET availability_rules=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(JSON.stringify(rules),offerId,providerRef).run();
-        return json({success:true,date,capacity});
-      }
       const title=String(body.title||"").trim();
       const priceCents=Number(body.priceCents);
       const currency=String(body.currency||"eur").toLowerCase();
       if(!title)return json({error:"Titlul este obligatoriu."},400);
       if(!["eur","ron"].includes(currency))return json({error:"Alegeți EUR sau RON pentru prețul experienței."},400);
       if(!Number.isInteger(priceCents)||priceCents<250)return json({error:"Introduceți un preț de cel puțin 2,50 în moneda selectată, astfel încât avansul online să fie de minimum 0,50."},400);
-      const capacity=Number(body.capacity);
-       if(!Number.isInteger(capacity)||capacity<1||capacity>10000)return json({error:"Introduceți o capacitate standard între 1 și 10000 de locuri."},400);
-       const availabilityRules=body.availabilityRules&&typeof body.availabilityRules==="object"?body.availabilityRules:null;
-      if(availabilityRules?.capacityOverrides!==undefined&&(!availabilityRules.capacityOverrides||typeof availabilityRules.capacityOverrides!=="object"||Array.isArray(availabilityRules.capacityOverrides)||Object.entries(availabilityRules.capacityOverrides).some(([date,value])=>!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(value)||value<1||value>10000)))return json({error:"Capacitatea specială pentru o dată nu este validă."},400);
+      const availabilityRules=body.availabilityRules&&typeof body.availabilityRules==="object"?body.availabilityRules:null;
       if(body.publish===true){
         if(!availabilityRules||!/^\d{4}-\d{2}-\d{2}$/.test(String(availabilityRules.startDate||""))||(availabilityRules.endDate&&!/^\d{4}-\d{2}-\d{2}$/.test(String(availabilityRules.endDate)))||!Array.isArray(availabilityRules.weekdays)||!Array.isArray(availabilityRules.extraDates)||!Array.isArray(availabilityRules.blockedDates)||(!availabilityRules.weekdays.length&&!availabilityRules.extraDates.length))return json({error:"Selectați cel puțin o zi sau dată disponibilă în calendar."},400);
         if(availabilityRules.weekdays.some(day=>!Number.isInteger(day)||day<0||day>6)||[...availabilityRules.extraDates,...availabilityRules.blockedDates].some(date=>!/^\d{4}-\d{2}-\d{2}$/.test(String(date))))return json({error:"Programul din calendar nu este valid."},400);
-        if(availabilityRules.capacityOverrides!==undefined&&(!availabilityRules.capacityOverrides||typeof availabilityRules.capacityOverrides!=="object"||Array.isArray(availabilityRules.capacityOverrides)||Object.entries(availabilityRules.capacityOverrides).some(([date,value])=>!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(value)||value<1)))return json({error:"Capacitatea specială pentru o dată nu este validă."},400);
         if(availabilityRules.endDate&&availabilityRules.endDate<availabilityRules.startDate)return json({error:"Data de sfârșit trebuie să fie după data de început."},400);
       }
       const payCash=body.payOnSiteCash===undefined?true:(body.payOnSiteCash===true||body.payOnSiteCash===1);
@@ -4198,43 +3741,25 @@ async function handleProviderExperiences(request,env){
       const active=0;
       const offerId=Number(body.offerId||0);
       if(offerId){
-        const existing=await env.DB.prepare("SELECT * FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
-        if(!existing)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
-        const nextContent={
-          title,description:String(body.description||"").trim()||null,price_cents:priceCents,currency:currency.toUpperCase(),
-          meeting_point_name:String(body.meetingPointName||"").trim()||null,meeting_address:String(body.meetingAddress||"").trim()||null,
-          meeting_city:String(body.meetingCity||"București").trim()||"București",meeting_country:String(body.meetingCountry||"Romania").trim()||"Romania",
-          meeting_instructions:String(body.meetingInstructions||"").trim()||null,
-          arrival_minutes_before:Number.isInteger(Number(body.arrivalMinutesBefore))?Number(body.arrivalMinutesBefore):null,
-          category:String(body.category||"wellness").trim().toLowerCase()||"wellness",
-          image_url:String(body.imageUrl||"").trim()||null,gallery_urls:String(body.galleryUrls||"").trim()||null,
-          pay_on_site_cash:payCash?1:0,pay_on_site_card:payCard?1:0,duration:String(body.duration||"").trim()||null
-        };
-        const contentChanged=Object.keys(nextContent).some(key=>{
-          let before=existing[key]===null||existing[key]===undefined?"":String(existing[key]).trim();
-          let after=nextContent[key]===null||nextContent[key]===undefined?"":String(nextContent[key]).trim();
-          if(key==="currency"){before=before.toUpperCase();after=after.toUpperCase();}
-          return before!==after;
-        });
-        const approvalStatus=contentChanged?"pending":String(existing.approval_status||"approved");
-        const activeStatus=contentChanged?0:Number(existing.active)===1?1:0;
-        await env.DB.prepare("UPDATE offers SET title=?,description=?,price_cents=?,currency=?,capacity=?,available_times=?,availability_rules=?,meeting_point_name=?,meeting_address=?,meeting_city=?,meeting_country=?,meeting_instructions=?,arrival_minutes_before=?,category=?,image_url=?,gallery_urls=?,active=?,approval_status=?,pay_on_site_cash=?,pay_on_site_card=?,duration=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(
-          title,String(body.description||"").trim()||null,priceCents,currency,capacity,String(body.availableTimes||"").trim()||null,availabilityRules?JSON.stringify(availabilityRules):null,
-          nextContent.meeting_point_name,nextContent.meeting_address,nextContent.meeting_city,nextContent.meeting_country,nextContent.meeting_instructions,
-          nextContent.arrival_minutes_before,nextContent.category,nextContent.image_url,nextContent.gallery_urls,activeStatus,approvalStatus,
-          nextContent.pay_on_site_cash,nextContent.pay_on_site_card,nextContent.duration,offerId,providerRef
+        const owned=await env.DB.prepare("SELECT id FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
+        if(!owned)return json({error:"Experiența nu a fost găsită pentru acest furnizor."},404);
+        await env.DB.prepare("UPDATE offers SET title=?,description=?,price_cents=?,currency=?,available_times=?,availability_rules=?,meeting_point_name=?,meeting_address=?,meeting_city=?,meeting_country=?,meeting_instructions=?,arrival_minutes_before=?,category=?,image_url=?,gallery_urls=?,active=?,approval_status='pending',pay_on_site_cash=?,pay_on_site_card=?,duration=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?").bind(
+          title,String(body.description||"").trim()||null,priceCents,currency,String(body.availableTimes||"").trim()||null,availabilityRules?JSON.stringify(availabilityRules):null,
+          String(body.meetingPointName||"").trim()||null,String(body.meetingAddress||"").trim()||null,String(body.meetingCity||"București").trim()||"București",
+          String(body.meetingCountry||"Romania").trim()||"Romania",String(body.meetingInstructions||"").trim()||null,
+          Number.isInteger(Number(body.arrivalMinutesBefore))?Number(body.arrivalMinutesBefore):null,String(body.category||"wellness").trim().toLowerCase()||"wellness",
+          String(body.imageUrl||"").trim()||null,String(body.galleryUrls||"").trim()||null,active,payCash?1:0,payCard?1:0,String(body.duration||"").trim()||null,offerId,providerRef
         ).run();
         const experience=await env.DB.prepare("SELECT * FROM offers WHERE id=? AND provider_ref=? LIMIT 1").bind(offerId,providerRef).first();
-        if(contentChanged)await notifyAdminExperienceSubmission(env, provider, experience, true);
-        const status=approvalStatus==="pending"?"pending":Number(experience?.active)===1?"published":"draft";
-        return json({success:true,reviewRequired:contentChanged,experience:{...experience,status,experience_id:experience?.id?String(experience.id):null}});
+        await notifyAdminExperienceSubmission(env, provider, experience, true);
+        return json({success:true,experience:{...experience,status:"pending",experience_id:experience?.id?String(experience.id):null}});
       }
       const existing=await env.DB.prepare("SELECT id FROM offers WHERE provider_ref=? AND lower(title)=lower(?) LIMIT 1").bind(providerRef,title).first();
       if(existing)return json({error:"Există deja o experiență cu acest titlu."},409);
       const experienceId=String(body.experienceId||("EXP-"+providerRandomHex(6).toUpperCase())).trim();
-      const result=await env.DB.prepare("INSERT INTO offers (provider_ref,title,description,price_cents,currency,capacity,available_times,availability_rules,meeting_point_name,meeting_address,meeting_city,meeting_country,meeting_instructions,arrival_minutes_before,category,image_url,gallery_urls,active,approval_status,pay_on_site_cash,pay_on_site_card,duration) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending',?,?,?)").bind(
+      const result=await env.DB.prepare("INSERT INTO offers (provider_ref,title,description,price_cents,currency,available_times,availability_rules,meeting_point_name,meeting_address,meeting_city,meeting_country,meeting_instructions,arrival_minutes_before,category,image_url,gallery_urls,active,approval_status,pay_on_site_cash,pay_on_site_card,duration) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending',?,?,?)").bind(
         providerRef,title,String(body.description||"").trim()||null,priceCents,currency,
-        capacity,String(body.availableTimes||"").trim()||null,availabilityRules?JSON.stringify(availabilityRules):null,String(body.meetingPointName||"").trim()||null,String(body.meetingAddress||"").trim()||null,
+        String(body.availableTimes||"").trim()||null,availabilityRules?JSON.stringify(availabilityRules):null,String(body.meetingPointName||"").trim()||null,String(body.meetingAddress||"").trim()||null,
         String(body.meetingCity||"București").trim()||"București",String(body.meetingCountry||"Romania").trim()||"Romania",String(body.meetingInstructions||"").trim()||null,
         Number.isInteger(Number(body.arrivalMinutesBefore))?Number(body.arrivalMinutesBefore):null,String(body.category||"wellness").trim().toLowerCase()||"wellness",
         String(body.imageUrl||"").trim()||null,String(body.galleryUrls||"").trim()||null,active,payCash?1:0,payCard?1:0,String(body.duration||"").trim()||null
@@ -4252,9 +3777,8 @@ async function handleProviderExperiences(request,env){
 
 async function handleProviderConnectOnboarding(request,env){
   if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
-  if(!env.DB)return json({error:"D1 database not configured"},500);
+  if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect ist nicht konfiguriert."},500);
   const providerRef=await providerRefFromSession(request,env);
-  if(!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect ist nicht konfiguriert."},500);
   if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
     const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,connect_account_id,active FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
@@ -4289,9 +3813,8 @@ async function handleProviderConnectOnboarding(request,env){
 
 async function handleProviderConnectStatus(request,env){
   if(request.method!=="GET")return json({error:"Method Not Allowed"},405);
-  if(!env.DB)return json({error:"D1 database not configured"},500);
+  if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect ist nicht konfiguriert."},500);
   const providerRef=await providerRefFromSession(request,env);
-  if(!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect ist nicht konfiguriert."},500);
   if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
     const provider=await env.DB.prepare("SELECT connect_account_id FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
@@ -4510,34 +4033,6 @@ async function handleAdminProviderPayout(request, env) {
     console.error("FiiViu admin provider payout failed", error);
     return json({ error: error?.message || "Organizer-Auszahlung fehlgeschlagen." }, 500);
   }
-}
-
-function constantTimeStringEqual(left, right) {
-  const a = String(left || ""), b = String(right || "");
-  let diff = a.length ^ b.length;
-  const length = Math.max(a.length, b.length);
-  for (let i = 0; i < length; i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
-  return diff === 0;
-}
-async function signAdminSession(payload, secret) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload)));
-  return btoa(String.fromCharCode(...signature)).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
-}
-async function hasAdminSession(request, env) {
-  const secret = String(env.ADMIN_PAYOUT_KEY || "").trim();
-  if (!secret) return false;
-  const cookie = String(request.headers.get("Cookie") || "");
-  const match = cookie.match(/(?:^|;\\s*)__Host-fiiviu_admin_session=([^;]+)/);
-  if (!match) return false;
-  const parts = match[1].split(".");
-  if (parts.length !== 2) return false;
-  try {
-    const payload = parts[0];
-    const data = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
-    if (!Number.isFinite(data.exp) || data.exp <= Math.floor(Date.now() / 1000)) return false;
-    return constantTimeStringEqual(await signAdminSession(payload, secret), parts[1]);
-  } catch { return false; }
 }
 
 function isAdminRequest(request, env) {
@@ -4767,235 +4262,3 @@ function integerOrNull(value) {
     ? number
     : null;
 }
-
-async function handleConsumerWithdrawal(request, env) {
-  const origin = String(request.headers.get("Origin") || "").replace(/\/$/, "");
-  const allowed = new Set([String(env.PUBLIC_APP_URL || DEFAULT_APP_URL).replace(/\/$/, ""), DEFAULT_APP_URL, "https://www.fiiviu.ro"]);
-  if (origin && !allowed.has(origin)) return json({ error: "Origin not allowed." }, 403);
-  if (request.method !== "POST") return json({ error: "Method Not Allowed" }, 405);
-  if (!env.DB || !String(env.RESEND_API_KEY || "").trim()) {
-    return json({ error: "Withdrawal service is temporarily unavailable." }, 503);
-  }
-
-  try {
-    const raw = await request.text();
-    if (raw.length > 8192) return json({ error: "Invalid request." }, 413);
-    const body = JSON.parse(raw);
-    const customerName = String(body?.customerName || "").trim().replace(/\s+/g, " ");
-    const bookingId = String(body?.bookingId || "").trim();
-    const customerEmail = String(body?.email || "").trim().toLowerCase();
-    const contractScope = String(body?.contractScope || "").trim();
-    const statement = String(body?.statement || "").trim().slice(0, 2000);
-    const language = ["ro", "en", "de"].includes(String(body?.language || "").slice(0, 2))
-      ? String(body.language).slice(0, 2) : "ro";
-    const requestId = String(body?.requestId || "").trim().toLowerCase();
-
-    if (customerName.length < 2 || customerName.length > 120 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || customerEmail.length > 254 ||
-        bookingId.length < 2 || bookingId.length > 100 ||
-        !["both", "fiiviu_service", "provider_service"].includes(contractScope) ||
-        body?.declarationConfirmed !== true ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestId)) {
-      return json({ error: "Please check the required details." }, 400);
-    }
-
-    // Match the supplied booking reference and email together; never disclose whether
-    // either value exists independently.
-    const booking = await env.DB.prepare(
-      "SELECT booking_id,customer_name,customer_email,experience_name,provider_ref,booking_date,booking_time FROM bookings WHERE booking_id=? AND lower(customer_email)=? LIMIT 1"
-    ).bind(bookingId, customerEmail).first();
-    if (!booking) return json({ error: "Booking details could not be verified." }, 404);
-
-    const submittedAt = new Date().toISOString();
-    await env.DB.prepare(`
-      INSERT OR IGNORE INTO consumer_withdrawal_declarations
-        (id,booking_id,customer_name,customer_email,contract_scope,statement,language,declaration_confirmed,submitted_at)
-      VALUES (?,?,?,?,?,?,?,?,?)
-    `).bind(requestId, bookingId, customerName, customerEmail, contractScope, statement, language, 1, submittedAt).run();
-
-    const declaration = await env.DB.prepare(
-      "SELECT * FROM consumer_withdrawal_declarations WHERE id=? LIMIT 1"
-    ).bind(requestId).first();
-    if (!declaration || declaration.booking_id !== bookingId ||
-        String(declaration.customer_email || "").toLowerCase() !== customerEmail ||
-        declaration.customer_name !== customerName ||
-        declaration.contract_scope !== contractScope ||
-        declaration.statement !== statement ||
-        declaration.language !== language || Number(declaration.declaration_confirmed) !== 1) {
-      return json({ error: "This withdrawal reference cannot be used." }, 409);
-    }
-
-    const contractScopeStored = declaration.contract_scope;
-    const statementStored = declaration.statement || "";
-    const languageStored = normalizeLanguage(declaration.language);
-    const customerNameStored = declaration.customer_name;
-    const scopeLabels = {
-      ro: { both: "Ambele contracte (FiiViu și furnizorul experienței)", fiiviu_service: "Contractul cu FiiViu (serviciul de intermediere)", provider_service: "Contractul cu furnizorul (experiența)" },
-      en: { both: "Both contracts (FiiViu and the experience provider)", fiiviu_service: "Contract with FiiViu (intermediation service)", provider_service: "Contract with the provider (experience)" },
-      de: { both: "Beide Verträge (FiiViu und Erlebnisanbieter)", fiiviu_service: "Vertrag mit FiiViu (Vermittlungsleistung)", provider_service: "Vertrag mit dem Anbieter (Erlebnis)" }
-    };
-    const mailCopy = {
-      ro: {
-        subject: "FiiViu – Confirmare de primire a declarației de retragere",
-        title: "Confirmare de primire a declarației de retragere",
-        received: "Am primit declarația ta de retragere transmisă online.",
-        name: "Nume", booking: "Cod rezervare", experience: "Experiență", scope: "Contract vizat",
-        declaration: "Declarație: Declar în mod neechivoc că mă retrag din contractul/contractele selectate, în măsura în care se aplică un drept legal de retragere.",
-        statement: "Declarație suplimentară", none: "Niciuna", submitted: "Data și ora transmiterii (UTC)",
-        disclaimer: "Acest e-mail confirmă primirea declarației. Nu reprezintă o decizie privind aplicabilitatea dreptului de retragere sau rambursarea."
-      },
-      en: {
-        subject: "FiiViu – Acknowledgement of withdrawal declaration",
-        title: "Acknowledgement of withdrawal declaration",
-        received: "We acknowledge receipt of your online withdrawal declaration.",
-        name: "Name", booking: "Booking reference", experience: "Experience", scope: "Contract concerned",
-        declaration: "Declaration: I unequivocally declare that I withdraw from the selected contract(s), to the extent a statutory right of withdrawal applies.",
-        statement: "Additional statement", none: "None", submitted: "Submitted at (UTC)",
-        disclaimer: "This email confirms receipt of your declaration. It is not a decision on the legal applicability of the withdrawal right or on any refund."
-      },
-      de: {
-        subject: "FiiViu – Eingangsbestätigung deiner Rücktrittserklärung",
-        title: "Eingangsbestätigung deiner Rücktrittserklärung",
-        received: "Wir bestätigen den Eingang deiner online übermittelten Rücktrittserklärung.",
-        name: "Name", booking: "Buchungsnummer", experience: "Erlebnis", scope: "Betroffener Vertrag",
-        declaration: "Erklärung: Hiermit erkläre ich eindeutig den Rücktritt vom ausgewählten Vertrag bzw. den ausgewählten Verträgen, soweit ein gesetzliches Rücktrittsrecht besteht.",
-        statement: "Zusätzliche Erklärung", none: "Keine", submitted: "Übermittelt am (UTC)",
-        disclaimer: "Diese E-Mail bestätigt den Eingang deiner Erklärung. Sie ist keine Entscheidung über das Bestehen eines Rücktrittsrechts oder eine Erstattung."
-      }
-    };
-    const labels = scopeLabels[languageStored][contractScopeStored];
-    const copy = mailCopy[languageStored];
-    const safe = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-    })[ch]);
-    const dateLabel = declaration.submitted_at;
-    const experience = String(booking.experience_name || "FiiViu booking");
-    const declarationText = copy.declaration;
-    const text = [
-      "FiiViu – " + copy.title, "",
-      copy.name + ": " + customerNameStored,
-      copy.booking + ": " + bookingId,
-      copy.experience + ": " + experience,
-      copy.scope + ": " + labels,
-      declarationText,
-      copy.statement + ": " + (statementStored || copy.none),
-      copy.submitted + ": " + dateLabel,
-      "", copy.disclaimer
-    ].join("\n");
-    const html = "<div style='font-family:Arial,sans-serif;line-height:1.6;color:#171717;max-width:640px;margin:auto'>" +
-      "<h1>FiiViu – " + safe(copy.title) + "</h1><p>" + safe(copy.received) + "</p>" +
-      "<dl><dt>" + safe(copy.name) + "</dt><dd>" + safe(customerNameStored) + "</dd>" +
-      "<dt>" + safe(copy.booking) + "</dt><dd>" + safe(bookingId) + "</dd>" +
-      "<dt>" + safe(copy.experience) + "</dt><dd>" + safe(experience) + "</dd>" +
-      "<dt>" + safe(copy.scope) + "</dt><dd>" + safe(labels) + "</dd>" +
-      "<dt>" + safe(copy.declaration) + "</dt><dd></dd>" +
-      "<dt>" + safe(copy.statement) + "</dt><dd>" + safe(statementStored || copy.none) + "</dd>" +
-      "<dt>" + safe(copy.submitted) + "</dt><dd>" + safe(dateLabel) + "</dd></dl>" +
-      "<p>" + safe(copy.disclaimer) + "</p><p>FiiViu · <a href='https://fiiviu.ro'>fiiviu.ro</a></p></div>";
-
-    // The declaration is retained first. Email claims use conditional updates so a
-    // repeated click cannot create multiple acknowledgements for the same request ID.
-    if (declaration.confirmation_email_id === "__SENDING__") {
-      return json({ success: false, pending: true, message: "Declaration received; acknowledgement is being processed." }, 202, { "Cache-Control": "no-store" });
-    }
-    if (!declaration.confirmation_email_id) {
-      const claim = await env.DB.prepare(
-        "UPDATE consumer_withdrawal_declarations SET confirmation_email_id='__SENDING__' WHERE id=? AND confirmation_email_id IS NULL"
-      ).bind(requestId).run();
-      if (Number(claim?.meta?.changes || 0) === 1) {
-        try {
-          const receipt = await sendResendEmailWithRetry(env, {
-            from: "FiiViu <noreply@fiiviu.ro>", to: [customerEmail],
-            subject: copy.subject, html, text
-          }, "consumer_withdrawal_receipt");
-          await env.DB.prepare(
-            "UPDATE consumer_withdrawal_declarations SET confirmation_email_id=? WHERE id=? AND confirmation_email_id='__SENDING__'"
-          ).bind(String(receipt?.id || "accepted"), requestId).run();
-        } catch (emailError) {
-          await env.DB.prepare(
-            "UPDATE consumer_withdrawal_declarations SET confirmation_email_id=NULL WHERE id=? AND confirmation_email_id='__SENDING__'"
-          ).bind(requestId).run();
-          throw emailError;
-        }
-      } else {
-        const latest = await env.DB.prepare("SELECT confirmation_email_id FROM consumer_withdrawal_declarations WHERE id=?").bind(requestId).first();
-        if (!latest?.confirmation_email_id || latest.confirmation_email_id === "__SENDING__") {
-          return json({ success: false, pending: true, message: "Declaration received; acknowledgement is being processed." }, 202, { "Cache-Control": "no-store" });
-        }
-      }
-    }
-
-    // Notify the experience provider when the declaration covers the provider
-    // contract. The consumer's acknowledgement remains independent of this notice.
-    let providerNoticeStatus = "not_required";
-    if (contractScopeStored !== "fiiviu_service" && !declaration.provider_notification_email_id) {
-      const provider = booking.provider_ref ? await env.DB.prepare(
-        "SELECT contact_email FROM providers WHERE provider_ref=? LIMIT 1"
-      ).bind(booking.provider_ref).first() : null;
-      const providerEmail = String(provider?.contact_email || "").trim();
-      if (providerEmail) {
-        const claim = await env.DB.prepare(
-          "UPDATE consumer_withdrawal_declarations SET provider_notification_email_id='__SENDING__' WHERE id=? AND provider_notification_email_id IS NULL"
-        ).bind(requestId).run();
-        if (Number(claim?.meta?.changes || 0) === 1) {
-          try {
-            const providerNotice = await sendResendEmailWithRetry(env, {
-              from: "FiiViu <noreply@fiiviu.ro>", to: [providerEmail],
-              subject: "FiiViu – Consumer withdrawal declaration for booking " + bookingId,
-              text: text + "\n\nCustomer email: " + customerEmail,
-              html: html.replace("</div>", "<p>Customer email: " + safe(customerEmail) + "</p></div>")
-            }, "consumer_withdrawal_provider_notice");
-            await env.DB.prepare(
-              "UPDATE consumer_withdrawal_declarations SET provider_notification_email_id=? WHERE id=? AND provider_notification_email_id='__SENDING__'"
-            ).bind(String(providerNotice?.id || "accepted"), requestId).run();
-            providerNoticeStatus = "sent";
-          } catch (providerError) {
-            await env.DB.prepare(
-              "UPDATE consumer_withdrawal_declarations SET provider_notification_email_id=NULL WHERE id=? AND provider_notification_email_id='__SENDING__'"
-            ).bind(requestId).run();
-            providerNoticeStatus = "failed";
-            console.error("FiiViu withdrawal provider notice failed", { requestId, message: providerError?.message || "unknown" });
-          }
-        }
-      } else {
-        providerNoticeStatus = "missing_provider_email";
-      }
-    }
-
-    if (!declaration.admin_notification_email_id) {
-      const claim = await env.DB.prepare(
-        "UPDATE consumer_withdrawal_declarations SET admin_notification_email_id='__SENDING__' WHERE id=? AND admin_notification_email_id IS NULL"
-      ).bind(requestId).run();
-      if (Number(claim?.meta?.changes || 0) === 1) {
-        try {
-          const internal = await sendResendEmailWithRetry(env, {
-            from: "FiiViu <noreply@fiiviu.ro>", to: ["info@fiiviu.ro"],
-            subject: "FiiViu – New consumer withdrawal declaration " + bookingId,
-            text: text + "\n\nCustomer email: " + customerEmail + "\nProvider notice: " + providerNoticeStatus,
-            html: html.replace("</div>", "<p>Customer email: " + safe(customerEmail) + "</p><p>Provider notice: " + safe(providerNoticeStatus) + "</p></div>")
-          }, "consumer_withdrawal_internal_notice");
-          await env.DB.prepare(
-            "UPDATE consumer_withdrawal_declarations SET admin_notification_email_id=? WHERE id=? AND admin_notification_email_id='__SENDING__'"
-          ).bind(String(internal?.id || "accepted"), requestId).run();
-        } catch (notificationError) {
-          await env.DB.prepare(
-            "UPDATE consumer_withdrawal_declarations SET admin_notification_email_id=NULL WHERE id=? AND admin_notification_email_id='__SENDING__'"
-          ).bind(requestId).run();
-          console.error("FiiViu withdrawal internal notification failed", { requestId, message: notificationError?.message || "unknown" });
-        }
-      }
-    }
-
-    return json({
-      success: true,
-      receivedAt: declaration.submitted_at,
-      receiptSent: true
-    }, 200, { "Cache-Control": "no-store" });
-  } catch (error) {
-    console.error("FiiViu consumer withdrawal submission failed", {
-      message: error?.message || "unknown"
-    });
-    return json({ error: "The withdrawal declaration could not be confirmed. Please try again or contact info@fiiviu.ro." }, 503);
-  }
-}
-

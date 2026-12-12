@@ -54,9 +54,9 @@ test("consent manager is available across booking, partner, provider and legal s
 
 test("privacy policy contains current multilingual retention and transfer disclosures", () => {
   const policy = read("legal/politica-de-confidentialitate.html");
-  assert.ok(policy.includes("Letzte Aktualisierung: 11. Dezember 2026"));
-  assert.ok(policy.includes("Last updated: 11 December 2026"));
-  assert.ok(policy.includes("Ultima actualizare: 11 decembrie 2026"));
+  assert.ok(policy.includes("Letzte Aktualisierung: 7. November 2026"));
+  assert.ok(policy.includes("Last updated: 7 November 2026"));
+  assert.ok(policy.includes("Ultima actualizare: 7 noiembrie 2026"));
   assert.match(policy, /Art\. 25 des rumänischen Gesetzes Nr\. 82\/1991/);
   assert.match(policy, /Article 25 of Romanian Law No\. 82\/1991/);
   assert.match(policy, /content\.en\.sections=/);
@@ -74,7 +74,7 @@ test("affiliate application requires and records explicit agreement acceptance",
   const deploy = read(".github/workflows/deploy-production.yml");
   const migrationWorkflow = read(".github/workflows/apply-booking-email-migration.yml");
   assert.match(application, /name="affiliateTermsAccepted" value="yes"/);
-  assert.match(application, /termeni-afiliere\?lang=ro/);
+  assert.match(application, /affiliate-bedingungen\.html\?lang=ro/);
   assert.match(worker, /body\.privacyNoticeAcknowledged[^\n]*!==["']yes["']/);
   assert.match(worker, /body\.affiliateTermsAccepted[^\n]*!==["']yes["']/);
   assert.match(worker, /INSERT INTO affiliate_contract_acceptances/);

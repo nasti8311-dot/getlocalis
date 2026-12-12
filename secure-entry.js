@@ -1,7 +1,6 @@
 import marketplaceWorker from "./marketplace-entry.js";
 import adminWorker from "./worker-entry.js";
 import { handleStripeWebhook, releaseDueProviderSettlements } from "./stripe-webhook.js";
-import { translatePendingOffers } from "./worker.js";
 
 function getAdminCors(request, env) {
   const origin = String(request.headers.get("Origin") || "").trim();
@@ -199,17 +198,7 @@ function applyApiSecurityHeaders(response, request, env, restrictCors = false) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    try {
-      await releaseDueProviderSettlements(env);
-    } catch (error) {
-      console.error("FiiViu settlement cron failed", error);
-    }
-    try {
-      const result = await translatePendingOffers(env, 3);
-      if (result.scanned) console.log("FiiViu background offer translations", result);
-    } catch (error) {
-      console.error("FiiViu offer translation cron failed", error);
-    }
+    try { await releaseDueProviderSettlements(env); } catch (error) { console.error("FiiViu settlement cron failed", error); }
   },
 
   async fetch(request, env, ctx) {
@@ -358,63 +347,18 @@ export default {
       return new Response("Admin UI asset is not configured.", { status: 503 });
     }
 
-    // Public partner/provider/legal pages are served explicitly by the Worker.
-    // The Worker is configured with run_worker_first=true, so do not rely on
-    // Pages _redirects for these paths: map every canonical and legacy URL to
-    // its existing asset while preserving the original query string.
-    const publicPageAssets = new Map([
-      ["/devino-partener", "/partner-werden.html"],
-      ["/partner-werden", "/partner-werden.html"],
-      ["/partner-werden.html", "/partner-werden.html"],
-      ["/inregistrare-furnizor", "/anbieter-register.html"],
-      ["/anbieter/register", "/anbieter-register.html"],
-      ["/anbieter/register/", "/anbieter-register.html"],
-      ["/anbieter-register.html", "/anbieter-register.html"],
-      ["/autentificare-furnizor", "/provider.html"],
-      ["/anbieter/login", "/provider.html"],
-      ["/anbieter/login/", "/provider.html"],
-      ["/anbieter/dashboard", "/provider.html"],
-      ["/anbieter/dashboard/", "/provider.html"],
-      ["/anbieter/dashboard/buchungen", "/provider.html"],
-      ["/anbieter/dashboard/buchungen/", "/provider.html"],
-      ["/anbieter/angebote/neu", "/provider.html"],
-      ["/anbieter/angebote/neu/", "/provider.html"],
-      ["/legal/termeni-furnizori", "/legal/anbieter-bedingungen.html"],
-      ["/legal/anbieter-bedingungen.html", "/legal/anbieter-bedingungen.html"],
-      ["/legal/termeni-afiliere", "/legal/affiliate-bedingungen.html"],
-      ["/legal/affiliate-bedingungen.html", "/legal/affiliate-bedingungen.html"],
-      ["/legal/date-identificare", "/legal/impressum.html"],
-      ["/legal/impressum.html", "/legal/impressum.html"],
-      ["/legal/termeni-conditii", "/legal/termeni-si-conditii.html"],
-      ["/legal/termeni-si-conditii", "/legal/termeni-si-conditii.html"],
-      ["/legal/termeni-si-conditii.html", "/legal/termeni-si-conditii.html"],
-      ["/legal/politica-de-confidentialitate", "/legal/politica-de-confidentialitate.html"],
-      ["/legal/politica-de-confidentialitate.html", "/legal/politica-de-confidentialitate.html"],
-      ["/legal/politica-cookie", "/legal/politica-cookie.html"],
-      ["/legal/politica-cookie.html", "/legal/politica-cookie.html"],
-      ["/retragere-contract", "/withdraw-contract.html"],
-      ["/withdraw-contract.html", "/withdraw-contract.html"]
-    ]);
-    if (request.method === "GET" && publicPageAssets.has(url.pathname)) {
-      if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") {
-        return new Response("Website-Seite ist nicht konfiguriert.", { status: 503 });
-      }
+    if (request.method === "GET" && ["/anbieter/register","/anbieter/register/","/anbieter/login","/anbieter/login/","/anbieter/dashboard","/anbieter/dashboard/","/legal/anbieter-bedingungen.html"].includes(url.pathname)) {
+      if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") return new Response("Anbieterportal ist nicht konfiguriert.", { status: 503 });
       const assetUrl = new URL(request.url);
-      assetUrl.pathname = publicPageAssets.get(url.pathname);
-      const assetResponse = await env.ASSETS.fetch(new Request(assetUrl.toString(), {
-        method: "GET",
-        headers: request.headers
-      }));
+      assetUrl.pathname = url.pathname === "/legal/anbieter-bedingungen.html" ? "/legal/anbieter-bedingungen.html" : (url.pathname.startsWith("/anbieter/register") ? "/anbieter-register.html" : "/provider.html");
+      const assetResponse = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: "GET", headers: request.headers }));
       const headers = new Headers(assetResponse.headers);
       headers.set("Cache-Control", "no-store");
-      return new Response(assetResponse.body, {
-        status: assetResponse.status,
-        statusText: assetResponse.statusText,
-        headers
-      });
+      headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+      return new Response(assetResponse.body, { status: assetResponse.status, statusText: assetResponse.statusText, headers });
     }
 
-    if (url.pathname === "/api/booking" || url.pathname === "/api/cancel-booking" || url.pathname === "/api/booking-proof" || url.pathname === "/api/consumer-withdrawal") {
+    if (url.pathname === "/api/booking" || url.pathname === "/api/cancel-booking" || url.pathname === "/api/booking-proof") {
       return applyApiSecurityHeaders(await adminWorker.fetch(request, env, ctx), request, env);
     }
 
@@ -422,7 +366,7 @@ export default {
       return handleStripeWebhook(request, env);
     }
 
-    if (url.pathname.startsWith("/api/admin/") || url.pathname === "/api/provider-register" || url.pathname === "/api/provider-login" || url.pathname === "/api/provider-session" || url.pathname === "/api/provider-logout" || url.pathname === "/api/provider-test-booking" || url.pathname === "/api/provider-account-cancel" || url.pathname === "/api/partner-stats" || url.pathname.startsWith("/api/provider/")) {
+    if (url.pathname.startsWith("/api/admin/") || url.pathname === "/api/provider-register" || url.pathname === "/api/provider-login" || url.pathname === "/api/provider-session" || url.pathname === "/api/provider-logout" || url.pathname === "/api/provider-test-booking" || url.pathname === "/api/partner-stats" || url.pathname.startsWith("/api/provider/")) {
       if (request.method === "OPTIONS") {
         return new Response(null, { status: 204, headers: getAdminCors(request, env) });
       }

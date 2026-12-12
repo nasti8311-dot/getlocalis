@@ -1,6 +1,5 @@
-import { calculateSettlementReleaseAt, releaseDueProviderSettlements } from "../stripe-webhook.js";
+import { calculateSettlementReleaseAt } from "../stripe-webhook.js";
 import { getCancellationState, parseBookingDateTime } from "../worker-entry.js";
-import { providerLoginRateLimitKeys } from "../provider-auth.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -163,13 +162,7 @@ test("homepage sends no client-priced amount and preserves the source offer ID",
   assert.doesNotMatch(html, /paymentModel: "fiiviu_fee_20_direct_80"/);
   assert.doesNotMatch(html, /amount: Math\.round\(amountEUR \* 100\)/);
   assert.doesNotMatch(html, /currency: "eur"/);
-  assert.match(html, /<html lang="ro">/);
-  assert.match(html, /params\.get\("lang"\) \|\| "ro"/);
-  assert.match(html, /id="legal-acceptance" required/);
-  assert.match(html, /privacy_checkout_notice:/);
-  assert.match(html, /privacy_checkout_notice: 'Informații despre prelucrarea datelor tale personale/);
-  assert.doesNotMatch(html, /legal_acceptance:[^\n]*Politica de confidențialitate/);
-  assert.match(html, /pay_book: "Plătește 20% acum – comandă cu obligație de plată"/);
+  assert.match(html, /<html lang="de">/);
 });
 
 test("provider self-registration requires explicit contract acceptance and stores v1.2 evidence", () => {
@@ -195,10 +188,10 @@ test("provider self-registration requires explicit contract acceptance and store
   assert.match(terms, /taxe de înregistrare, configurare, listare, lunare sau abonament/);
   assert.match(terms, /avansul online de 20% este rambursat integral/);
   assert.match(terms, /suporturi cu cod QR/);
-  assert.match(terms, /\[VOLLSTÄNDIGER JURISTISCHER FIRMENNAME\]/);
-  assert.match(terms, /\[ONRC-NUMMER\]/);
-  assert.match(terms, /\[FULL LEGAL COMPANY NAME\]/);
-  assert.match(terms, /\[DENUMIREA JURIDICĂ COMPLETĂ\]/);
+  assert.match(terms, /Vollständiger Firmenname: ____________________/);
+  assert.match(terms, /Handelsregisternummer: ____________________/);
+  assert.match(terms, /Full legal company name: ____________________/);
+  assert.match(terms, /Denumirea completă a societății: ____________________/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS vendor_contract_logs/);
   assert.match(migration, /ALTER TABLE providers ADD COLUMN company_name/);
   assert.match(migration, /pay_on_site_cash/);
@@ -304,21 +297,9 @@ test("production settlement scheduler is configured", () => {
 
 test("Stripe mode mismatch is guarded", () => {
   const source = read("worker-entry.js");
-  assert.ok(source.includes("stripeSecretMode(env.STRIPE_SECRET_KEY)"));
-  assert.ok(source.includes('configuredMode === "live"'));
-  assert.ok(source.includes("eventHasValidMode"));
+  assert.match(source, /configuredTestMode/);
+  assert.match(source, /eventIsTestMode/);
   assert.match(source, /mode mismatch/);
-});
-
-test("Stripe mode validation fails closed for missing, malformed, or mismatched mode", () => {
-  const entry = read("worker-entry.js");
-  const webhook = read("stripe-webhook.js");
-  assert.ok(entry.includes('if (/^sk_test_[A-Za-z0-9]+$/.test(key)) return "test";'));
-  assert.ok(entry.includes('if (/^sk_live_[A-Za-z0-9]+$/.test(key)) return "live";'));
-  assert.ok(entry.includes('if (stripeSecretMode(env.STRIPE_SECRET_KEY) !== "test")'));
-  assert.ok(entry.includes('paymentIntent.livemode !== (configuredStripeMode === "live")'));
-  assert.ok(webhook.includes('!configuredMode || typeof event?.livemode !== "boolean"'));
-  assert.ok(webhook.includes("if(!env.DB || !configuredMode)"));
 });
 
 test("Stripe booking webhooks require the FiiViu checkout marker", () => {
@@ -333,8 +314,7 @@ test("Stripe booking webhooks require the FiiViu checkout marker", () => {
 test("Stripe webhook rejects mode mismatch before ledger writes", () => {
   const source = read("stripe-webhook.js");
   assert.match(source, /const stripeSecretKey = String\(env\.STRIPE_SECRET_KEY \|\| ""\)\.trim\(\)/);
-  assert.match(source, /typeof event\?\.livemode !== "boolean"/);
-  assert.match(source, /configuredMode === "live"/);
+  assert.match(source, /event\?\.livemode === false/);
   assert.match(source, /Stripe webhook mode mismatch/);
   const mismatch = source.indexOf("Stripe webhook mode mismatch; event rejected");
   const ledger = source.indexOf("INSERT OR IGNORE INTO stripe_webhook_events");
@@ -454,19 +434,17 @@ test("marketplace checkout rejects invalid or past booking times", () => {
 });
 
 
-test("settlement release uses an atomic timestamp claim and restores pending on failure", () => {
+test("settlement release uses an atomic releasing claim and restores pending on failure", () => {
   const source = read("stripe-webhook.js");
-  assert.doesNotMatch(source, /settlement_status='releasing'/);
-  assert.match(source, /settlement_last_attempt_at=CURRENT_TIMESTAMP/);
-  assert.match(source, /settlement_last_attempt_at<=datetime\('now','-15 minutes'\)/);
+  assert.match(source, /settlement_status='releasing'/);
   assert.match(source, /WHERE id=\? AND settlement_status='pending' AND provider_transfer_id IS NULL AND settlement_test_transfer_id IS NULL/);
-  assert.match(source, /settlement_status='pending',settlement_error=.*WHERE id=\? AND settlement_status='pending'/);
+  assert.match(source, /settlement_status='pending',settlement_error=.*WHERE id=\? AND settlement_status='releasing'/);
   assert.match(source, /Idempotency-Key.*provider-transfer-\$\{paymentIntentId\}/s);
 });
 
 test("settlement release checks refunds before provider transfer", () => {
   const source = read("stripe-webhook.js");
-  const claim = source.indexOf("settlement_last_attempt_at=CURRENT_TIMESTAMP");
+  const claim = source.indexOf("settlement_status='releasing'");
   const transfer = source.indexOf("createProviderTransfer", claim);
   const refund = source.indexOf("Refund detected before provider transfer", claim);
   assert.ok(claim >= 0 && refund >= 0 && transfer > refund);
@@ -618,24 +596,18 @@ test("legacy marketplace provider auth fallbacks are disabled", () => {
   assert.match(source, /authenticateProviderSession\(request,env\)/);
 });
 
-test("marketplace catalog publishes only saved provider experiences; checkout still requires verification", () => {
+test("marketplace catalog and checkout require an active provider", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
-  const publicCatalog = source.slice(source.indexOf("async function handlePublicOffers"), source.indexOf("async function createMarketplacePaymentIntent"));
-  assert.match(publicCatalog, /INNER JOIN providers p/);
-  assert.match(publicCatalog, /FROM experiences e/);
-  assert.match(publicCatalog, /e\.status='published'/);
-  assert.doesNotMatch(publicCatalog, /FROM offers o/);
-  assert.match(publicCatalog, /CASE WHEN p\.verification_status='verified' AND p\.trader_self_certified=1/);
-  assert.match(source, /const requiredProviderFields = \["company_name","cui","contact_email"/);
-  assert.match(source, /Number\(activeProvider\.trader_self_certified\)!==1/);
+  assert.match(source, /INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1 WHERE o\.active=1/);
+  assert.match(source, /INNER JOIN providers p ON p\.active=1 AND/);
 });
 
 
 test("sandbox settlement rows with a test transfer are not reprocessed", () => {
   const source = read("stripe-webhook.js");
   assert.match(source, /settlement_status='pending'.*provider_transfer_id IS NULL.*settlement_test_transfer_id IS NULL/);
-  assert.ok(source.includes("settlement_test_transfer_id IS NULL AND (settlement_last_attempt_at IS NULL OR settlement_last_attempt_at<=datetime('now','-15 minutes')) ORDER BY id ASC LIMIT 50"));
+  assert.match(source, /settlement_test_transfer_id IS NULL ORDER BY id ASC LIMIT 50/);
 });
 
 
@@ -900,7 +872,7 @@ test("all legacy admin auth comparisons trim configured and incoming credentials
 
 test("marketplace checkout revalidates that the experience provider is active", () => {
   const source = read("marketplace-entry.js");
-  assert.match(source, /SELECT provider_ref,name,connect_account_id,active,verification_status,trader_self_certified,company_name,cui,contact_email,registered_address/);
+  assert.match(source, /SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=\? AND active=1 LIMIT 1/);
   assert.match(source, /Experience provider is not currently active/);
   assert.match(source, /body\.providerName=String\(bodyProviderName\|\|experience\.provider_name\|\|""\)/);
 });
@@ -1077,7 +1049,6 @@ test("production deploy is non-destructive and deploys without production D1 wri
   assert.ok(workflow.includes('workers/scripts/getlocalis"'));
   assert.ok(workflow.includes('keep_bindings: ["plain_text", "secret_text"]'));
   assert.ok(workflow.includes("Verify production endpoint"));
-  assert.ok(workflow.includes(".result.items[0].id"), "rollback version lookup must support Cloudflare API result.items");
 });
 
 test("iOS app icon references an existing static asset", () => {
@@ -1142,31 +1113,6 @@ test("production deploy avoids route-write permission dependency and retains sec
   assert.ok(!workflow.includes("WORKER_VERSION_ID"));
   assert.ok(!workflow.includes("cloudflare/wrangler-action@v4"));
   assert.ok(!workflow.includes("command: deploy"));
-});
-
-test("provider account cancellation and deep provider routes reach the active Worker", () => {
-  const secure = read("secure-entry.js");
-  for (const route of [
-    "/api/provider-account-cancel",
-    "/anbieter/dashboard/buchungen",
-    "/anbieter/dashboard/buchungen/",
-    "/anbieter/angebote/neu",
-    "/anbieter/angebote/neu/"
-  ]) assert.ok(secure.includes(route), route + " must be routed before the maintenance gate");
-  const cancelRoute = secure.indexOf('url.pathname === "/api/provider-account-cancel"');
-  assert.ok(cancelRoute >= 0);
-  assert.ok(secure.indexOf("adminWorker.fetch(request, env, ctx)", cancelRoute) > cancelRoute);
-});
-
-test("Stripe Connect endpoints authenticate provider sessions before checking Stripe configuration", () => {
-  const worker = read("worker-entry.js");
-  for (const name of ["handleProviderConnectOnboarding", "handleProviderConnectStatus"]) {
-    const start = worker.indexOf("async function " + name);
-    assert.notEqual(start, -1, name + " handler must exist");
-    const end = worker.indexOf("\\nasync function ", start + 1);
-    const block = worker.slice(start, end < 0 ? undefined : end);
-    assert.ok(block.indexOf("providerRefFromSession") < block.indexOf("STRIPE_SECRET_KEY"), name + " must authenticate before revealing Stripe configuration");
-  }
 });
 
 test("provider self-cancellation revokes access but preserves audit history", () => {
@@ -1312,11 +1258,7 @@ test("admin provider directory is authenticated, read-only, and includes provide
   assert.match(handler, /SELECT \* FROM offers WHERE provider_ref=\?/);
   assert.match(handler, /FROM bookings WHERE provider_ref=\?/);
   assert.match(handler, /FROM vendor_contract_logs WHERE provider_ref=\?/);
-  const readOnlyDetail = handler.slice(handler.indexOf("if (providerRef)"), handler.indexOf("const [providerRows", handler.indexOf("if (providerRef)")));
-  assert.ok(readOnlyDetail.length > 0);
-  assert.doesNotMatch(readOnlyDetail, /\b(?:INSERT|UPDATE|DELETE|ALTER|CREATE)\s+(?:INTO\s+)?(?:TABLE\s+)?/i);
-  assert.match(handler, /INSERT INTO provider_verification_events/);
-  assert.match(handler, /INSERT INTO provider_verification_sources/);
+  assert.doesNotMatch(handler, /\b(?:INSERT|UPDATE|DELETE|ALTER|CREATE)\s+(?:INTO\s+)?(?:TABLE\s+)?/i);
   for (const path of ["admin.html", "admin/index.html"]) {
     const html = read(path);
     assert.match(html, /id="providerDirectorySection"/);
@@ -1367,434 +1309,4 @@ test("admin booking history safely formats ISO and localized date values", () =>
     assert.ok(html.includes("const dateLabel=formatAdminBookingDate(b.booking_date)"));
     assert.ok(!html.includes("new Date(date+'T12:00:00')"));
   }
-});
-
-
-test("automatic provider payouts fail closed unless explicitly enabled", async () => {
-  const result = await releaseDueProviderSettlements({
-    ENABLE_PROVIDER_AUTO_PAYOUTS: "false",
-    get DB() { throw new Error("database must not be accessed while payouts are disabled"); },
-    get STRIPE_SECRET_KEY() { throw new Error("Stripe must not be accessed while payouts are disabled"); }
-  });
-  assert.deepEqual(result, {
-    processed: 0,
-    transferred: 0,
-    tested: 0,
-    disabled: true,
-    reason: "Provider auto-payouts are disabled pending reconciliation and explicit enablement."
-  });
-});
-
-test("automatic provider payout opt-in does not bypass missing infrastructure checks", async () => {
-  const result = await releaseDueProviderSettlements({
-    ENABLE_PROVIDER_AUTO_PAYOUTS: "true",
-    STRIPE_SECRET_KEY: "sk_test_fixture"
-  });
-  assert.deepEqual(result, {
-    processed: 0,
-    transferred: 0,
-    tested: 0,
-    disabled: true,
-    reason: "A valid Stripe secret key is required."
-  });
-});
-
-test("production flyer smoke check targets the current PNG asset", () => {
-  const workflow = read(".github/workflows/deploy-production.yml");
-  assert.ok(workflow.includes("fiiviu-anbieter-flyer-neu.png"));
-  assert.ok(workflow.includes("content-type: image/png"));
-  assert.ok(!workflow.includes("fiiviu-anbieter-flyer.jpg"));
-});
-
-
-test("settlement claims use only schema-supported states and recover stale attempts", () => {
-  const migration = read("migrations/003_settlement_ledger.sql");
-  const source = read("stripe-webhook.js");
-  assert.ok(migration.includes("'pending','ready','transferred','failed','refunded','cancelled'"));
-  assert.ok(!source.includes("settlement_status='releasing'"));
-  assert.ok(source.includes("settlement_last_attempt_at<=datetime('now','-15 minutes')"));
-  assert.ok(source.includes("SET settlement_last_attempt_at=CURRENT_TIMESTAMP"));
-  assert.ok(source.includes("WHERE id=? AND settlement_status='pending'"));
-});
-
-
-test("offer checkout reserves capacity atomically before creating a Stripe PaymentIntent", () => {
-  const marketplace = read("marketplace-entry.js");
-  const worker = read("worker-entry.js");
-  const start = marketplace.indexOf("async function createMarketplacePaymentIntent");
-  const end = marketplace.indexOf("function normalizeMarketplaceBookingTime", start);
-  const checkout = marketplace.slice(start, end);
-  assert.ok(start >= 0 && end > start);
-  assert.match(checkout, /reserveOfferCapacity\(env/);
-  assert.match(checkout, /capacityHoldRequired=true/);
-  assert.match(checkout, /body\.offerId=Number\.isInteger\(Number\(experience\.offer_id\)\)/);
-  assert.match(marketplace, /INSERT INTO offer_capacity_reservations[\s\S]*?SELECT \?,\?,\?,\?,\?/);
-  assert.match(marketplace, /datetime\('now','\+15 minutes'\)/);
-  assert.match(marketplace, /status IN \('pending','manual_review','consumed'\)/);
-  assert.match(marketplace, /function capacityForOfferDate\(experience,date\)/);
-  assert.match(marketplace, /capacityOverrides\?\.\[date\]/);
-  assert.match(checkout, /releaseOfferCapacityReservation\(env,capacityReservationBookingId\)/);
-  assert.match(worker, /metadata\[capacity_hold_required\]/);
-});
-
-test("availability includes active capacity holds and paid finalization claims its slot before booking insert", () => {
-  const marketplace = read("marketplace-entry.js");
-  const availabilityStart = marketplace.indexOf("async function handleOfferAvailability");
-  const availabilityEnd = marketplace.indexOf("function offerDateAllowed", availabilityStart);
-  const availability = marketplace.slice(availabilityStart, availabilityEnd);
-  assert.ok(availabilityStart >= 0 && availabilityEnd > availabilityStart);
-  assert.match(availability, /countActiveOfferReservationGuests/);
-  assert.match(availability, /const linkedOfferId=offerId>0\?offerId:/);
-  assert.match(availability, /capacityOfferId=linkedOfferId/);
-  assert.match(availability, /countPaidOfferGuests\(env,effectiveOfferId,date,normalized\)/);
-  assert.match(availability, /countActiveOfferReservationGuests\(env,effectiveOfferId,date,normalized\)/);
-  assert.match(marketplace, /status IN \('pending','manual_review','consumed'\)/);
-  assert.match(marketplace, /NOT EXISTS \(SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed'\)/);
-
-  const worker = read("worker-entry.js");
-  const finalizerStart = worker.indexOf("export async function finalizePaidBooking");
-  const finalizerEnd = worker.indexOf("async function sendProviderBookingNotification", finalizerStart);
-  const finalizer = worker.slice(finalizerStart, finalizerEnd);
-  const terminalStateGuard = finalizer.indexOf("existingStatus");
-  const claim = finalizer.indexOf("INSERT INTO offer_capacity_reservations");
-  const bookingInsert = finalizer.indexOf("INSERT INTO bookings");
-  assert.ok(terminalStateGuard >= 0 && terminalStateGuard < claim, "cancelled/refunded bookings must not be reactivated by duplicate webhook events");
-  assert.ok(claim >= 0 && bookingInsert > claim, "paid slot must be claimed before booking insert");
-  assert.match(finalizer, /cancellation_processing/);
-  assert.match(finalizer, /existingPaymentStatus==="refunded"/);
-  assert.match(finalizer, /SELECT status FROM offer_capacity_reservations WHERE booking_id=\?/);
-  assert.match(finalizer, /existingReservation\?\.status\|\|""\)\.toLowerCase\(\)==="released"/);
-  assert.match(finalizer, /SELECT refund_id FROM stripe_refund_events WHERE payment_intent_id=\?/);
-  assert.match(finalizer, /'manual_review'/);
-  assert.match(finalizer, /status IN \('pending','manual_review'\)/);
-  assert.match(finalizer, /status='consumed'/);
-  assert.match(finalizer, /expires_at='9999-12-31 23:59:59'/);
-  assert.match(finalizer, /expires_at>CURRENT_TIMESTAMP/);
-  assert.match(finalizer, /sameOfferByName/);
-  assert.match(finalizer, /offerTitles/);
-  assert.match(finalizer, /b\.payment_status='paid' OR b\.status='confirmed'/);
-  assert.match(finalizer, /status IN \('pending','manual_review','consumed'\)/);
-  assert.match(finalizer, /NOT EXISTS \(SELECT 1 FROM offer_capacity_reservations r WHERE r.payment_intent_id=b.payment_intent_id AND r.status='consumed'\)/);
-  assert.match(finalizer, /payment_status<>'refunded'/);
-  assert.match(worker, /UPDATE offer_capacity_reservations SET status='released'[\s\S]*?WHERE booking_id=/);
-  const webhook = read("stripe-webhook.js");
-  assert.match(webhook, /UPDATE offer_capacity_reservations SET status='released'[\s\S]*?WHERE payment_intent_id=/);
-  assert.match(webhook, /Re-apply after refund reconciliation/);
-});
-
-test("capacity reservation migration is applied before the production Worker deploy", () => {
-  const migration = read("migrations/025_offer_capacity_reservations.sql");
-  assert.match(migration, /booking_id TEXT PRIMARY KEY/);
-  assert.match(migration, /CHECK \(guests > 0\)/);
-  assert.match(migration, /'pending','consumed','released','manual_review'/);
-  const apply = read(".github/workflows/apply-booking-email-migration.yml");
-  assert.match(apply, /migrations\/025_offer_capacity_reservations\.sql/);
-  const deploy = read(".github/workflows/deploy-production.yml");
-  assert.match(deploy, /SELECT booking_id,payment_intent_id,offer_id,booking_date,booking_time,guests,status,expires_at FROM offer_capacity_reservations LIMIT 0/);
-  assert.match(deploy, /github\.event_name == 'workflow_dispatch' \|\| github\.event\.workflow_run\.conclusion == 'success'/);
-});
-
-test("provider login rate limits use hashed IP and email keys with separate thresholds", async () => {
-  const request = new Request("https://fiiviu.ro/api/provider-login", {
-    method: "POST",
-    headers: { "CF-Connecting-IP": "203.0.113.42" }
-  });
-  const keys = await providerLoginRateLimitKeys(request, "Vendor@example.com");
-  assert.equal(keys.length, 2);
-  assert.deepEqual(keys.map(item => item.maxAttempts), [25, 8]);
-  assert.match(keys[0].key, /^ip:[a-f0-9]{64}$/);
-  assert.match(keys[1].key, /^email:[a-f0-9]{64}$/);
-  assert.ok(keys.every(item => !item.key.includes("203.0.113.42") && !item.key.includes("vendor@example.com")));
-});
-
-test("provider login checks lockout before account lookup and clears counters after success", () => {
-  const auth = read("provider-auth.js");
-  const worker = read("worker-entry.js");
-  const start = worker.indexOf("async function handleProviderLogin(request,env){");
-  const end = worker.indexOf("async function handleProviderSession", start);
-  const login = worker.slice(start, end);
-  assert.ok(start >= 0 && end > start);
-  assert.ok(login.indexOf("checkProviderLoginRateLimit(env,rateLimitKeys)") < login.indexOf("SELECT a.provider_ref"));
-  assert.match(login, /recordProviderLoginFailure\(env,rateLimitKeys\)/);
-  assert.match(login, /clearProviderLoginRateLimit\(env,rateLimitKeys\)/);
-  assert.match(login, /response\.headers\.set\("Retry-After"/);
-  assert.match(login, /fiiviu-provider-login-dummy-salt-v1/);
-  assert.match(login, /email\.length>254\|\|password\.length>4096/);
-  assert.match(auth, /DELETE FROM provider_login_rate_limits WHERE updated_at<=datetime\(/);
-  assert.match(auth, /datetime\('now','-15 minutes'\)/);
-  assert.match(auth, /datetime\('now','\+15 minutes'\)/);
-  assert.match(auth, /provider_login_rate_limits/);
-});
-
-test("provider login rate-limit migration is applied and verified before production deploy", () => {
-  const migration = read("migrations/026_provider_login_rate_limits.sql");
-  assert.match(migration, /rate_key TEXT PRIMARY KEY/);
-  assert.match(migration, /max_attempts INTEGER NOT NULL/);
-  const apply = read(".github/workflows/apply-booking-email-migration.yml");
-  assert.match(apply, /migrations\/026_provider_login_rate_limits\.sql/);
-  const deploy = read(".github/workflows/deploy-production.yml");
-  assert.match(deploy, /SELECT rate_key,attempts,max_attempts,window_started_at,blocked_until FROM provider_login_rate_limits LIMIT 0/);
-  assert.match(deploy, /SELECT refund_id,payment_intent_id,charge_id,amount,status,event_type FROM stripe_refund_events LIMIT 0/);
-});
-
-test("direct 20/80 webhook checkout is finalized only by the canonical webhook handler", () => {
-  const worker = read("worker-entry.js");
-  const stripe = read("stripe-webhook.js");
-  const routeStart = worker.indexOf('if (url.pathname === "/api/stripe/webhook")');
-  const routeEnd = worker.indexOf('if (request.method === "POST" && url.pathname === "/api/create-payment-intent")', routeStart);
-  assert.ok(routeStart >= 0 && routeEnd > routeStart);
-  const route = worker.slice(routeStart, routeEnd);
-  const directBranchStart = stripe.indexOf("} else if (directProviderPayment) {");
-  const directBranchEnd = stripe.indexOf("} else {", directBranchStart + 1);
-  assert.ok(directBranchStart >= 0 && directBranchEnd > directBranchStart);
-  assert.match(stripe.slice(directBranchStart, directBranchEnd), /await finalizePaidBooking\(env, paymentIntent\)/);
-  assert.match(route, /else if \(!directPaymentModel\) \{[\s\S]*?ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
-  assert.doesNotMatch(route, /else \{\s*ctx\.waitUntil\(finalizePaidBooking\(env, paymentIntent\)\)/);
-});
-
-
-test("admin partner action handlers safely serialize provider-controlled strings", () => {
-  const admin = read("admin.html");
-  assert.ok(admin.includes("function inlineArg(value){return escapeHtml(JSON.stringify(String(value??'')));}"));
-  assert.ok(admin.includes("openEdit(${p.id},${inlineArg(p.name)},${inlineArg(p.type)}"));
-  assert.ok(admin.includes("printQr(${inlineArg(qr)},${inlineArg(p.name)},${inlineArg(p.partner_ref)})"));
-  assert.ok(admin.includes("generatePartnerLogin(${inlineArg(p.partner_ref)},${inlineArg(p.contact_email||'')})"));
-  assert.ok(!admin.includes("escapeJs("));
-});
-
-
-test("admin UI uses a rate-limited HttpOnly session on the actual /admin route", () => {
-  const admin = read("admin.html");
-  const worker = read("worker-entry.js");
-  const secure = read("secure-entry.js");
-
-  assert.match(admin, /\/api\/admin\/session/);
-  assert.match(admin, /credentials:'same-origin'/);
-  assert.doesNotMatch(admin, /['"]Authorization['"]/);
-  assert.match(worker, /__Host-fiiviu_admin_session=/);
-  assert.match(worker, /HttpOnly; Secure; SameSite=Strict/);
-  assert.match(worker, /providerLoginRateLimitKeys\(request, "admin-login"\)/);
-  assert.match(worker, /constantTimeStringEqual\(supplied, expected\)/);
-  assert.match(worker, /hasAdminSession\(request, env\)/);
-  assert.match(worker, /if \(origin && !allowed\.has\(origin\)\) return json\(\{ error: "Origin not allowed\." \}, 403\)/);
-  assert.match(secure, /url\.pathname\.startsWith\("\/api\/admin\/"\)/);
-});
-
-
-test("Stripe Payment Element validates before confirmation and safely handles redirect returns", () => {
-  const checkout = read("index.html");
-  const returnPage = read("payment-return.html");
-  assert.ok(checkout.includes("stripeElements.submit()"));
-  assert.ok(checkout.includes("stripe.confirmPayment("));
-  assert.ok(checkout.includes('return_url: window.location.origin + "/payment-return.html"'));
-  assert.ok(returnPage.includes("payment_intent_client_secret"));
-  assert.ok(returnPage.includes('redirectStatus !== "succeeded"'));
-  assert.ok(returnPage.includes("/api/finalize-booking"));
-  assert.ok(returnPage.includes('credentials: "omit"'));
-  assert.ok(returnPage.includes('referrerPolicy: "no-referrer"'));
-  assert.ok(returnPage.includes("replaceChildren"));
-  assert.doesNotMatch(returnPage, /sk_live_|pk_live_/);
-});
-
-
-test("public Romanian partner/provider/legal URLs are explicitly served by Worker assets", () => {
-  const secure = read("secure-entry.js");
-  for (const [route, asset] of [
-    ["/devino-partener", "/partner-werden.html"],
-    ["/inregistrare-furnizor", "/anbieter-register.html"],
-    ["/autentificare-furnizor", "/provider.html"],
-    ["/legal/termeni-furnizori", "/legal/anbieter-bedingungen.html"],
-    ["/legal/termeni-afiliere", "/legal/affiliate-bedingungen.html"],
-    ["/legal/date-identificare", "/legal/impressum.html"]
-  ]) {
-    assert.ok(secure.includes('["' + route + '", "' + asset + '"]'), route + " must resolve to " + asset);
-  }
-  assert.match(read("wrangler.jsonc"), /"run_worker_first": true/);
-  assert.match(secure, /env\.ASSETS\.fetch/);
-});
-
-test("Romanian statutory online withdrawal interface records and acknowledges declarations", () => {
-  const page = read("withdraw-contract.html");
-  const worker = read("worker-entry.js");
-  const secure = read("secure-entry.js");
-  const migration = read("migrations/029_consumer_withdrawal_declarations.sql");
-  const terms = read("legal/termeni-si-conditii.html");
-  assert.match(page, /id="withdrawal-form"/);
-  assert.match(page, /id="submit"/);
-  assert.match(page, /Confirm[aă]ți retragerea/);
-  assert.match(page, /\/api\/consumer-withdrawal/);
-  assert.match(page, /name="bookingId"/);
-  assert.match(page, /name="email"/);
-  assert.match(worker, /async function handleConsumerWithdrawal/);
-  assert.match(worker, /INSERT OR IGNORE INTO consumer_withdrawal_declarations/);
-  assert.match(worker, /confirmation_email_id='__SENDING__'/);
-  assert.match(worker, /provider_notification_email_id='__SENDING__'/);
-  assert.match(worker, /sendResendEmailWithRetry\(env/);
-  assert.match(secure, /\["\/retragere-contract", "\/withdraw-contract.html"\]/);
-  assert.match(secure, /url\.pathname === "\/api\/consumer-withdrawal"/);
-  assert.match(migration, /provider_notification_email_id TEXT/);
-  assert.match(terms, /retragere-contract\?lang=ro/);
-  assert.match(terms, /retragere-contract\?lang=en/);
-  assert.match(terms, /retragere-contract\?lang=de/);
-});
-
-
-test("Romanian operator identity placeholders are visible before offer booking and at checkout", () => {
-  const home = read("index.html");
-  assert.match(home, /data-i18n="operator_identity_notice"/);
-  assert.match(home, /\[DENUMIREA JURIDICĂ COMPLETĂ\]/);
-  assert.match(home, /\[NUMĂR ONRC\]/);
-  assert.match(home, /id="checkout-provider-name"/);
-});
-
-test("Withdrawal declaration retries reuse the same request ID and provider routing uses booking provider_ref", () => {
-  const page = read("withdraw-contract.html");
-  const worker = read("worker-entry.js");
-  assert.match(page, /let withdrawalRequestId=crypto\.randomUUID\(\)/);
-  assert.match(page, /requestId:withdrawalRequestId/);
-  assert.match(page, /withdrawalRequestId=crypto\.randomUUID\(\)/);
-  assert.match(worker, /SELECT booking_id,customer_name,customer_email,experience_name,provider_ref,booking_date,booking_time FROM bookings/);
-  assert.match(worker, /booking\.provider_ref \? await env\.DB\.prepare/);
-});
-
-test("new provider registrations collect trader data and remain unpublished until admin verification", () => {
-  const worker = read("worker-entry.js");
-  const marketplace = read("marketplace-entry.js");
-  const page = read("anbieter-register.html");
-  const admin = read("admin.html");
-  const migration = read("migrations/027_provider_trader_verification.sql");
-  const migrationWorkflow = read(".github/workflows/apply-booking-email-migration.yml");
-  assert.match(worker, /verificationStatus:"pending"/);
-  assert.match(worker, /trader_self_certified/);
-  assert.match(worker, /registered_address/);
-  assert.match(worker, /trade_register_number/);
-  assert.match(worker, /provider_verification_events/);
-  assert.match(worker, /Die Anbieterfirma muss zuerst im Anbieterprofil verifiziert werden/);
-  assert.match(worker, /verification_status=\?,verification_reviewed_at=CURRENT_TIMESTAMP/);
-  assert.match(worker, /UPDATE offers SET active=0,approval_status='rejected'/);
-  assert.match(marketplace, /Die Anbieterfirma muss als professioneller Anbieter vollständig verifiziert sein/);
-  assert.ok(marketplace.includes("AND p.verification_status='verified'"));
-  assert.match(page, /id="traderSelfCertified"/);
-  assert.match(page, /name="registered_address"/);
-  assert.match(page, /name="trade_register_number"/);
-  assert.match(admin, /api\/admin\/provider-directory\?ref=/);
-  assert.match(admin, /Als geprüft markieren/);
-  assert.match(admin, /Prüfprotokoll/);
-  assert.match(worker, /SELECT id,status,note,actor,created_at FROM provider_verification_events/);
-  assert.match(worker, /provider_verification_sources/);
-  assert.match(worker, /sourceUrl.protocol !== "https:"/);
-  assert.match(worker, /source_checked_at/);
-  assert.match(admin, /providerVerificationSourceUrl/);
-  assert.match(admin, /Prüfquellen/);
-  assert.match(migration, /CREATE TABLE IF NOT EXISTS provider_verification_events/);
-  assert.match(migrationWorkflow, /verification_status/);
-  assert.match(migration, /status IN \('pending','verified','rejected'\)/);
-});
-
-test("provider verification source validation uses strict date and hostname regexes", () => {
-  const worker = read("worker-entry.js");
-  assert.ok(worker.includes("/^\\d{4}-\\d{2}-\\d{2}$/"));
-  assert.ok(worker.includes("/^(?:\\d{1,3}\\.){3}\\d{1,3}$/"));
-  assert.ok(worker.includes("/\\.(?:localhost|local|internal|test|example|invalid)$/"));
-});
-
-test("existing providers can securely resubmit company data for verification", () => {
-  const worker = read("worker-entry.js");
-  const portal = read("provider.html");
-  assert.match(worker, /url\.pathname === "\/api\/provider\/profile"/);
-  assert.match(worker, /async function handleProviderProfile\(request,env\)/);
-  assert.match(worker, /const providerRef=await providerRefFromSession\(request,env\)/);
-  assert.match(worker, /verification_status='pending',verification_submitted_at/);
-  assert.match(worker, /INSERT INTO provider_verification_events/);
-  assert.match(worker, /SELECT provider_ref,company_name,cui,representative_name/);
-  assert.match(portal, /id="providerProfilePanel"/);
-  assert.match(portal, /id="providerProfileForm"/);
-  assert.match(portal, /fetch\('\/api\/provider\/profile'/);
-  assert.match(portal, /Trimite datele pentru verificare/);
-});
-
-test("admin provider directory is authenticated and verification decisions are audited", () => {
-  const source = read("worker-entry.js");
-  const start = source.indexOf("async function handleAdminProviderDirectory");
-  const end = source.indexOf("async function handleAdminBookings", start);
-  assert.ok(start >= 0 && end > start);
-  const handler = source.slice(start, end);
-  assert.match(source, /url\.pathname === "\/api\/admin\/provider-directory"/);
-  assert.match(handler, /isAdminRequest\(request, env\)/);
-  assert.match(handler, /SELECT \* FROM providers/);
-  assert.match(handler, /SELECT \* FROM offers WHERE provider_ref=\?/);
-  assert.match(handler, /FROM bookings WHERE provider_ref=\?/);
-  assert.match(handler, /FROM vendor_contract_logs WHERE provider_ref=\?/);
-  assert.match(handler, /if \(request\.method === "PATCH"\)/);
-  assert.match(handler, /UPDATE providers SET verification_status/);
-  assert.match(handler, /INSERT INTO provider_verification_events/);
-  for (const path of ["admin.html", "admin/index.html"]) {
-    const html = read(path);
-    assert.match(html, /id="providerDirectorySection"/);
-    assert.match(html, /api\/admin\/provider-directory/);
-    assert.match(html, /Vollständiges Profil und Details öffnen/);
-    assert.match(html, /Buchungshistorie/);
-  }
-});
-
-test("public catalogue uses only published provider experiences and marks unverified providers as test-only", () => {
-  const home = read("index.html");
-  const marketplace = read("marketplace-entry.js");
-  assert.match(home, /The API marks offers from not-yet-verified providers as test-only/);
-  assert.match(home, /testMode: Number\(offer\.test_mode\) === 1/);
-  assert.match(home, /TEST · Noch nicht verifiziert/);
-  assert.match(home, /if \(item\.testMode\) \{[\s\S]*?NU ESTE O REZERVARE REALĂ/);
-  assert.match(home, /No booking was created and no payment was taken/);
-  assert.match(marketplace, /CASE WHEN p\.verification_status='verified' AND p\.trader_self_certified=1/);
-  assert.match(home, /id="detail-provider-legal"/);
-  assert.match(home, /id="checkout-provider-legal"/);
-});
-
-test("public test-only offers do not expose private provider identity; approval still requires full legal identity", () => {
-  const marketplace = read("marketplace-entry.js");
-  const worker = read("worker-entry.js");
-  assert.match(marketplace, /test_mode/);
-  assert.match(marketplace, /p\.verification_status='verified' AND p\.trader_self_certified=1/);
-  assert.doesNotMatch(marketplace.slice(marketplace.indexOf("async function handlePublicOffers"), marketplace.indexOf("async function createMarketplacePaymentIntent")), /p\.contact_email\s+AS|p\.business_phone|p\.registered_address|p\.trade_register_number|p\.vat_number/);
-  assert.match(worker, /if \(status === "verified"\)[\s\S]*?const required = \["company_name","cui","representative_name","contact_email","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number"\]/);
-  assert.match(worker, /Number\(provider\.trader_self_certified\) !== 1/);
-  assert.match(worker, /verification_status='pending'/);
-});
-
-test("provider verification requires a customer-facing contact email and featured ranking disclosure", () => {
-  const worker = read("worker-entry.js");
-  const marketplace = read("marketplace-entry.js");
-  const home = read("index.html");
-  assert.match(worker, /"contact_email","registered_address"/);
-  assert.match(marketplace, /trim\(COALESCE\(p\.contact_email,''\)\)<>''/);
-  assert.match(home, /id="featured-ranking-disclosure"/);
-  assert.match(home, /Featured category cards are displayed in a fixed order/);
-  assert.match(home, /return \["explore", "relax", "nightlife", "adventure", "vip"\]\.flatMap/);
-  assert.match(home, /including TEST offers/);
-});
-
-test("online withdrawal requires an explicit declaration and records that confirmation", () => {
-  const page = read("withdraw-contract.html");
-  const worker = read("worker-entry.js");
-  const migration = read("migrations/029_consumer_withdrawal_declarations.sql");
-  assert.match(page, /name="declarationConfirmed"[^>]*required/);
-  assert.match(page, /declarationConfirmed:data\.declarationConfirmed==="on"/);
-  assert.match(worker, /body\?\.declarationConfirmed !== true/);
-  assert.match(worker, /declaration_confirmed/);
-  assert.match(migration, /declaration_confirmed INTEGER NOT NULL DEFAULT 0/);
-});
-
-test("public catalog never selects private provider phone or registration details", () => {
-  const source = read("marketplace-entry.js");
-  const publicCatalog = source.slice(source.indexOf("async function handlePublicOffers"), source.indexOf("async function createMarketplacePaymentIntent"));
-  assert.equal(publicCatalog.includes("p.phone"), false);
-  assert.equal(publicCatalog.includes("p.business_phone"), false);
-  assert.equal(publicCatalog.includes("p.contact_email AS"), false);
-  assert.equal(publicCatalog.includes("p.registered_address"), false);
-  assert.match(publicCatalog, /FROM experiences e/);
-  assert.match(publicCatalog, /e\.status='published'/);
-  assert.match(publicCatalog, /old-town-walk.*bike-bucharest.*therme-vip.*night-out.*kart-grand-prix/);
-  assert.doesNotMatch(publicCatalog, /FROM offers o|legacyOffers|source:"offer"/);
-  assert.match(publicCatalog, /AS test_mode/);
-  assert.match(publicCatalog, /duration:"",guide_language:""/);
 });

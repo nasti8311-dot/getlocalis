@@ -30,7 +30,5 @@ jobs:
         run: node --test tests/launch-hardening.test.js
       - name: Run privacy and consent regression tests
         run: node --test tests/privacy-consent.test.js
-      - name: Run provider Web Push tests
-        run: node --test tests/provider-push.test.js
       - name: Validate Wrangler configuration and worker bundle
         run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-dry-run

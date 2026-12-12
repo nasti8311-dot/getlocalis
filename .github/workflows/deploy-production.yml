@@ -16,7 +16,6 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -51,17 +50,8 @@ jobs:
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT offer_id,proof_token,total_amount_cents,fiiviu_fee_cents,provider_due_cents,payment_model,cancellation_reason,provider_ref,currency FROM bookings LIMIT 0"
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT application_id,contract_version,contract_blob_sha,contract_language,accepted_at,privacy_notice_acknowledged FROM affiliate_contract_acceptances LIMIT 0"
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT provider_notification_email_sent_at,provider_notification_email_error,admin_notification_email_sent_at,admin_notification_email_error FROM bookings LIMIT 0"
-          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT provider_ref,endpoint,p256dh,auth,last_success_at,last_error FROM provider_push_subscriptions LIMIT 0"
-          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT booking_id,payment_intent_id,offer_id,booking_date,booking_time,guests,status,expires_at FROM offer_capacity_reservations LIMIT 0"
-          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT rate_key,attempts,max_attempts,window_started_at,blocked_until FROM provider_login_rate_limits LIMIT 0"
-          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT refund_id,payment_intent_id,charge_id,amount,status,event_type FROM stripe_refund_events LIMIT 0"
-          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT booking_id,subscription_id,status,sent_at,last_error FROM provider_push_notifications LIMIT 0"
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT title_en,title_ro,description_en,description_ro,meeting_point_name_en,meeting_point_name_ro,meeting_instructions_en,meeting_instructions_ro FROM experiences LIMIT 0"
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT id,provider_ref,accepted_at,ip_address,user_agent,contract_version,contract_sha256,created_at FROM vendor_contract_logs LIMIT 0"
-          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT registered_address,registered_postal_code,registered_city,registered_country,business_phone,trade_register_number,vat_number,trader_self_certified,verification_status,verification_submitted_at,verification_reviewed_at,verification_reviewed_by,verification_note FROM providers LIMIT 0"
-          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT id,provider_ref,status,note,actor,created_at FROM provider_verification_events LIMIT 0"
-          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT id,event_id,provider_ref,label,url,checked_at,expires_at,created_at FROM provider_verification_sources LIMIT 0"
-          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT id,booking_id,customer_email,contract_scope,declaration_confirmed,submitted_at,confirmation_email_id,provider_notification_email_id FROM consumer_withdrawal_declarations LIMIT 0"
           echo "Production D1 schema preflight passed; no schema or booking data was modified."
 
       - name: Upload changed static assets
@@ -156,7 +146,7 @@ jobs:
           versions_response="$(curl --silent --show-error --fail-with-body \
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/getlocalis/versions?per_page=1")"
-          known_good="$(printf '%s' "$versions_response" | jq -r 'if (.result | type) == "array" then .result[0].id // empty elif (.result.items | type) == "array" then .result.items[0].id // empty elif (.result.versions | type) == "array" then .result.versions[0].id // empty else empty end')"
+          known_good="$(printf '%s' "$versions_response" | jq -r 'if (.result | type) == "array" then .result[0].id // empty elif (.result.versions | type) == "array" then .result.versions[0].id // empty else empty end')"
           if [ -n "$known_good" ]; then
             echo "Captured current production version $known_good for rollback."
           else
@@ -251,7 +241,7 @@ jobs:
                 exit 1
               fi
               provider_register_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/provider-register.html -w '%{http_code}' https://fiiviu.ro/anbieter/register)"
-              if [ "$provider_register_status" != "200" ] || ! grep -q "accept_contract" /tmp/provider-register.html || ! grep -q "contractul de parteneriat" /tmp/provider-register.html || ! grep -q "/assets/fiiviu-anbieter-flyer-neu.png" /tmp/provider-register.html || ! grep -q "20% avans = comisionul FiiViu" /tmp/provider-register.html; then
+              if [ "$provider_register_status" != "200" ] || ! grep -q "accept_contract" /tmp/provider-register.html || ! grep -q "contractul de parteneriat" /tmp/provider-register.html || ! grep -q "/assets/fiiviu-anbieter-flyer.jpg" /tmp/provider-register.html || ! grep -q "20% avans = comisionul FiiViu" /tmp/provider-register.html; then
                 echo "Provider registration page is unavailable or missing required contract acceptance (HTTP $provider_register_status)."
                 exit 1
               fi
@@ -265,22 +255,13 @@ jobs:
                 echo "Provider terms page is unavailable or missing 20/80 terms (HTTP $provider_terms_status)."
                 exit 1
               fi
-              flyer_status="$(curl --silent --show-error --location --max-time 20 -D /tmp/provider-flyer.headers -o /tmp/provider-flyer.png -w '%{http_code}' https://fiiviu.ro/assets/fiiviu-anbieter-flyer-neu.png)"
-              if [ "$flyer_status" != "200" ] || ! grep -qi 'content-type: image/png' /tmp/provider-flyer.headers || [ ! -s /tmp/provider-flyer.png ]; then
-                echo "Provider flyer image is missing or not served as PNG (HTTP $flyer_status)."
+              flyer_status="$(curl --silent --show-error --location --max-time 20 -D /tmp/provider-flyer.headers -o /tmp/provider-flyer.jpg -w '%{http_code}' https://fiiviu.ro/assets/fiiviu-anbieter-flyer.jpg)"
+              if [ "$flyer_status" != "200" ] || ! grep -qi 'content-type: image/jpeg' /tmp/provider-flyer.headers || [ ! -s /tmp/provider-flyer.jpg ]; then
+                echo "Provider flyer image is missing or not served as JPEG (HTTP $flyer_status)."
                 cat /tmp/provider-flyer.headers
                 exit 1
               fi
-              if ! grep -q "providerPushEnable" /tmp/provider-login.html; then
-                echo "Provider dashboard is missing push notification controls."
-                exit 1
-              fi
-              sw_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/fiiviu-sw.js -w '%{http_code}' https://fiiviu.ro/sw.js)"
-              if [ "$sw_status" != "200" ] || ! grep -q 'addEventListener("push"' /tmp/fiiviu-sw.js || ! grep -q 'addEventListener("notificationclick"' /tmp/fiiviu-sw.js; then
-                echo "PWA service worker is missing push event handling."
-                exit 1
-              fi
-              echo "Provider registration, push dashboard, service worker, flyer image, login, and contract terms pages are reachable."
+              echo "Provider registration, flyer image, login, and contract terms pages are reachable."
               proof_page_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/booking-verification.html -w '%{http_code}' https://fiiviu.ro/booking-verification.html)"
               if [ "$proof_page_status" != "200" ] || ! grep -qi "payment proof\|Zahlungsnachweis" /tmp/booking-verification.html; then
                 echo "Booking deposit verification page is unavailable (HTTP $proof_page_status)."

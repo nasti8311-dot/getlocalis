@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ro">
+<html lang="de">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -436,21 +436,6 @@
 
         @media (min-width: 768px) { .mobile-bottom-nav { display: none; } }
 
-        /* On phones, show the full booking summary before the checkout form.
-           Desktop keeps the existing side-by-side layout unchanged. */
-        @media (max-width: 767px) {
-            #checkout-view > .grid > div:first-child {
-                order: 2;
-            }
-            #checkout-view > .grid > div:last-child {
-                order: 1;
-            }
-            #checkout-view > .grid > div:last-child .sticky {
-                position: static !important;
-                top: auto !important;
-            }
-        }
-
         @media (max-width: 767px) {
             section { scroll-margin-top: 76px; }
             .glass { border-radius: 20px !important; }
@@ -606,12 +591,12 @@
                     <i class="fa-solid fa-child-reaching" aria-hidden="true"></i><span>For Kids</span>
                 </a>
 
-                <a href="/inregistrare-furnizor"
+                <a href="/anbieter/register"
                    class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#E86F2D] px-4 py-2.5 text-xs font-extrabold text-white shadow-md shadow-orange-900/15 ring-1 ring-[#E86F2D] transition hover:-translate-y-0.5 hover:bg-[#C9581D] hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-[#E86F2D] focus:ring-offset-2">
                     <i class="fa-solid fa-store"></i>
                     Devino furnizor
                 </a>
-                <a href="/devino-partener"
+                <a href="/partner-werden.html"
                    class="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl border-2 border-[#151515] bg-white px-4 py-2 text-xs font-extrabold text-[#151515] shadow-sm transition hover:-translate-y-0.5 hover:border-[#E86F2D] hover:text-[#C9581D] hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#E86F2D] focus:ring-offset-2">
                     <i class="fa-solid fa-handshake"></i>
                     Devino partener afiliat
@@ -684,12 +669,12 @@
                     Secret Menüs
                 </button>
 
-                <a href="/inregistrare-furnizor"
+                <a href="/anbieter/register"
                    class="flex items-center gap-3 rounded-xl bg-[#E86F2D] p-3 font-extrabold text-white shadow-md transition hover:bg-[#C9581D]">
                     <i class="fa-solid fa-store w-5 text-center"></i>
                     Devino furnizor
                 </a>
-                <a href="/devino-partener"
+                <a href="/partner-werden.html"
                    class="flex items-center gap-3 rounded-xl border-2 border-[#151515] bg-white p-3 font-extrabold text-[#151515] shadow-sm transition hover:border-[#E86F2D] hover:text-[#C9581D]">
                     <i class="fa-solid fa-handshake w-5 text-center"></i>
                     Devino partener afiliat
@@ -713,7 +698,7 @@
 
 <div id="home-view" class="view-section">
 
-    <section class="fii-home-hero" aria-labelledby="home-hero-title">
+    <section class="hero-bg fii-home-hero" aria-labelledby="home-hero-title">
         <div class="fii-container fii-home-hero__inner">
             <div class="fii-home-hero__copy fade-up">
                 <div class="fii-home-hero__location">
@@ -738,9 +723,6 @@
                         <button type="button" onclick="showCategory('action-adventure')" data-i18n="nav_action_adventure">Action &amp; Adventure</button>
                         <button type="button" onclick="showCategory('wellness-beauty')" data-i18n="nav_wellness_beauty">Wellness &amp; Beauty</button>
                         <button type="button" onclick="showCategory('nightlife')" data-i18n="nav_nightlife">Nightlife</button>
-                        <button type="button" onclick="showCategory('secret-menus')" data-i18n="nav_secret_menus">Secret Menüs</button>
-                        <button type="button" onclick="showCategory('vip')" data-i18n="cat_vip">VIP</button>
-                        <button type="button" onclick="showCategory('kids')" data-i18n="cat_kids">Für Kinder</button>
                     </div>
                 </div>
             </div>
@@ -908,7 +890,6 @@
             <div id="featured-grid"
                  class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
             </div>
-            <p id="featured-ranking-disclosure" class="text-xs text-gray-500 mt-4 leading-relaxed"></p>
 
         </div>
     </section>
@@ -1054,7 +1035,6 @@
 
     </div>
 
-    <p id="ranking-disclosure" class="text-xs text-gray-500 mb-5 leading-relaxed"></p>
     <div id="category-items-grid"
          class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
     </div>
@@ -1101,7 +1081,6 @@
                     </h1>
 
                     <div id="detail-provider" class="hidden text-sm text-gray-500 mt-2 font-semibold"></div>
-                    <div id="detail-provider-legal" class="hidden mt-2 text-xs leading-relaxed text-gray-600 whitespace-pre-line"></div>
 
 
                 </div>
@@ -1140,7 +1119,6 @@
                     <div class="bg-white rounded-2xl border border-black/5 shadow-sm p-5">
                         <h3 class="text-xl font-black mb-4" data-i18n="trust_title">Gut zu wissen</h3>
                         <div id="detail-trust-grid" class="grid sm:grid-cols-2 gap-3"></div>
-                        <p class="mt-3 text-xs leading-relaxed text-gray-600" data-i18n="operator_identity_notice">Operatorul platformei: [DENUMIREA JURIDICĂ COMPLETĂ], [FORMA JURIDICĂ], [ADRESA COMPLETĂ A SEDIULUI SOCIAL], CUI [CUI], Registrul Comerțului [NUMĂR ONRC], telefon [TELEFON DE CONTACT]. Acești substituenți vor fi înlocuiți cu date verificate înainte de lansarea comercială.</p>
                         <div class="mt-5 pt-5 border-t border-black/5 space-y-3 text-sm text-gray-600">
                             <div class="flex items-start gap-3"><i class="fa-solid fa-shield-halved text-fii-orange mt-0.5"></i><span data-i18n="trust_stripe">Sichere Zahlung über Stripe.</span></div>
                             <div class="flex items-start gap-3"><i class="fa-solid fa-ticket text-fii-orange mt-0.5"></i><span data-i18n="trust_after_booking">Nach erfolgreicher Zahlung erhältst du deine Buchungsbestätigung per E-Mail mit den Buchungs- und Treffpunktdetails.</span></div>
@@ -1321,9 +1299,7 @@
                      class="mt-3 text-sm text-gray-600">
                     <span class="font-semibold" data-i18n="provider_label">Veranstalter:</span>
                     <span id="checkout-provider-name"></span>
-                    <p id="checkout-provider-legal" class="mt-1 text-xs text-gray-500 whitespace-pre-line"></p>
                 </div>
-                <p class="mt-2 text-xs leading-relaxed text-gray-500" data-i18n="operator_identity_notice">Operatorul platformei: [DENUMIREA JURIDICĂ COMPLETĂ], [FORMA JURIDICĂ], [ADRESA COMPLETĂ A SEDIULUI SOCIAL], CUI [CUI], Registrul Comerțului [NUMĂR ONRC], telefon [TELEFON DE CONTACT]. Acești substituenți vor fi înlocuiți cu date verificate înainte de lansarea comercială.</p>
 
             </div>
 
@@ -1468,15 +1444,12 @@
                         Die Zahlungsabwicklung erfolgt sicher über Stripe.
                     </p>
 
-                    <label class="mt-4 flex items-start gap-3 text-xs text-gray-700 leading-relaxed">
+                    <label class="mt-4 flex items-start gap-3 text-xs text-gray-600 leading-relaxed">
                         <input type="checkbox" id="legal-acceptance" required class="mt-0.5 h-4 w-4 rounded border-gray-300 text-fii-orange focus:ring-fii-orange">
                         <span data-i18n="legal_acceptance">
-                            Ich akzeptiere die AGB & Buchungsbedingungen sowie die für dieses Erlebnis geltenden Storno- und Rückerstattungsbedingungen.
+                            Ich akzeptiere die AGB & Buchungsbedingungen und die für dieses Erlebnis geltenden Storno- und Rückerstattungsbedingungen. Ich habe die Datenschutzerklärung gelesen.
                         </span>
                     </label>
-                    <p class="mt-2 text-xs text-gray-600 leading-relaxed" data-i18n="privacy_checkout_notice">
-                        Informationen zur Verarbeitung deiner personenbezogenen Daten findest du in unserer Datenschutzerklärung.
-                    </p>
 
                 </div>
 
@@ -1718,7 +1691,6 @@
                     Besondere Erlebnisse in Bukarest – kuratiert für Menschen,
                     für alle, die ihre Freizeit gerne besonders gestalten.
                 </p>
-                <p class="text-white/45 text-xs mt-4 leading-relaxed" data-i18n="operator_identity_notice">Operatorul platformei: [DENUMIREA JURIDICĂ COMPLETĂ], [FORMA JURIDICĂ], [ADRESA COMPLETĂ A SEDIULUI SOCIAL], CUI [CUI], Registrul Comerțului [NUMĂR ONRC], telefon [TELEFON DE CONTACT]. Datele vor fi completate din documentele oficiale înainte de activitatea comercială.</p>
 
             </div>
 
@@ -1777,7 +1749,7 @@
                 <div class="space-y-3 text-sm text-white/50">
 
                     <a
-                        href="/legal/date-identificare" onclick="openLegalPage('/legal/date-identificare'); return false;"
+                        href="/legal/impressum.html" onclick="openLegalPage('/legal/impressum.html'); return false;"
                         class="block hover:text-white"
                         data-i18n="imprint">
                         Impressum
@@ -1797,7 +1769,6 @@
 </a>
 
                     <a href="/legal/politica-cookie.html" class="block hover:text-white" data-i18n="cookies_link">Cookie-Richtlinie</a>
-                    <a href="/retragere-contract" class="block hover:text-white font-semibold" data-i18n="withdraw_contract">Retrageți-vă din contract aici</a>
                 </div>
 
             </div>
@@ -1805,10 +1776,10 @@
             <div>
                 <h4 class="font-bold mb-4">Pentru furnizori</h4>
                 <div class="space-y-3 text-sm text-white/50">
-                    <a href="/devino-partener" class="block hover:text-white font-semibold text-white">Devino partener afiliat</a>
-                    <a href="/inregistrare-furnizor" class="block hover:text-white">Devino furnizor</a>
-                    <a href="/autentificare-furnizor" class="block hover:text-white">Autentificare furnizor</a>
-                    <a href="/legal/termeni-furnizori" class="block hover:text-white">Termeni și condiții pentru furnizori</a>
+                    <a href="/partner-werden.html" class="block hover:text-white font-semibold text-white">Devino partener afiliat</a>
+                    <a href="/anbieter/register" class="block hover:text-white">Devino furnizor</a>
+                    <a href="/anbieter/login" class="block hover:text-white">Autentificare furnizor</a>
+                    <a href="/legal/anbieter-bedingungen.html" class="block hover:text-white">Termeni și condiții pentru furnizori</a>
                 </div>
             </div>
 
@@ -1859,7 +1830,6 @@ let selectedTourTime = '';
 let selectedDetailDate = '';
 
 let detailDatePickerInstance = null;
-let detailAvailabilityRequestId = 0;
 let datePickerInstance = null;
 
 let stripe = null;
@@ -2102,6 +2072,69 @@ const categoriesData = {
 
         items: [
 
+            {
+                id: "therme-vip",
+
+                badge: {
+                    de: "FiiViu Favorite",
+                    en: "FiiViu Favorite",
+                    ro: "Favoritul FiiViu"
+                },
+
+                title: {
+                    de: "Therme București – Relax Day",
+                    en: "Therme Bucharest – Relax Day",
+                    ro: "Therme București – Zi de Relaxare"
+                },
+
+                price: 55,
+
+                duration: {
+                    de: "Ganztägig",
+                    en: "Full day",
+                    ro: "Toată ziua"
+                },
+
+                availableTimes: [
+                    "09:00",
+                    "11:00",
+                    "13:00"
+                ],
+
+                img: "https://images.unsplash.com/photo-1540555700478-4be289fbecef?q=85&w=1000",
+
+                images: [
+                    "https://images.unsplash.com/photo-1540555700478-4be289fbecef?q=85&w=1200"
+                ],
+
+                desc: {
+                    de: "Ein ganzer Tag zum Abschalten. Genieße die Therme, warme Pools, Palmen und eine Auszeit vom Stadttrubel.",
+                    en: "A full day to switch off. Enjoy thermal pools, palm trees and a complete escape from the city.",
+                    ro: "O zi întreagă pentru relaxare. Bucură-te de piscine termale, palmieri și o evadare din agitația orașului."
+                },
+
+                highlights: {
+                    de: [
+                        "Therme-Eintritt",
+                        "Palm & Elysium",
+                        "Ganzer Tag Entspannung",
+                        "Perfekt nach Sightseeing"
+                    ],
+                    en: [
+                        "Therme entry",
+                        "Palm & Elysium",
+                        "Full day relaxation",
+                        "Perfect after sightseeing"
+                    ],
+                    ro: [
+                        "Acces Therme",
+                        "Palm & Elysium",
+                        "O zi întreagă de relaxare",
+                        "Perfect după sightseeing"
+                    ]
+                }
+            }
+
         ]
     },
 
@@ -2126,6 +2159,69 @@ const categoriesData = {
         },
 
         items: [
+
+            {
+                id: "night-out",
+
+                badge: {
+                    de: "Night Out",
+                    en: "Night Out",
+                    ro: "Night Out"
+                },
+
+                title: {
+                    de: "Bucharest Night Out",
+                    en: "Bucharest Night Out",
+                    ro: "Bucharest Night Out"
+                },
+
+                price: 75,
+
+                duration: {
+                    de: "4–5 Stunden",
+                    en: "4–5 hours",
+                    ro: "4–5 ore"
+                },
+
+                availableTimes: [
+                    "20:00",
+                    "21:00",
+                    "22:00"
+                ],
+
+                img: "https://images.unsplash.com/photo-1519671482749-fd09be7ccebf?q=85&w=1000",
+
+                images: [
+                    "https://images.unsplash.com/photo-1519671482749-fd09be7ccebf?q=85&w=1200"
+                ],
+
+                desc: {
+                    de: "Starte mit Drinks und entdecke anschließend einige der spannendsten Nightlife-Spots der Stadt.",
+                    en: "Start with drinks and discover some of the city's most exciting nightlife spots.",
+                    ro: "Începe cu câteva cocktailuri și descoperă apoi locurile de nightlife ale orașului."
+                },
+
+                highlights: {
+                    de: [
+                        "Lokale Empfehlungen",
+                        "Welcome Drink",
+                        "Nightlife Route",
+                        "Ideal für Gruppen"
+                    ],
+                    en: [
+                        "Local recommendations",
+                        "Welcome drink",
+                        "Nightlife route",
+                        "Perfect for groups"
+                    ],
+                    ro: [
+                        "Recomandări locale",
+                        "Welcome drink",
+                        "Traseu nightlife",
+                        "Ideal pentru grupuri"
+                    ]
+                }
+            }
 
         ]
     },
@@ -2239,6 +2335,69 @@ const categoriesData = {
         },
 
         items: [
+
+            {
+                id: "limo-night",
+
+                badge: {
+                    de: "Premium",
+                    en: "Premium",
+                    ro: "Premium"
+                },
+
+                title: {
+                    de: "Private Limousine Night",
+                    en: "Private Limousine Night",
+                    ro: "Private Limousine Night"
+                },
+
+                price: 150,
+
+                duration: {
+                    de: "1 Stunde",
+                    en: "1 hour",
+                    ro: "1 oră"
+                },
+
+                availableTimes: [
+                    "18:00",
+                    "20:00",
+                    "22:00"
+                ],
+
+                img: "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?q=85&w=1000",
+
+                images: [
+                    "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?q=85&w=1200"
+                ],
+
+                desc: {
+                    de: "Eine private Limousinenfahrt durch Bukarest. Perfekt für Geburtstage, Couples und besondere Nächte.",
+                    en: "A private limousine ride through Bucharest. Perfect for birthdays, couples and special nights.",
+                    ro: "O plimbare privată cu limuzina prin București. Perfectă pentru aniversări, cupluri și seri speciale."
+                },
+
+                highlights: {
+                    de: [
+                        "Private Limousine",
+                        "1 Stunde Fahrt",
+                        "Welcome Drink",
+                        "Perfekt für besondere Anlässe"
+                    ],
+                    en: [
+                        "Private limousine",
+                        "1 hour ride",
+                        "Welcome drink",
+                        "Perfect for special occasions"
+                    ],
+                    ro: [
+                        "Limuzină privată",
+                        "1 oră",
+                        "Welcome drink",
+                        "Perfect pentru ocazii speciale"
+                    ]
+                }
+            }
 
         ]
     },
@@ -2362,13 +2521,10 @@ const translations = {
         payment_split_body: "Bei der Buchung werden 20 % des Gesamtpreises online bezahlt. Die übrigen 80 % bezahlst du später direkt vor Ort beim Erlebnisanbieter – nicht jetzt online.",
         payment_note: "Die restlichen 80 % werden direkt vor Ort beim Erlebnisanbieter bezahlt.",
         pay_book: "Jetzt 20 % zahlen & verbindlich buchen",
-        legal_acceptance: 'Ich akzeptiere die <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">AGB &amp; Buchungsbedingungen</a> sowie die für dieses Erlebnis geltenden Storno- und Rückerstattungsbedingungen.',
-        privacy_checkout_notice: 'Informationen zur Verarbeitung deiner personenbezogenen Daten findest du in unserer <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Datenschutzerklärung</a>.',
+        legal_acceptance: 'Ich akzeptiere die <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">AGB &amp; Buchungsbedingungen</a> und die für dieses Erlebnis geltenden Storno- und Rückerstattungsbedingungen. Ich habe die <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Datenschutzerklärung</a> gelesen.',
         provider_notice: "Die Leistung wird vom jeweiligen Erlebnisanbieter erbracht. FiiViu vermittelt die Buchung.",
-        operator_identity_notice: "Plattformbetreiber: [VOLLSTÄNDIGER JURISTISCHER FIRMENNAME], [RECHTSFORM], Sitz [VOLLSTÄNDIGE EINGETRAGENE ANSCHRIFT], CUI [CUI], ONRC [NUMMER], USt-ID [FALLS ANWENDBAR], gesetzlicher Vertreter [NAME], CAEN Rev. 3 [TÄTIGKEITSCODES], Geschäftstelefon [GESCHÄFTSTELEFON], Genehmigungen [FALLS ANWENDBAR], E-Mail info@fiiviu.ro. Diese Platzhalter werden vor dem kommerziellen Start durch verifizierte Angaben ersetzt.",
         cancellation_notice: "Bei Stornierung mindestens 24 Stunden vorher wird die Onlinegebühr von 20 % erstattet. Bei späterer Stornierung bleibt sie bei FiiViu. Wenn der Anbieter storniert, erhältst du die 20 % vollständig zurück.",
         terms_link: "AGB & Buchungsbedingungen",
-        withdraw_contract: "Hier vom Vertrag zurücktreten",
         refund_link: "Storno & Rückerstattung",
         privacy_link: "Datenschutz",
         legal_required: "Bitte bestätige vor der Zahlung die Buchungsbedingungen.",
@@ -2485,14 +2641,11 @@ const translations = {
         payment_split_title: "Important: You only pay 20% now.",
         payment_split_body: "At the time of booking, 20% of the total price is paid online. The remaining 80% is paid later, directly to the experience provider in person – not online now.",
         payment_note: "The remaining 80% is paid directly to the experience provider in person.",
-        pay_book: "Pay 20% now – place binding order",
-        legal_acceptance: 'I accept the <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Terms &amp; Booking Conditions</a> and the cancellation and refund conditions applicable to this experience.',
-        privacy_checkout_notice: 'Information about how we process your personal data is available in our <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Privacy Policy</a>.',
+        pay_book: "Pay 20% now & confirm booking",
+        legal_acceptance: 'I accept the <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Terms &amp; Booking Conditions</a> and the cancellation and refund conditions applicable to this experience. I have read the <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Privacy Policy</a>.',
         provider_notice: "The service is provided by the respective experience provider. FiiViu acts as intermediary for the booking.",
-        operator_identity_notice: "Platform operator: [FULL LEGAL COMPANY NAME], [LEGAL FORM], registered office [FULL REGISTERED ADDRESS], CUI [CUI], ONRC [NUMBER], VAT ID [IF APPLICABLE], legal representative [NAME], CAEN Rev. 3 [ACTIVITY CODES], business telephone [BUSINESS TELEPHONE], authorisations [IF APPLICABLE], email info@fiiviu.ro. These placeholders will be replaced with verified details before commercial launch.",
         cancellation_notice: "Cancel at least 24 hours ahead for a refund of the 20% online fee. Later cancellations are non-refundable. If the provider cancels, the 20% is fully refunded.",
         terms_link: "Terms & Booking Conditions",
-        withdraw_contract: "Withdraw from your contract here",
         refund_link: "Cancellation & Refunds",
         privacy_link: "Privacy Policy",
         legal_required: "Please confirm the booking conditions before payment.",
@@ -2608,14 +2761,11 @@ const translations = {
         payment_split_title: "Important: Plătești doar 20% acum.",
         payment_split_body: "La rezervare plătești online 20% din prețul total. Restul de 80% îl plătești ulterior, direct operatorului experienței, la fața locului – nu online acum.",
         payment_note: "Restul de 80% se plătește direct operatorului experienței, la fața locului.",
-        pay_book: "Plătește 20% acum – comandă cu obligație de plată",
-        legal_acceptance: 'Accept <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Termenii și condițiile de rezervare</a> și condițiile de anulare și rambursare aplicabile acestei experiențe.',
-        privacy_checkout_notice: 'Informații despre prelucrarea datelor tale personale sunt disponibile în <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Politica de confidențialitate</a>.',
+        pay_book: "Plătește 20% acum și confirmă rezervarea",
+        legal_acceptance: 'Accept <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Termenii și condițiile de rezervare</a> și condițiile de anulare și rambursare aplicabile acestei experiențe. Am citit <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Politica de confidențialitate</a>.',
         provider_notice: "Serviciul este furnizat de operatorul experienței. FiiViu acționează ca intermediar al rezervării.",
-        operator_identity_notice: "Operatorul platformei: [DENUMIREA JURIDICĂ COMPLETĂ], [FORMA JURIDICĂ], sediul social [ADRESA COMPLETĂ ÎNREGISTRATĂ], CUI [CUI], ONRC [NUMĂR], cod TVA [DACĂ ESTE CAZUL], reprezentant legal [NUME], CAEN Rev. 3 [CODURI DE ACTIVITATE], telefon [TELEFON DE CONTACT], autorizații [DACĂ ESTE CAZUL], e-mail info@fiiviu.ro. Acești substituenți vor fi înlocuiți cu date oficiale verificate înainte de lansarea comercială.",
         cancellation_notice: "Dacă anulezi cu cel puțin 24 de ore înainte, primești înapoi taxa online de 20%. Anulările mai târzii nu sunt rambursabile. Dacă operatorul anulează, primești integral înapoi cei 20%.",
         terms_link: "Termeni și condiții",
-        withdraw_contract: "Retrageți-vă din contract aici",
         refund_link: "Anulare și rambursare",
         privacy_link: "Politica de confidențialitate",
         legal_required: "Confirmă condițiile de rezervare înainte de plată.",
@@ -2806,24 +2956,20 @@ function localizeOfferFallback(value, lang) {
 
 function normalizePublicCategory(value) {
     const category = String(value || "").trim().toLowerCase();
-    if (["explore", "city", "culture", "tours"].includes(category)) return "explore";
-    if (["adventure", "action", "action-adventure"].includes(category)) return "adventure";
-    if (["relax", "wellness", "beauty", "wellness-beauty"].includes(category)) return "relax";
-    if (category === "nightlife") return "nightlife";
-    if (["vip", "secret-menus"].includes(category)) return "vip";
-    if (category === "kids") return "explore";
-    return "explore";
+    if (["explore", "adventure", "action", "action-adventure"].includes(category)) return "action-adventure";
+    if (["relax", "wellness", "beauty", "wellness-beauty"].includes(category)) return "wellness-beauty";
+    if (["nightlife", "vip", "secret-menus", "kids"].includes(category)) return category;
+    return "action-adventure";
 }
 
 function mapPublicOffer(offer) {
     const categoryKey = normalizePublicCategory(offer.category);
     const title = String(offer.title || "FiiViu Erlebnis").trim();
     const description = String(offer.description || "").trim() || "Ein besonderes Erlebnis in Bukarest.";
-    const presentationKey = categoryKey === "adventure" ? "action-adventure" : categoryKey === "relax" ? "wellness-beauty" : categoryKey;
-    const fallbackImage = categoryFallbackImages[presentationKey] || categoryFallbackImages["action-adventure"];
+    const fallbackImage = categoryFallbackImages[categoryKey];
     const imageUrl = safeImageUrl(offer.image_url);
     const galleryUrls = String(offer.gallery_urls || "")
-        .split(/\r?\n|,/)
+        .split(/\\r?\\n|,/)
         .map(url => safeImageUrl(url))
         .filter(Boolean);
     const image = imageUrl || galleryUrls[0] || fallbackImage;
@@ -2834,19 +2980,8 @@ function mapPublicOffer(offer) {
         sourceOfferId: offer.source === "experience" ? "" : String(offer.id || ""),
         experienceId: offer.source === "experience" ? String(offer.experience_id || "") : "",
         providerRef: String(offer.provider_ref || ""),
-        testMode: Number(offer.test_mode) === 1,
         providerName: String(offer.provider_name || "").trim(),
-        providerLegal: {
-            companyName: String(offer.company_name || offer.provider_name || "").trim(),
-            address: [offer.registered_address, offer.registered_postal_code, offer.registered_city, offer.registered_country].filter(Boolean).join(", "),
-            phone: String(offer.business_phone || offer.phone || "").trim(),
-            email: String(offer.contact_email || "").trim(),
-            cui: String(offer.cui || "").trim(),
-            tradeRegisterNumber: String(offer.trade_register_number || "").trim(),
-            vatNumber: String(offer.vat_number || "").trim(),
-            verifiedTrader: String(offer.verification_status || "") === "verified" && Number(offer.trader_self_certified) === 1
-        },
-        badge: categoryBadges[presentationKey] || categoryBadges[categoryKey] || categoryBadges["action-adventure"],
+        badge: categoryBadges[categoryKey],
         // Never fall back to German content for an explicitly selected language.
         // Missing translations stay empty instead of silently mixing languages.
         title: {
@@ -2897,39 +3032,35 @@ function mapPublicOffer(offer) {
 }
 
 async function loadPublicOffers() {
-    // The API marks offers from not-yet-verified providers as test-only.
-    // They remain visible in the normal catalogue but cannot enter Stripe checkout.
-    const grouped = {
-        explore: [], relax: [], nightlife: [], adventure: [], vip: []
-    };
     try {
         const response = await fetch(PUBLIC_API_BASE + "/api/offers", {
             method: "GET",
-            headers: { "Accept": "application/json" },
-            cache: "no-store"
+            headers: { "Accept": "application/json" }
         });
-        if (!response.ok) {
-            console.error("FiiViu public catalogue request failed:", response.status);
-            return;
-        }
+        if (!response.ok) return;
+
         const data = await response.json();
-        if (!data || !Array.isArray(data.offers)) {
-            console.error("FiiViu public catalogue returned an invalid response.");
-            return;
-        }
-        data.offers.forEach(offer => {
+        const offers = Array.isArray(data.offers) ? data.offers : [];
+        if (!offers.length) return;
+
+        const grouped = {
+            "wellness-beauty": [], nightlife: [], "action-adventure": [],
+            "secret-menus": [], vip: [], kids: []
+        };
+
+        offers.forEach(offer => {
+            const item = mapPublicOffer(offer);
             const categoryKey = normalizePublicCategory(offer.category);
-            if (!grouped[categoryKey]) return;
-            grouped[categoryKey].push(mapPublicOffer(offer));
+            grouped[categoryKey].push(item);
         });
-        // Replace the bundled catalogue only after a valid API response has
-        // arrived. A network/API failure must never blank the customer's page.
+
         Object.keys(grouped).forEach(categoryKey => {
-            if (categoriesData[categoryKey]) categoriesData[categoryKey].items = grouped[categoryKey];
+            if (grouped[categoryKey].length) {
+                categoriesData[categoryKey].items = grouped[categoryKey];
+            }
         });
     } catch (error) {
-        // Preserve the last available catalogue if the public API is temporarily unavailable.
-        console.error("FiiViu public catalogue unavailable; keeping existing catalogue.", error);
+        // The existing built-in catalog remains the safe fallback.
     }
 }
 
@@ -2939,7 +3070,7 @@ async function loadPublicOffers() {
 
 function applyInitialQueryRoute() {
     const params = new URLSearchParams(window.location.search);
-    const requestedLanguage = params.get("lang") || "ro";
+    const requestedLanguage = params.get("lang") || "en";
     const requestedCategory = params.get("category");
 
     if (["de", "en", "ro"].includes(requestedLanguage)) {
@@ -2984,14 +3115,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     await loadPublicOffers();
 
     renderFeatured();
-
-    // A visitor can open a category while the public offers request is still
-    // pending. Re-render that already-open category after the catalogue loads,
-    // otherwise it stays stuck on the empty state shown before the request.
-    const categoryView = document.getElementById("category-view");
-    if (categoryView && !categoryView.classList.contains("hidden") && currentCategoryKey) {
-        showCategory(currentCategoryKey, { pushHistory: false });
-    }
 
     // Re-bind in case a future render replaces the category cards.
     bindCategoryCards();
@@ -3171,15 +3294,20 @@ function scrollToMoments() {
 
 function getFeaturedItems() {
 
-    // The homepage must show the actual catalogue, including test-only offers.
-    // Keep the same category order as the normal navigation, but include every
-    // currently loaded offer rather than only the first item from three groups.
-    return ["explore", "relax", "nightlife", "adventure", "vip"].flatMap(categoryKey =>
-        (categoriesData?.[categoryKey]?.items || []).map(item => ({
-            item,
-            category: categoryKey
-        }))
-    );
+    return [
+        {
+            item: categoriesData?.explore?.items?.[0],
+            category: "explore"
+        },
+        {
+            item: categoriesData?.relax?.items?.[0],
+            category: "relax"
+        },
+        {
+            item: categoriesData?.nightlife?.items?.[0],
+            category: "nightlife"
+        }
+    ].filter(featured => featured.item);
 
 }
 
@@ -3192,29 +3320,16 @@ function renderFeatured() {
 
     container.innerHTML = "";
 
-    const featuredRanking = document.getElementById("featured-ranking-disclosure");
-    if (featuredRanking) {
-        featuredRanking.textContent = currentLang === "ro"
-            ? "Cardurile evidențiate ale categoriilor sunt prezentate într-o ordine fixă; nu există plasări plătite."
-            : currentLang === "en"
-                ? "Featured category cards are displayed in a fixed order; there are no paid placements."
-                : "Hervorgehobene Kategorie-Karten werden in fester Reihenfolge angezeigt; es gibt keine bezahlten Platzierungen.";
-    }
-    const featuredItems = getFeaturedItems();
-    featuredItems.forEach(featured => {
-        const card = createExperienceCard(featured.item, featured.category);
+    getFeaturedItems().forEach(featured => {
+
+        const card = createExperienceCard(
+            featured.item,
+            featured.category
+        );
+
         container.appendChild(card);
+
     });
-    if (!featuredItems.length) {
-        const empty = document.createElement("p");
-        empty.className = "col-span-full text-center text-sm text-gray-500 py-8";
-        empty.textContent = currentLang === "ro"
-            ? "Ofertele disponibile, inclusiv cele marcate TEST, vor apărea aici."
-            : currentLang === "en"
-                ? "Available offers, including TEST offers, will appear here."
-                : "Verfügbare Angebote – auch TEST-Angebote – erscheinen hier.";
-        container.appendChild(empty);
-    }
 
 }
 
@@ -3230,14 +3345,6 @@ function showCategory(categoryKey, { pushHistory = true } = {}) {
     if (!category) return;
 
     currentCategoryKey = categoryKey;
-    const rankingDisclosure = document.getElementById("ranking-disclosure");
-    if (rankingDisclosure) {
-        rankingDisclosure.textContent = currentLang === "ro"
-            ? "Ordinea listelor publice urmează identificatorul intern al ofertei/experienței, descrescător. Nu există poziții plătite sau scoruri ponderate de relevanță, preț, calitate ori cerere."
-            : currentLang === "en"
-                ? "Public lists follow the internal offer/experience ID in descending order. There are no paid placements or weighted relevance, price, quality or demand scores."
-                : "Öffentliche Listen folgen der internen Angebots-/Erlebnis-ID in absteigender Reihenfolge. Es gibt keine bezahlten Platzierungen und keine gewichteten Relevanz-, Preis-, Qualitäts- oder Nachfrage-Scores.";
-    }
 
     document.getElementById("category-eyebrow").innerText =
         category.eyebrow[currentLang] || category.eyebrow.de;
@@ -3253,19 +3360,15 @@ function showCategory(categoryKey, { pushHistory = true } = {}) {
     grid.innerHTML = "";
 
     category.items.forEach(item => {
-        const card = createExperienceCard(item, categoryKey);
+
+        const card = createExperienceCard(
+            item,
+            categoryKey
+        );
+
         grid.appendChild(card);
+
     });
-    if (!category.items.length) {
-        const empty = document.createElement("p");
-        empty.className = "col-span-full text-center text-sm text-gray-500 py-10";
-        empty.textContent = currentLang === "ro"
-            ? "Nu există încă oferte verificate disponibile în această categorie."
-            : currentLang === "en"
-                ? "There are no verified offers available in this category yet."
-                : "In dieser Kategorie sind derzeit keine verifizierten Angebote verfügbar.";
-        grid.appendChild(empty);
-    }
 
     showView("category-view");
 
@@ -3291,9 +3394,8 @@ function createExperienceCard(item, categoryKey) {
     const title =
         item.title[currentLang] || "";
 
-    const badge = item.testMode
-        ? (currentLang === "ro" ? "TEST · Neverificat" : currentLang === "en" ? "TEST · Not verified" : "TEST · Noch nicht verifiziert")
-        : (item.badge[currentLang] || item.badge.de);
+    const badge =
+        item.badge[currentLang] || item.badge.de;
 
     const duration =
         item.duration[currentLang] || "";
@@ -3384,73 +3486,35 @@ async function refreshDetailAvailability(item){
     const box=document.getElementById("detail-availability");
     const bookButton=document.getElementById("detail-book-btn");
     if(!box||!bookButton)return;
-
-    const requestId=++detailAvailabilityRequestId;
-    const timeButtons=[...document.querySelectorAll(".time-slot-btn")];
-    const setBookingDisabled=(disabled)=>{
-        bookButton.disabled=disabled;
-        bookButton.classList.toggle("opacity-50",disabled);
-        bookButton.classList.toggle("cursor-not-allowed",disabled);
-    };
-    const setTimeButtonsDisabled=(disabled)=>{
-        timeButtons.forEach(button=>{
-            button.disabled=disabled;
-            button.classList.toggle("opacity-40",disabled);
-            button.classList.toggle("cursor-not-allowed",disabled);
-        });
-    };
-    const message=(de,en,ro)=>currentLang==="de"?de:currentLang==="ro"?ro:en;
-
     box.textContent="";
-    if(!item||!/^\d{4}-\d{2}-\d{2}$/.test(String(selectedDetailDate||""))){
-        setBookingDisabled(true);
-        setTimeButtonsDisabled(true);
-        return;
-    }
+    bookButton.disabled=false;
+    bookButton.classList.remove("opacity-50","cursor-not-allowed");
+    if(!item)return;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(String(selectedDetailDate||"")))return;
 
     const isOffer=String(item.id||"").startsWith("offer-");
     const experienceId=String(item.experienceId||"").trim();
-    if(!isOffer&&!experienceId){
-        setBookingDisabled(true);
-        setTimeButtonsDisabled(true);
-        box.textContent=message("Verfügbarkeit kann nicht geprüft werden.","Availability cannot be verified.","Disponibilitatea nu poate fi verificată.");
-        return;
-    }
+    if(!isOffer&&!experienceId)return;
 
-    setBookingDisabled(true);
-    setTimeButtonsDisabled(true);
-    box.textContent=message("Verfügbarkeit wird geprüft…","Checking availability…","Se verifică disponibilitatea…");
-
+    box.textContent=currentLang==="de"?"Verfügbarkeit wird geprüft…":currentLang==="ro"?"Se verifică disponibilitatea…":"Checking availability…";
     try{
-        const params=new URLSearchParams({date:String(selectedDetailDate)});
+        const params=new URLSearchParams({date:String(selectedDetailDate),time:String(selectedTourTime)});
         if(isOffer)params.set("offerId",String(item.id).slice(6));
         else params.set("experienceId",experienceId);
 
         const response=await fetch("/api/offer-availability?"+params.toString(),{cache:"no-store"});
         const data=await response.json().catch(()=>({}));
         if(!response.ok)throw new Error(data.error||"Availability check failed");
-        if(requestId!==detailAvailabilityRequestId)return;
-
-        if(data.available===false){
-            setTimeButtonsDisabled(true);
-            setBookingDisabled(true);
-            box.textContent=message(
-                "Dieses Erlebnis ist an dem gewählten Tag nicht verfügbar.",
-                "This experience is not available on the selected date.",
-                "Această experiență nu este disponibilă în ziua selectată."
-            );
-            return;
-        }
 
         const slots=data.slots&&typeof data.slots==="object"?data.slots:{};
-        const guestCount=Math.max(1,Number(document.getElementById("detail-guest-count")?.value||1));
-        timeButtons.forEach(button=>{
+        document.querySelectorAll(".time-slot-btn").forEach(button=>{
             const time=String(button.dataset.time||"").trim();
             const key=Object.keys(slots).find(k=>normalizeCapacityTime(k)===normalizeCapacityTime(time));
             const slot=key?slots[key]:null;
-            const hasFiniteCapacity=slot&&slot.remaining!==null&&slot.remaining!==undefined&&Number.isFinite(Number(slot.remaining));
-            const insufficientCapacity=hasFiniteCapacity&&guestCount>Number(slot.remaining);
-            const unavailable=!slot||Boolean(slot.soldOut)||insufficientCapacity;
+            const soldOut=Boolean(slot?.soldOut);
+            const guestCount=Math.max(1,Number(document.getElementById("detail-guest-count")?.value||1));
+            const insufficientCapacity=Number.isFinite(Number(slot?.remaining)) && guestCount>Number(slot.remaining);
+            const unavailable=soldOut||insufficientCapacity;
             button.disabled=unavailable;
             button.classList.toggle("opacity-40",unavailable);
             button.classList.toggle("cursor-not-allowed",unavailable);
@@ -3458,39 +3522,30 @@ async function refreshDetailAvailability(item){
 
         const selectedKey=Object.keys(slots).find(k=>normalizeCapacityTime(k)===normalizeCapacityTime(selectedTourTime));
         const selectedSlot=selectedKey?slots[selectedKey]:null;
-        if(!selectedSlot){
-            setBookingDisabled(true);
-            box.textContent=message("Diese Uhrzeit ist an diesem Tag nicht verfügbar.","This time is not available on this date.","Această oră nu este disponibilă în această zi.");
-            return;
-        }
-
-        const hasFiniteCapacity=selectedSlot.remaining!==null&&selectedSlot.remaining!==undefined&&Number.isFinite(Number(selectedSlot.remaining));
-        if(hasFiniteCapacity){
-            const remaining=Number(selectedSlot.remaining);
-            if(remaining<=0){
-                setBookingDisabled(true);
-                box.textContent=message("Dieser Termin ist ausgebucht.","This time slot is sold out.","Acest interval este epuizat.");
-            }else if(guestCount>remaining){
-                setBookingDisabled(true);
-                box.textContent=message("Nur noch "+remaining+" Plätze verfügbar.","Only "+remaining+" spots are available.","Mai sunt disponibile doar "+remaining+" locuri.");
+        if(selectedSlot&&Number.isFinite(Number(selectedSlot.remaining))){
+            const n=Number(selectedSlot.remaining);
+            const guestCount=Math.max(1,Number(document.getElementById("detail-guest-count")?.value||1));
+            if(n<=0){
+                box.textContent=currentLang==="de"?"Dieser Termin ist ausgebucht.":currentLang==="ro"?"Acest interval este epuizat.":"This time slot is sold out.";
+                bookButton.disabled=true;
+                bookButton.classList.add("opacity-50","cursor-not-allowed");
+            }else if(guestCount>n){
+                box.textContent=currentLang==="de"?"Nur noch "+n+" Plätze verfügbar.":currentLang==="ro"?"Mai sunt disponibile doar "+n+" locuri.":"Only "+n+" spots are available.";
+                bookButton.disabled=true;
+                bookButton.classList.add("opacity-50","cursor-not-allowed");
             }else{
-                setBookingDisabled(false);
-                box.textContent=message(remaining+" Plätze für diesen Termin verfügbar",remaining+" spots available for this time slot",remaining+" locuri disponibile pentru acest interval");
+                box.textContent=currentLang==="de"?n+" Plätze für diesen Termin verfügbar":currentLang==="ro"?n+" locuri disponibile pentru acest interval":n+" spots available for this time slot";
+                bookButton.disabled=false;
+                bookButton.classList.remove("opacity-50","cursor-not-allowed");
             }
         }else{
-            setBookingDisabled(false);
             box.textContent="";
+            bookButton.disabled=false;
+            bookButton.classList.remove("opacity-50","cursor-not-allowed");
         }
     }catch(error){
-        if(requestId!==detailAvailabilityRequestId)return;
         console.error("FiiViu availability check failed",error);
-        setTimeButtonsDisabled(true);
-        setBookingDisabled(true);
-        box.textContent=message(
-            "Verfügbarkeit konnte nicht geprüft werden. Bitte wähle das Datum erneut.",
-            "Availability could not be verified. Please select the date again.",
-            "Disponibilitatea nu a putut fi verificată. Selectați din nou data."
-        );
+        box.textContent="";
     }
 }
 
@@ -3534,24 +3589,6 @@ function showDetail(categoryKey, itemId, { pushHistory = true } = {}) {
             ? (currentLang === "ro" ? "Furnizor: " : currentLang === "en" ? "Provider: " : "Anbieter: ") + detailProviderName
             : "";
         detailProviderEl.classList.toggle("hidden", !detailProviderName);
-
-        const legal = item.providerLegal || {};
-        const legalLines = [
-            legal.verifiedTrader ? (currentLang === "ro" ? "Furnizor profesionist (comerciant)" : currentLang === "en" ? "Professional provider (trader)" : "Gewerblicher Anbieter (Unternehmer)") : "",
-            legal.companyName,
-            legal.address,
-            legal.phone ? (currentLang === "ro" ? "Telefon: " : currentLang === "en" ? "Phone: " : "Telefon: ") + legal.phone : "",
-            legal.email ? "E-Mail: " + legal.email : "",
-            legal.cui ? "CUI: " + legal.cui : "",
-            legal.tradeRegisterNumber ? (currentLang === "ro" ? "Registrul Comerțului: " : currentLang === "en" ? "Trade Register: " : "Handelsregister: ") + legal.tradeRegisterNumber : "",
-            legal.vatNumber ? "TVA: " + legal.vatNumber : ""
-        ].filter(Boolean);
-        const legalEl = document.getElementById("detail-provider-legal");
-        if (legalEl) {
-            legalEl.textContent = legalLines.join("\\n");
-            legalEl.classList.toggle("hidden", legalLines.length === 0);
-        }
-
     }
 
     document.getElementById("detail-price").innerText =
@@ -3571,7 +3608,7 @@ function showDetail(categoryKey, itemId, { pushHistory = true } = {}) {
     const instructions = item.meetingInstructions && (item.meetingInstructions[currentLang] || "") || "";
     const arrival = Number.isFinite(Number(item.arrivalMinutesBefore)) ? Number(item.arrivalMinutesBefore) : null;
     meetingRow.classList.toggle("hidden", !fullMeetingPoint);
-    arrivalRow.classList.toggle("hidden", !(arrival !== null && arrival > 0));
+    arrivalRow.classList.toggle("hidden", !(arrival !== null && arrival >= 0));
     instructionsRow.classList.toggle("hidden", !instructions);
     document.getElementById("detail-meeting-point").innerText = fullMeetingPoint;
     document.getElementById("detail-arrival-before").innerText = arrival !== null && arrival >= 0 ? String(arrival) + " " + (translations[currentLang].minutes_before || "minutes before start") : "";
@@ -4111,49 +4148,6 @@ function proceedToCheckout({ pushHistory = true } = {}) {
     }
 
     checkoutProviderEl?.classList.toggle("hidden", !checkoutProviderName);
-    const testNoticeId = "checkout-test-mode-notice";
-    let testNotice = document.getElementById(testNoticeId);
-    if (item.testMode) {
-        if (!testNotice) {
-            testNotice = document.createElement("div");
-            testNotice.id = testNoticeId;
-            testNotice.className = "mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-900";
-            const submit = document.getElementById("submit-btn");
-            submit?.parentNode?.insertBefore(testNotice, submit);
-        }
-        testNotice.textContent = currentLang === "ro"
-            ? "MOD TEST: furnizorul nu este încă verificat. Poți parcurge formularul, dar nu se creează o rezervare reală și nu se efectuează nicio plată."
-            : currentLang === "en"
-                ? "TEST MODE: this provider is not verified yet. You can complete the form, but no real booking is created and no payment is taken."
-                : "TESTMODUS: Dieser Anbieter ist noch nicht verifiziert. Du kannst das Formular durchspielen, aber es wird keine echte Buchung angelegt und keine Zahlung ausgelöst.";
-        testNotice.classList.remove("hidden");
-    } else if (testNotice) {
-        testNotice.classList.add("hidden");
-    }
-    const submitLabel = document.querySelector("#submit-btn [data-i18n='pay_book']");
-    if (submitLabel) submitLabel.textContent = item.testMode
-        ? (currentLang === "ro" ? "Simulează rezervarea" : currentLang === "en" ? "Simulate booking" : "Testbuchung simulieren")
-        : (translations[currentLang].pay_book || "Sicher buchen");
-    const paymentElementContainer = document.getElementById("payment-element");
-    if (paymentElementContainer) paymentElementContainer.classList.toggle("hidden", !!item.testMode);
-    document.querySelector("[data-i18n='payment_note']")?.classList.toggle("hidden", !!item.testMode);
-    document.querySelector("[data-i18n='payment_split_title']")?.parentElement?.classList.toggle("hidden", !!item.testMode);
-    const checkoutProviderLegalEl = document.getElementById("checkout-provider-legal");
-    if (checkoutProviderLegalEl) {
-        const legal = item.providerLegal || {};
-        const lines = [
-            legal.verifiedTrader ? (currentLang === "ro" ? "Furnizor profesionist (comerciant)" : currentLang === "en" ? "Professional provider (trader)" : "Gewerblicher Anbieter (Unternehmer)") : "",
-            legal.companyName,
-            legal.address,
-            legal.phone ? "Phone / Telefon: " + legal.phone : "",
-            legal.email ? "E-Mail: " + legal.email : "",
-            legal.cui ? "CUI: " + legal.cui : "",
-            legal.tradeRegisterNumber ? "Trade Register / Registrul Comerțului: " + legal.tradeRegisterNumber : "",
-            legal.vatNumber ? "VAT / TVA: " + legal.vatNumber : ""
-        ].filter(Boolean);
-        checkoutProviderLegalEl.textContent = lines.join("\\n");
-    }
-
 
     document.getElementById("checkout-summary-title").innerText =
         title;
@@ -4436,25 +4430,6 @@ async function processBooking(event) {
         throw new Error("Das ausgewählte Erlebnis konnte nicht geladen werden. Bitte zurückgehen und erneut auswählen.");
     }
 
-    if (item.testMode) {
-        const testReference = "TEST-" + Date.now().toString(36).toUpperCase();
-        const result = [
-            currentLang === "ro" ? "SIMULARE REUȘITĂ — NU ESTE O REZERVARE REALĂ" : currentLang === "en" ? "TEST COMPLETED — THIS IS NOT A REAL BOOKING" : "TEST ERFOLGREICH — KEINE ECHTE BUCHUNG",
-            (currentLang === "ro" ? "Referință: " : currentLang === "en" ? "Reference: " : "Testreferenz: ") + testReference,
-            (currentLang === "ro" ? "Experiență: " : currentLang === "en" ? "Experience: " : "Erlebnis: ") + tourName,
-            (currentLang === "ro" ? "Dată și oră: " : currentLang === "en" ? "Date and time: " : "Termin: ") + date + " · " + time,
-            (currentLang === "ro" ? "Persoane: " : currentLang === "en" ? "Guests: " : "Personen: ") + guests,
-            currentLang === "ro" ? "Datele nu au fost trimise sau salvate. Nu s-a creat nicio rezervare și nu s-a efectuat nicio plată." :
-            currentLang === "en" ? "The details were not sent or saved. No booking was created and no payment was taken." :
-            "Die Angaben wurden nicht übertragen oder gespeichert. Es wurde keine Buchung angelegt und keine Zahlung ausgelöst."
-        ].join("\\n");
-        cardErrors.style.whiteSpace = "pre-line";
-        cardErrors.style.color = "#8a4b08";
-        cardErrors.textContent = result;
-        submitButton.disabled = false;
-        submitButton.innerHTML = currentLang === "ro" ? "Simulare finalizată" : currentLang === "en" ? "Test completed" : "Test abgeschlossen";
-        return;
-    }
 
     const bookingId =
         "FV-" +
@@ -4521,20 +4496,10 @@ async function processBooking(event) {
 
         const paymentData = pendingPaymentData;
         const bookingContext = pendingBookingContext;
-        if (!paymentData || !bookingContext || !stripeElements || !paymentElement) {
-            throw new Error("Die Zahlungssitzung ist nicht mehr verfügbar. Bitte lade die Seite neu und starte die Buchung erneut.");
-        }
-
-        // Validate the selected payment method and billing details before confirmation.
-        const { error: submitError } = await stripeElements.submit();
-        if (submitError) {
-            throw new Error(submitError.message || "Bitte prüfe deine Zahlungsdaten.");
-        }
-
         const paymentResult = await stripe.confirmPayment({
             elements: stripeElements,
             confirmParams: {
-                return_url: window.location.origin + "/payment-return.html",
+                return_url: window.location.href,
                 payment_method_data: {
                     billing_details: { name: bookingContext.name, email: bookingContext.email }
                 }
