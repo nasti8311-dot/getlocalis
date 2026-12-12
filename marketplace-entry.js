@@ -98,68 +98,21 @@ async function handlePublicOffers(request,env){
   if(!env.DB)return json({offers:[]});
   try{
     await ensureExperiencesTable(env);
-    await ensureOffersTable(env);
-    const legacy=await env.DB.prepare("SELECT o.id,p.name AS provider_name,o.title,o.title_en,o.title_ro,o.description,o.description_en,o.description_ro,o.price_cents,o.currency,o.capacity,o.available_times,o.meeting_point_name,o.meeting_point_name_en,o.meeting_point_name_ro,o.meeting_address,o.meeting_city,o.meeting_country,o.meeting_instructions,o.meeting_instructions_en,o.meeting_instructions_ro,o.arrival_minutes_before,o.category,o.image_url,o.gallery_urls,o.duration,o.guide_language,o.pay_on_site_card,o.pay_on_site_cash,o.active,CASE WHEN p.verification_status='verified' AND p.trader_self_certified=1 AND trim(COALESCE(p.contact_email,''))<>'' THEN 0 ELSE 1 END AS test_mode FROM offers o INNER JOIN providers p ON p.provider_ref=o.provider_ref AND p.active=1 WHERE o.active=1 ORDER BY o.id DESC").all();
-    const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_name,p.name AS matched_provider_name,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status,CASE WHEN p.verification_status='verified' AND p.trader_self_certified=1 AND trim(COALESCE(p.contact_email,''))<>'' THEN 0 ELSE 1 END AS test_mode FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published' ORDER BY e.id DESC").all();
-    const blockedTourTitle = title => /old[ -]?town story walk|turul cu povești al centrului vechi|bucharest bike story/i.test(String(title||""));
-    const legacyOffers=(legacy.results||[]).filter(x=>!blockedTourTitle(x.title)).map(x=>({...x,source:"offer"}));
-    for (const offer of legacyOffers) {
-      if (!translationFieldsNeedRefresh(offer)) continue;
-      try {
-        const translated = await translateOfferFields(offer, { refreshStale: true });
-        await env.DB.prepare("UPDATE offers SET title_en=?,title_ro=?,description_en=?,description_ro=?,meeting_point_name_en=?,meeting_point_name_ro=?,meeting_instructions_en=?,meeting_instructions_ro=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind(translated.titleEn,translated.titleRo,translated.descriptionEn,translated.descriptionRo,translated.meetingPointNameEn,translated.meetingPointNameRo,translated.meetingInstructionsEn,translated.meetingInstructionsRo,offer.id).run();
-        Object.assign(offer, {
-          title_en: translated.titleEn,
-          title_ro: translated.titleRo,
-          description_en: translated.descriptionEn,
-          description_ro: translated.descriptionRo,
-          meeting_point_name_en: translated.meetingPointNameEn,
-          meeting_point_name_ro: translated.meetingPointNameRo,
-          meeting_instructions_en: translated.meetingInstructionsEn,
-          meeting_instructions_ro: translated.meetingInstructionsRo
-        });
-      } catch (error) {
-        console.error("FiiViu public offer translation failed", error);
-      }
-    }
-    const providerExperiences=[];
-    for (const x of (experiences.results||[])) {
-      if (["old-town-walk","bike-bucharest"].includes(String(x.experience_id||"").toLowerCase()) || blockedTourTitle(x.title)) continue;
-      const offerLike={
-        title:x.title,title_en:x.title_en,title_ro:x.title_ro,
-        description:x.description||"",description_en:x.description_en,description_ro:x.description_ro,
-        meeting_point_name:x.meeting_point_name||"",meeting_point_name_en:x.meeting_point_name_en,meeting_point_name_ro:x.meeting_point_name_ro,
-        meeting_instructions:x.meeting_instructions||"",meeting_instructions_en:x.meeting_instructions_en,meeting_instructions_ro:x.meeting_instructions_ro
-      };
-      if (translationFieldsNeedRefresh(offerLike)) {
-        try {
-          const translated=await translateOfferFields(offerLike,{refreshStale:true});
-          await env.DB.prepare("UPDATE experiences SET title_en=?,title_ro=?,description_en=?,description_ro=?,meeting_point_name_en=?,meeting_point_name_ro=?,meeting_instructions_en=?,meeting_instructions_ro=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-            .bind(translated.titleEn,translated.titleRo,translated.descriptionEn,translated.descriptionRo,translated.meetingPointNameEn,translated.meetingPointNameRo,translated.meetingInstructionsEn,translated.meetingInstructionsRo,x.id).run();
-          Object.assign(x,{
-            title_en:translated.titleEn,title_ro:translated.titleRo,
-            description_en:translated.descriptionEn,description_ro:translated.descriptionRo,
-            meeting_point_name_en:translated.meetingPointNameEn,meeting_point_name_ro:translated.meetingPointNameRo,
-            meeting_instructions_en:translated.meetingInstructionsEn,meeting_instructions_ro:translated.meetingInstructionsRo
-          });
-        } catch (error) {
-          console.error("FiiViu public experience translation failed", error);
-        }
-      }
-      providerExperiences.push({
-        id:x.id,experience_id:x.experience_id,provider_ref:"",provider_name:x.matched_provider_name||x.provider_name||"",test_mode:Number(x.test_mode||0),
-        title:x.title,title_en:x.title_en||"",title_ro:x.title_ro||"",
-        description:x.description||"",description_en:x.description_en||"",description_ro:x.description_ro||"",
-        price_cents:x.price_cents,currency:x.currency||"eur",duration:"",guide_language:"",available_times:x.available_times||"",
-        meeting_point_name:x.meeting_point_name||"",meeting_point_name_en:x.meeting_point_name_en||"",meeting_point_name_ro:x.meeting_point_name_ro||"",
-        meeting_address:x.meeting_address||"",meeting_city:x.meeting_city||"",meeting_country:x.meeting_country||"",
-        meeting_instructions:x.meeting_instructions||"",meeting_instructions_en:x.meeting_instructions_en||"",meeting_instructions_ro:x.meeting_instructions_ro||"",
-        arrival_minutes_before:x.arrival_minutes_before,category:x.category||"explore",image_url:x.image_url||"",
-        gallery_urls:x.gallery_urls||"",pay_on_site_card:0,pay_on_site_cash:0,active:1,source:"experience"
-      });
-    }
-    return json({offers:[...legacyOffers,...providerExperiences]});
+    // Public catalogue: only provider-managed experiences. The legacy offers
+    // table contains stale/imported records and is not the current catalogue.
+    const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_name,p.name AS matched_provider_name,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status,CASE WHEN p.verification_status='verified' AND p.trader_self_certified=1 AND trim(COALESCE(p.contact_email,''))<>'' THEN 0 ELSE 1 END AS test_mode FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published' AND lower(e.experience_id) NOT IN ('old-town-walk','bike-bucharest','therme-vip','night-out','kart-grand-prix') ORDER BY e.id DESC").all();
+    const offers=(experiences.results||[]).map(x=>({
+      id:x.id,experience_id:x.experience_id,provider_ref:"",provider_name:x.matched_provider_name||x.provider_name||"",test_mode:Number(x.test_mode||0),
+      title:x.title,title_en:x.title_en||"",title_ro:x.title_ro||"",
+      description:x.description||"",description_en:x.description_en||"",description_ro:x.description_ro||"",
+      price_cents:x.price_cents,currency:x.currency||"eur",duration:"",guide_language:"",available_times:x.available_times||"",
+      meeting_point_name:x.meeting_point_name||"",meeting_point_name_en:x.meeting_point_name_en||"",meeting_point_name_ro:x.meeting_point_name_ro||"",
+      meeting_address:x.meeting_address||"",meeting_city:x.meeting_city||"",meeting_country:x.meeting_country||"",
+      meeting_instructions:x.meeting_instructions||"",meeting_instructions_en:x.meeting_instructions_en||"",meeting_instructions_ro:x.meeting_instructions_ro||"",
+      arrival_minutes_before:x.arrival_minutes_before,category:x.category||"explore",image_url:x.image_url||"",
+      gallery_urls:x.gallery_urls||"",pay_on_site_card:0,pay_on_site_cash:0,active:1,source:"experience"
+    }));
+    return json({offers});
   }catch(error){return json({offers:[],error:error?.message||"Catalog failed"});}
 }
 

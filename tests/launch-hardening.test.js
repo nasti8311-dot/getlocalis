@@ -1733,7 +1733,7 @@ test("admin provider directory is authenticated and verification decisions are a
   }
 });
 
-test("public catalogue restores existing offers on the normal site and marks unverified providers as test-only", () => {
+test("public catalogue uses only published provider experiences and marks unverified providers as test-only", () => {
   const home = read("index.html");
   const marketplace = read("marketplace-entry.js");
   assert.match(home, /The API marks offers from not-yet-verified providers as test-only/);
@@ -1787,7 +1787,10 @@ test("public catalog never selects private provider phone or registration detail
   assert.equal(publicCatalog.includes("p.business_phone"), false);
   assert.equal(publicCatalog.includes("p.contact_email AS"), false);
   assert.equal(publicCatalog.includes("p.registered_address"), false);
+  assert.match(publicCatalog, /FROM experiences e/);
+  assert.match(publicCatalog, /e\.status='published'/);
+  assert.match(publicCatalog, /old-town-walk.*bike-bucharest.*therme-vip.*night-out.*kart-grand-prix/);
+  assert.doesNotMatch(publicCatalog, /FROM offers o|legacyOffers|source:"offer"/);
   assert.match(publicCatalog, /AS test_mode/);
-  assert.match(publicCatalog, /o\.guide_language/);
   assert.match(publicCatalog, /duration:"",guide_language:""/);
 });
