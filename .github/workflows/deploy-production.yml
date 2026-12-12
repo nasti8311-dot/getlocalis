@@ -264,6 +264,11 @@ jobs:
                 echo "Provider terms page is unavailable or missing 20/80 terms (HTTP $provider_terms_status)."
                 exit 1
               fi
+              affiliate_terms_status="$(curl --silent --show-error --location --max-time 20 -o /tmp/affiliate-terms.html -w '%{http_code}' https://fiiviu.ro/legal/termeni-afiliere)"
+              if [ "$affiliate_terms_status" != "200" ] || ! grep -qi "Affiliate Partner Agreement" /tmp/affiliate-terms.html; then
+                echo "Affiliate terms page is unavailable or does not contain the agreement (HTTP $affiliate_terms_status)."
+                exit 1
+              fi
               flyer_status="$(curl --silent --show-error --location --max-time 20 -D /tmp/provider-flyer.headers -o /tmp/provider-flyer.png -w '%{http_code}' https://fiiviu.ro/assets/fiiviu-anbieter-flyer-neu.png)"
               if [ "$flyer_status" != "200" ] || ! grep -qi 'content-type: image/png' /tmp/provider-flyer.headers || [ ! -s /tmp/provider-flyer.png ]; then
                 echo "Provider flyer image is missing or not served as PNG (HTTP $flyer_status)."
