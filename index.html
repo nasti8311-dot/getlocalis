@@ -507,6 +507,18 @@
     </noscript>
     <link rel="stylesheet" href="/assets/css/fiiviu-design-system.css">
     <link rel="stylesheet" href="/assets/css/fiiviu-home.css">
+
+    <style id="mobile-home-hero-cleanup">
+        @media (max-width: 767px) {
+            /* On mobile the hero image is rendered only by ::before. */
+            #home-view .hero-bg.fii-home-hero {
+                background-image: none !important;
+            }
+            #home-view .fii-home-hero__discovery {
+                display: none !important;
+            }
+        }
+    </style>
 </head>
 
 <body class="text-fii-black font-sans min-h-screen flex flex-col">
