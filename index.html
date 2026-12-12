@@ -2899,7 +2899,6 @@ function mapPublicOffer(offer) {
 async function loadPublicOffers() {
     // The API marks offers from not-yet-verified providers as test-only.
     // They remain visible in the normal catalogue but cannot enter Stripe checkout.
-    Object.values(categoriesData).forEach(category => { category.items = []; });
     const grouped = {
         explore: [], relax: [], nightlife: [], adventure: [], vip: []
     };
@@ -2909,21 +2908,28 @@ async function loadPublicOffers() {
             headers: { "Accept": "application/json" },
             cache: "no-store"
         });
-        if (!response.ok) return;
+        if (!response.ok) {
+            console.error("FiiViu public catalogue request failed:", response.status);
+            return;
+        }
         const data = await response.json();
-        const offers = Array.isArray(data.offers) ? data.offers : [];
-        offers.forEach(offer => {
+        if (!data || !Array.isArray(data.offers)) {
+            console.error("FiiViu public catalogue returned an invalid response.");
+            return;
+        }
+        data.offers.forEach(offer => {
             const categoryKey = normalizePublicCategory(offer.category);
             if (!grouped[categoryKey]) return;
             grouped[categoryKey].push(mapPublicOffer(offer));
         });
+        // Replace the bundled catalogue only after a valid API response has
+        // arrived. A network/API failure must never blank the customer's page.
         Object.keys(grouped).forEach(categoryKey => {
             if (categoriesData[categoryKey]) categoriesData[categoryKey].items = grouped[categoryKey];
         });
     } catch (error) {
-        // Fail closed: no bundled demo provider or offer is shown when the live
-        // verified catalogue cannot be loaded.
-        console.error("FiiViu verified catalogue unavailable.", error);
+        // Preserve the last available catalogue if the public API is temporarily unavailable.
+        console.error("FiiViu public catalogue unavailable; keeping existing catalogue.", error);
     }
 }
 
