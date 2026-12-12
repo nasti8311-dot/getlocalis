@@ -225,10 +225,6 @@ async function createMarketplacePaymentIntent(request,env,ctx){
           "Bucharest Old Town Story Walk":"old-town-walk",
           "Turul cu povești al Centrului Vechi":"old-town-walk",
           "Bucharest Bike Story":"bike-bucharest",
-          "Therme București – Relax Day":"therme-vip",
-          "Therme Bucharest – Relax Day":"therme-vip",
-          "Therme București – Zi de Relaxare":"therme-vip",
-          "Bucharest Night Out":"night-out",
           "Bucharest Kart Grand Prix":"kart-grand-prix"
         };
         experienceId=String(legacyExperienceIds[legacyTitle]||"").trim().toLowerCase();
