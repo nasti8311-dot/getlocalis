@@ -7,6 +7,8 @@ on:
       - "secure-entry.js"
       - "index.html"
       - "marketplace-entry.js"
+      - "_redirects"
+      - "legal/termeni-furnizori.html"
   workflow_run:
     workflows: ["Apply booking email status migration"]
     types: [completed]
