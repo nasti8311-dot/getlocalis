@@ -345,10 +345,8 @@ export default {
         data.meetingLongitude = data.meetingLongitude || "";
         data.providerConnectAccountId = data.providerConnectAccountId || "";
 
-        // Production checkout is test-only until the owner explicitly launches
-        // live payments. A live Stripe key must never be able to create a charge.
-        if (stripeSecretMode(env.STRIPE_SECRET_KEY) !== "test") {
-          return json({error:"Stripe test mode is required; live payments are disabled."},503);
+        if (!stripeSecretMode(env.STRIPE_SECRET_KEY)) {
+          return json({error:"A valid Stripe secret key is not configured."},500);
         }
 
         // This worker is called internally by marketplace-entry.js, which has
