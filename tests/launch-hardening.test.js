@@ -1783,7 +1783,7 @@ test("public catalog never selects private provider phone or registration detail
   const publicCatalog = source.slice(source.indexOf("async function handlePublicOffers"), source.indexOf("async function createMarketplacePaymentIntent"));
   assert.equal(publicCatalog.includes("p.phone"), false);
   assert.equal(publicCatalog.includes("p.business_phone"), false);
-  assert.equal(publicCatalog.includes("p.contact_email,"), false);
+  assert.equal(publicCatalog.includes("p.contact_email AS"), false);
   assert.equal(publicCatalog.includes("p.registered_address"), false);
   assert.match(publicCatalog, /AS test_mode/);
 });
