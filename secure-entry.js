@@ -1,3 +1,4 @@
+// Trigger production deployment for the public catalog cleanup.
 import marketplaceWorker from "./marketplace-entry.js";
 import adminWorker from "./worker-entry.js";
 import { handleStripeWebhook, releaseDueProviderSettlements } from "./stripe-webhook.js";
