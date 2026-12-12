@@ -315,7 +315,7 @@ test("Stripe mode validation fails closed for missing, malformed, or mismatched 
   const webhook = read("stripe-webhook.js");
   assert.ok(entry.includes('if (/^sk_test_[A-Za-z0-9]+$/.test(key)) return "test";'));
   assert.ok(entry.includes('if (/^sk_live_[A-Za-z0-9]+$/.test(key)) return "live";'));
-  assert.ok(entry.includes("if (!stripeSecretMode(env.STRIPE_SECRET_KEY))"));
+  assert.ok(entry.includes('if (stripeSecretMode(env.STRIPE_SECRET_KEY) !== "test")'));
   assert.ok(entry.includes('paymentIntent.livemode !== (configuredStripeMode === "live")'));
   assert.ok(webhook.includes('!configuredMode || typeof event?.livemode !== "boolean"'));
   assert.ok(webhook.includes("if(!env.DB || !configuredMode)"));
