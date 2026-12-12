@@ -3283,6 +3283,7 @@ async function handleProviderRegistration(request,env){
     if(!/^\d{2,10}$/.test(cui))return json({error:"Introduceți un CUI românesc valid, format din 2 până la 10 cifre."},400);
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return json({error:"Introduceți o adresă de e-mail validă."},400);
     if(password.length<12||password.length>128)return json({error:"Parola trebuie să conțină între 12 și 128 de caractere."},400);
+    if(body.privacy_notice_acknowledged!==true)return json({error:"Trebuie să confirmați că ați luat la cunoștință informarea privind prelucrarea datelor personale."},400);
     if(body.accept_contract!==true)return json({error:"Trebuie să acceptați în mod explicit contractul de parteneriat și condițiile privind comisionul."},400);
     const existingEmail=await env.DB.prepare("SELECT provider_ref FROM provider_accounts WHERE lower(email)=? LIMIT 1").bind(email).first();
     if(existingEmail)return json({error:"Există deja un cont de furnizor pentru această adresă de e-mail. Autentificați-vă."},409);
@@ -3308,7 +3309,7 @@ async function handleProviderRegistration(request,env){
     await env.DB.batch([
       env.DB.prepare("INSERT INTO providers (provider_ref,name,contact_email,company_name,cui,representative_name,active) VALUES (?,?,?,?,?,?,1)").bind(providerRef,companyName,email,companyName,cui,representativeName),
       env.DB.prepare("INSERT INTO provider_accounts (provider_ref,email,password_salt,password_hash,active,updated_at) VALUES (?,?,?,?,1,CURRENT_TIMESTAMP)").bind(providerRef,email,salt,passwordHash),
-      env.DB.prepare("INSERT INTO vendor_contract_logs (id,provider_ref,accepted_at,ip_address,user_agent,contract_version,contract_sha256) VALUES (?,?,?,?,?,?,?)").bind(contractLogId,providerRef,acceptedAt,ipAddress,userAgent,contractVersion,contractHash)
+      env.DB.prepare("INSERT INTO vendor_contract_logs (id,provider_ref,accepted_at,ip_address,user_agent,contract_version,contract_sha256,privacy_notice_acknowledged,privacy_notice_version) VALUES (?,?,?,?,?,?,?,?,?)").bind(contractLogId,providerRef,acceptedAt,ipAddress,userAgent,contractVersion,contractHash,1,"provider-privacy-notice-v1")
     ]);
     let emailSent=false;
     try{
