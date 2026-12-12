@@ -510,17 +510,86 @@
 
     <style id="mobile-home-hero-cleanup">
         @media (max-width: 767px) {
-            /* Keep exactly one mobile hero image: the existing ::before image. */
+            /* A single photo header followed by a calm, light-grey content panel. */
             #home-view section.hero-bg.fii-home-hero {
                 background-image: none !important;
-                background-color: #F8F6F1 !important;
+                background-color: #F1F2F1 !important;
+                color: #202321 !important;
+                padding-top: 30vh !important;
+                min-height: 0 !important;
             }
-            /* Preserve readable copy on the light area below the image. */
+            #home-view section.hero-bg.fii-home-hero::before {
+                height: 30vh !important;
+            }
+            #home-view .fii-home-hero__inner {
+                min-height: 0 !important;
+                padding: 18px 22px 30px !important;
+                align-items: stretch !important;
+            }
+            #home-view .fii-home-hero__copy {
+                display: flex !important;
+                flex-direction: column !important;
+                width: 100% !important;
+                max-width: none !important;
+                gap: 0 !important;
+            }
+            #home-view .fii-home-hero__location {
+                order: 0 !important;
+                align-self: flex-start !important;
+                margin: 0 0 14px !important;
+                padding: 0 !important;
+                border: 0 !important;
+                border-radius: 0 !important;
+                background: transparent !important;
+                color: #A6532A !important;
+                font-size: .72rem !important;
+                font-weight: 850 !important;
+                letter-spacing: .14em !important;
+                backdrop-filter: none !important;
+            }
+            #home-view .fii-home-hero__location .fii-moment-marker {
+                width: 9px !important;
+                height: 9px !important;
+            }
+            #home-view .fii-home-hero h1 {
+                top: calc(-30vh + 22px) !important;
+                left: 22px !important;
+                right: 22px !important;
+                max-width: 560px !important;
+                margin: 0 !important;
+                color: #fff !important;
+                font-size: clamp(2.5rem, 10.5vw, 3.65rem) !important;
+                line-height: .98 !important;
+                letter-spacing: -.055em !important;
+                text-shadow: 0 2px 22px rgba(0,0,0,.2) !important;
+            }
             #home-view .fii-home-hero__copy > p {
-                color: #151515 !important;
+                order: 1 !important;
+                max-width: 38rem !important;
+                margin: 0 0 22px !important;
+                color: #343936 !important;
+                font-size: 1rem !important;
+                font-weight: 500 !important;
+                line-height: 1.65 !important;
+            }
+            #home-view .fii-home-hero__actions {
+                order: 2 !important;
+                margin: 0 !important;
+            }
+            #home-view .fii-home-hero__actions .fii-button {
+                width: 100% !important;
+                min-height: 56px !important;
+                border-radius: 18px !important;
+                box-shadow: 0 8px 20px rgba(145,76,39,.14) !important;
             }
             #home-view .fii-home-hero__discovery {
                 display: none !important;
+            }
+            #home-view .fii-home-hero__note {
+                display: none !important;
+            }
+            #home-view .fii-home-hero + .fii-discovery-section {
+                background: #F7F7F5 !important;
             }
         }
     </style>
