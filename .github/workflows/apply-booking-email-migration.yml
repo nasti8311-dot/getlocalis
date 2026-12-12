@@ -48,3 +48,4 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/023_affiliate_contract_acceptance.sql
+          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/024_provider_privacy_notice_acknowledgement.sql
