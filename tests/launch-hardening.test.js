@@ -1786,4 +1786,6 @@ test("public catalog never selects private provider phone or registration detail
   assert.equal(publicCatalog.includes("p.contact_email AS"), false);
   assert.equal(publicCatalog.includes("p.registered_address"), false);
   assert.match(publicCatalog, /AS test_mode/);
+  assert.match(publicCatalog, /o\.guide_language/);
+  assert.match(publicCatalog, /duration:"",guide_language:""/);
 });
