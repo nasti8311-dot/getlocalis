@@ -1778,3 +1778,11 @@ test("online withdrawal requires an explicit declaration and records that confir
   assert.match(worker, /declaration_confirmed/);
   assert.match(migration, /declaration_confirmed INTEGER NOT NULL DEFAULT 0/);
 });
+
+test("public catalog selects the deployed provider phone column", () => {
+  const source = read("marketplace-entry.js");
+  assert.doesNotMatch(source, /p\\.phone(?:,|\\s|$)/);
+  assert.equal((source.match(/p\\.business_phone AS phone/g) || []).length, 2);
+  assert.match(source, /p\\.verification_status='verified'/);
+  assert.match(source, /p\\.trader_self_certified=1/);
+});
