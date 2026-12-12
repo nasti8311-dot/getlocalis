@@ -345,8 +345,10 @@ export default {
         data.meetingLongitude = data.meetingLongitude || "";
         data.providerConnectAccountId = data.providerConnectAccountId || "";
 
-        if (!stripeSecretMode(env.STRIPE_SECRET_KEY)) {
-          return json({error:"A valid Stripe secret key is not configured."},500);
+        // FiiViu checkout remains test-only until the owner explicitly launches live payments.
+        // Never allow a live Stripe secret to create a PaymentIntent.
+        if (stripeSecretMode(env.STRIPE_SECRET_KEY) !== "test") {
+          return json({error:"Stripe test mode is required; live payments are disabled."},503);
         }
 
         // This worker is called internally by marketplace-entry.js, which has
