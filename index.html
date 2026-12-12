@@ -2979,6 +2979,14 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     renderFeatured();
 
+    // A visitor can open a category while the public offers request is still
+    // pending. Re-render that already-open category after the catalogue loads,
+    // otherwise it stays stuck on the empty state shown before the request.
+    const categoryView = document.getElementById("category-view");
+    if (categoryView && !categoryView.classList.contains("hidden") && currentCategoryKey) {
+        showCategory(currentCategoryKey, { pushHistory: false });
+    }
+
     // Re-bind in case a future render replaces the category cards.
     bindCategoryCards();
 
