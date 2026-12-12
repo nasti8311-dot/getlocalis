@@ -366,6 +366,17 @@ export default {
       target.pathname = "/legal/termeni-afiliere";
       return Response.redirect(target.toString(), 301);
     }
+    // Serve the affiliate application page directly from the Pages asset binding.
+    // The Worker route can run before Pages _redirects, so do not rely on that file here.
+    if (request.method === "GET" && ["/devino-partener", "/devino-partener/"].includes(url.pathname)) {
+      if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") return new Response("Affiliate application page is not configured.", { status: 503 });
+      const assetUrl = new URL(request.url);
+      assetUrl.pathname = "/devino-partener.html";
+      const assetResponse = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: "GET", headers: request.headers }));
+      const headers = new Headers(assetResponse.headers);
+      headers.set("Cache-Control", "no-store");
+      return new Response(assetResponse.body, { status: assetResponse.status, statusText: assetResponse.statusText, headers });
+    }
     // Affiliate page delivery is handled by the ASSETS redirect rules below.
     if (request.method === "GET" && ["/partner-werden","/partner-werden/","/partner-werden.html"].includes(url.pathname)) {
       const target = new URL(request.url);
