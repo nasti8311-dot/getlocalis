@@ -510,10 +510,7 @@
 
     <style id="mobile-home-hero-cleanup">
         @media (max-width: 767px) {
-            /* On mobile the hero image is rendered only by ::before. */
-            #home-view .hero-bg.fii-home-hero {
-                background-image: none !important;
-            }
+            /* The mobile hero uses its own ::before image; keep the text layer intact. */
             #home-view .fii-home-hero__discovery {
                 display: none !important;
             }
