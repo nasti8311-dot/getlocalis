@@ -3157,20 +3157,15 @@ function scrollToMoments() {
 
 function getFeaturedItems() {
 
-    return [
-        {
-            item: categoriesData?.explore?.items?.[0],
-            category: "explore"
-        },
-        {
-            item: categoriesData?.relax?.items?.[0],
-            category: "relax"
-        },
-        {
-            item: categoriesData?.nightlife?.items?.[0],
-            category: "nightlife"
-        }
-    ].filter(featured => featured.item);
+    // The homepage must show the actual catalogue, including test-only offers.
+    // Keep the same category order as the normal navigation, but include every
+    // currently loaded offer rather than only the first item from three groups.
+    return ["explore", "relax", "nightlife", "adventure", "vip"].flatMap(categoryKey =>
+        (categoriesData?.[categoryKey]?.items || []).map(item => ({
+            item,
+            category: categoryKey
+        }))
+    );
 
 }
 
@@ -3200,10 +3195,10 @@ function renderFeatured() {
         const empty = document.createElement("p");
         empty.className = "col-span-full text-center text-sm text-gray-500 py-8";
         empty.textContent = currentLang === "ro"
-            ? "Ofertele verificate vor apărea aici în curând."
+            ? "Ofertele disponibile, inclusiv cele marcate TEST, vor apărea aici."
             : currentLang === "en"
-                ? "Verified offers will appear here as soon as providers are approved."
-                : "Verifizierte Angebote erscheinen hier, sobald Anbieter freigegeben sind.";
+                ? "Available offers, including TEST offers, will appear here."
+                : "Verfügbare Angebote – auch TEST-Angebote – erscheinen hier.";
         container.appendChild(empty);
     }
 
