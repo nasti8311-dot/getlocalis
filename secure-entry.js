@@ -352,6 +352,7 @@ export default {
       target.pathname = "/inregistrare-furnizor";
       return Response.redirect(target.toString(), 301);
     }
+    // Affiliate page delivery is handled by the ASSETS redirect rules below.
     if (request.method === "GET" && ["/partner-werden","/partner-werden/","/partner-werden.html"].includes(url.pathname)) {
       const target = new URL(request.url);
       target.pathname = "/devino-partener";
