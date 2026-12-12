@@ -18,6 +18,20 @@ table{width:100%;border-collapse:collapse;margin:14px 0}
 td,th{border:1px solid #e5e5e5;padding:9px;text-align:left;vertical-align:top}
 th{background:#f8f6f1}
 @media(max-width:600px){main{padding:20px}table{font-size:13px}}
+
+/* Consistent responsive layout and keyboard focus for legal pages */
+.lang button:focus-visible,.back:focus-visible,a:focus-visible{outline:3px solid #c9581d;outline-offset:3px}
+main{min-width:0}
+main h1{font-size:clamp(26px,4vw,36px);line-height:1.18;margin-top:8px}
+main h2{font-size:clamp(18px,2.4vw,22px);line-height:1.3}
+main p,main li{overflow-wrap:anywhere}
+@media(max-width:640px){
+ body{padding:16px 12px!important}
+ main{margin:0 auto!important;padding:22px 18px!important;border-radius:18px!important}
+ .lang{gap:7px!important;margin-bottom:16px!important}
+ .lang button{min-height:40px}
+ main table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+}
 </style>
 </head>
 <body>
