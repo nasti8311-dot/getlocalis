@@ -56,7 +56,8 @@ form.addEventListener('submit',async e=>{
  else if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) validation='Te rugăm să introduci o adresă de e-mail validă.';
  else if(!Number.isInteger(count)||count<1||count>500) validation='Numărul de suporturi QR trebuie să fie între 1 și 500.';
  else if(String(values.shippingAddress||'').trim().length<5) validation='Te rugăm să introduci o adresă completă de livrare.';
- else if(!form.querySelector('input[type="checkbox"]').checked) validation='Te rugăm să îți exprimi acordul pentru prelucrarea datelor.';
+ else if(!form.querySelector('input[name="privacyNoticeAcknowledged"]').checked) validation='Te rugăm să îți exprimi acordul pentru prelucrarea datelor.';
+ else if(!form.querySelector('input[name="affiliateTermsAccepted"]').checked) validation='Te rugăm să accepți contractul de parteneriat afiliat.';
  if(validation){out.className='text-sm text-red-700';out.textContent=validation;return;}
  btn.disabled=true;btn.textContent='Se trimite…';
  try{
