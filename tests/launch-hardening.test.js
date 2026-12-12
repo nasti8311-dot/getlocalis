@@ -618,11 +618,13 @@ test("legacy marketplace provider auth fallbacks are disabled", () => {
   assert.match(source, /authenticateProviderSession\(request,env\)/);
 });
 
-test("marketplace catalog and checkout require an active provider", () => {
+test("marketplace catalog includes active providers as clearly marked test-only until verified; checkout still requires verification", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
-  assert.match(source, /INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1 AND p\.verification_status='verified' AND p\.trader_self_certified=1/);
-  assert.match(source, /INNER JOIN providers p ON p\.active=1 AND/);
+  assert.match(source, /INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1 WHERE o\.active=1/);
+  assert.match(source, /CASE WHEN p\.verification_status='verified' AND p\.trader_self_certified=1/);
+  assert.match(source, /const requiredProviderFields = \["company_name","cui","contact_email"/);
+  assert.match(source, /Number\(activeProvider\.trader_self_certified\)!==1/);
 });
 
 
@@ -1731,28 +1733,25 @@ test("admin provider directory is authenticated and verification decisions are a
   }
 });
 
-test("public catalogue fails closed and only maps verified API categories to real UI sections", () => {
+test("public catalogue restores existing offers on the normal site and marks unverified providers as test-only", () => {
   const home = read("index.html");
   const marketplace = read("marketplace-entry.js");
-  assert.match(home, /Never expose the bundled demo catalogue/);
-  assert.match(home, /Object\.values\(categoriesData\)\.forEach\(category => \{ category\.items = \[\]; \}\)/);
-  assert.match(home, /Fail closed: no bundled demo provider or offer is shown/);
-  assert.match(home, /return "adventure"/);
-  assert.match(home, /return "relax"/);
-  assert.match(home, /explore: \[\], relax: \[\], nightlife: \[\], adventure: \[\], vip: \[\]/);
-  assert.match(marketplace, /p\.verification_status='verified'/);
-  assert.match(marketplace, /p\.registered_address/);
+  assert.match(home, /The API marks offers from not-yet-verified providers as test-only/);
+  assert.match(home, /testMode: Number\(offer\.test_mode\) === 1/);
+  assert.match(home, /TEST · Noch nicht verifiziert/);
+  assert.match(home, /if \(item\.testMode\) \{[\s\S]*?NU ESTE O REZERVARE REALĂ/);
+  assert.match(home, /No booking was created and no payment was taken/);
+  assert.match(marketplace, /CASE WHEN p\.verification_status='verified' AND p\.trader_self_certified=1/);
   assert.match(home, /id="detail-provider-legal"/);
   assert.match(home, /id="checkout-provider-legal"/);
 });
 
-test("public offers require an approved trader self-certification and complete legal identity", () => {
+test("public test-only offers do not expose private provider identity; approval still requires full legal identity", () => {
   const marketplace = read("marketplace-entry.js");
   const worker = read("worker-entry.js");
+  assert.match(marketplace, /test_mode/);
   assert.match(marketplace, /p\.verification_status='verified' AND p\.trader_self_certified=1/);
-  assert.match(marketplace, /p\.registered_address/);
-  assert.match(marketplace, /p\.trade_register_number/);
-  assert.match(marketplace, /p\.vat_number/);
+  assert.doesNotMatch(marketplace.slice(marketplace.indexOf("async function handlePublicOffers"), marketplace.indexOf("async function createMarketplacePaymentIntent")), /p\.contact_email|p\.business_phone|p\.registered_address|p\.trade_register_number|p\.vat_number/);
   assert.match(worker, /if \(status === "verified"\)[\s\S]*?const required = \["company_name","cui","representative_name","contact_email","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number"\]/);
   assert.match(worker, /Number\(provider\.trader_self_certified\) !== 1/);
   assert.match(worker, /verification_status='pending'/);
@@ -1779,10 +1778,12 @@ test("online withdrawal requires an explicit declaration and records that confir
   assert.match(migration, /declaration_confirmed INTEGER NOT NULL DEFAULT 0/);
 });
 
-test("public catalog selects the deployed provider phone column", () => {
+test("public catalog never selects private provider phone or registration details", () => {
   const source = read("marketplace-entry.js");
-  assert.equal(source.includes("p.phone"), false);
-  assert.equal(source.split("p.business_phone AS phone").length - 1, 2);
-  assert.ok(source.includes("p.verification_status='verified'"));
-  assert.ok(source.includes("p.trader_self_certified=1"));
+  const publicCatalog = source.slice(source.indexOf("async function handlePublicOffers"), source.indexOf("async function createMarketplacePaymentIntent"));
+  assert.equal(publicCatalog.includes("p.phone"), false);
+  assert.equal(publicCatalog.includes("p.business_phone"), false);
+  assert.equal(publicCatalog.includes("p.contact_email"), false);
+  assert.equal(publicCatalog.includes("p.registered_address"), false);
+  assert.match(publicCatalog, /AS test_mode/);
 });
