@@ -510,7 +510,15 @@
 
     <style id="mobile-home-hero-cleanup">
         @media (max-width: 767px) {
-            /* The mobile hero uses its own ::before image; keep the text layer intact. */
+            /* Keep exactly one mobile hero image: the existing ::before image. */
+            #home-view section.hero-bg.fii-home-hero {
+                background-image: none !important;
+                background-color: #F8F6F1 !important;
+            }
+            /* Preserve readable copy on the light area below the image. */
+            #home-view .fii-home-hero__copy > p {
+                color: #151515 !important;
+            }
             #home-view .fii-home-hero__discovery {
                 display: none !important;
             }
