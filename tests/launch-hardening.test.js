@@ -1781,8 +1781,8 @@ test("online withdrawal requires an explicit declaration and records that confir
 
 test("public catalog selects the deployed provider phone column", () => {
   const source = read("marketplace-entry.js");
-  assert.doesNotMatch(source, /p\\.phone(?:,|\\s|$)/);
-  assert.equal((source.match(/p\\.business_phone AS phone/g) || []).length, 2);
-  assert.match(source, /p\\.verification_status='verified'/);
-  assert.match(source, /p\\.trader_self_certified=1/);
+  assert.equal(source.includes("p.phone"), false);
+  assert.equal(source.split("p.business_phone AS phone").length - 1, 2);
+  assert.ok(source.includes("p.verification_status='verified'"));
+  assert.ok(source.includes("p.trader_self_certified=1"));
 });
