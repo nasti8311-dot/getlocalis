@@ -1,6 +1,10 @@
 name: Deploy production Worker
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "secure-entry.js"
   workflow_run:
     workflows: ["Apply booking email status migration"]
     types: [completed]
