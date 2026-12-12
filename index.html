@@ -2335,11 +2335,12 @@ const translations = {
 
     de: {
 
+        page_title: "FiiViu – Besondere Erlebnisse in Bukarest entdecken",
         nav_home: "Start",
         nav_action_adventure: "Action & Adventure",
         nav_wellness_beauty: "Wellness & Beauty",
         nav_nightlife: "Nightlife",
-        nav_action_adventure: "Action & Adventure",
+
         nav_secret_menus: "Secret Menüs",
 
         hero_title: "Halte die Zeit an.<br>Erlebe den Moment.",
@@ -2446,7 +2447,7 @@ const translations = {
         date_time: "Datum & Uhrzeit",
         back_home_button: "Zurück zu FiiViu",
 
-        footer_text: "Oprește timpul, trăiește momentul. Freizeitaktivitäten und besondere Erlebnisse in Bukarest – für alle, die ihre freie Zeit gerne besonders gestalten.",
+        footer_text: "Halte die Zeit an, erlebe den Moment. Entdecke besondere Freizeitaktivitäten und Erlebnisse in Bukarest.",
         rights_reserved: "Alle Rechte vorbehalten.",
         footer_discover: "Entdecken",
         footer_info: "Info",
@@ -2456,11 +2457,12 @@ const translations = {
 
     en: {
 
+        page_title: "FiiViu – Discover unique experiences in Bucharest",
         nav_home: "Home",
         nav_action_adventure: "Action & Adventure",
         nav_wellness_beauty: "Wellness & Beauty",
         nav_nightlife: "Nightlife",
-        nav_action_adventure: "Action & Adventure",
+
         nav_secret_menus: "Secret Menus",
 
         hero_title: "Stop time.<br>Live the moment.",
@@ -2567,7 +2569,7 @@ const translations = {
         date_time: "Date & Time",
         back_home_button: "Back to FiiViu",
 
-        footer_text: "Oprește timpul, trăiește momentul. Leisure activities and memorable experiences in Bucharest – for locals, visitors, couples, friends and families.",
+        footer_text: "Stop time. Live the moment. Discover memorable activities and experiences in Bucharest – for locals and visitors alike.",
         rights_reserved: "All rights reserved.",
         footer_discover: "Discover",
         footer_info: "Info",
@@ -2577,11 +2579,12 @@ const translations = {
 
     ro: {
 
+        page_title: "FiiViu – Descoperă experiențe speciale în București",
         nav_home: "Acasă",
         nav_action_adventure: "Action & Adventure",
         nav_wellness_beauty: "Wellness & Beauty",
         nav_nightlife: "Nightlife",
-        nav_action_adventure: "Action & Adventure",
+        nav_secret_menus: "Meniuri secrete",
 
         hero_title: "Oprește timpul.<br>Trăiește momentul.",
         hero_subtitle: "Uneori, lucrurile speciale sunt chiar după colț. FiiViu îți arată locuri și experiențe care îți fac ziua mai frumoasă.",
@@ -2687,7 +2690,7 @@ const translations = {
         date_time: "Data și ora",
         back_home_button: "Înapoi la FiiViu",
 
-        footer_text: "Oprește timpul, trăiește momentul. Activități de timp liber și experiențe speciale în București – pentru localnici, vizitatori, cupluri, prieteni și familii.",
+        footer_text: "Oprește timpul, trăiește momentul. Descoperă activități și experiențe speciale în București, pentru localnici și vizitatori.",
         rights_reserved: "Toate drepturile rezervate.",
         footer_discover: "Descoperă",
         footer_info: "Info",
@@ -3912,6 +3915,7 @@ function changeLanguage(lang) {
     updateLanguageSelector();
 
     document.documentElement.lang = lang;
+    document.title = translations[lang].page_title || "FiiViu";
 
     const translation =
         translations[lang];
