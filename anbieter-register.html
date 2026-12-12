@@ -65,7 +65,8 @@ const form=document.getElementById('registerForm'),button=document.getElementByI
 form.addEventListener('submit',async event=>{
  event.preventDefault(); if(!form.reportValidity())return;
  button.disabled=true;button.textContent='Se procesează înregistrarea…';message.className='message';message.style.display='none';
- const payload={company_name:form.company_name.value.trim(),cui:form.cui.value.trim(),representative_name:form.representative_name.value.trim(),email:form.email.value.trim(),password:form.password.value,privacy_notice_acknowledged:document.getElementById('acknowledgePrivacy').checked,accept_contract:document.getElementById('acceptContract').checked};
+ const field=name=>form.elements.namedItem(name);
+ const payload={company_name:field("company_name").value.trim(),cui:field("cui").value.trim(),representative_name:field("representative_name").value.trim(),email:field("email").value.trim(),password:field("password").value,privacy_notice_acknowledged:field("privacy_notice_acknowledged").checked,accept_contract:field("accept_contract").checked};
  try{
   const response=await fetch('/api/provider-register',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(payload)});
   const data=await response.json().catch(()=>({}));
