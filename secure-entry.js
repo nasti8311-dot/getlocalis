@@ -353,6 +353,13 @@ export default {
       target.pathname = "/inregistrare-furnizor";
       return Response.redirect(target.toString(), 301);
     }
+    // Keep the legacy German supplier-contract URL on the same canonical
+    // redirect path as the Pages rules; do not fetch an alternate asset URL.
+    if (request.method === "GET" && url.pathname === "/legal/anbieter-bedingungen.html") {
+      const target = new URL(request.url);
+      target.pathname = "/legal/termeni-furnizori";
+      return Response.redirect(target.toString(), 301);
+    }
     // Serve the affiliate agreement explicitly; do not let the SPA fallback return index.html.
     if (request.method === "GET" && url.pathname === "/legal/affiliate-bedingungen.html") {
       const target = new URL(request.url);
@@ -365,7 +372,7 @@ export default {
       target.pathname = "/devino-partener";
       return Response.redirect(target.toString(), 301);
     }
-    if (request.method === "GET" && ["/inregistrare-furnizor","/inregistrare-furnizor/","/anbieter/register","/anbieter/register/","/anbieter/login","/anbieter/login/","/anbieter/dashboard","/anbieter/dashboard/","/legal/anbieter-bedingungen.html","/legal/termeni-afiliere","/legal/termeni-afiliere/"].includes(url.pathname)) {
+    if (request.method === "GET" && ["/inregistrare-furnizor","/inregistrare-furnizor/","/anbieter/register","/anbieter/register/","/anbieter/login","/anbieter/login/","/anbieter/dashboard","/anbieter/dashboard/","/legal/termeni-afiliere","/legal/termeni-afiliere/"].includes(url.pathname)) {
       if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") return new Response("Anbieterportal ist nicht konfiguriert.", { status: 503 });
       const assetUrl = new URL(request.url);
       assetUrl.pathname = url.pathname === "/legal/anbieter-bedingungen.html" ? "/legal/anbieter-bedingungen.html" : (url.pathname.startsWith("/legal/termeni-afiliere") ? "/legal/termeni-afiliere.html" : ((url.pathname.startsWith("/anbieter/register") || url.pathname.startsWith("/inregistrare-furnizor")) ? "/anbieter-register.html" : "/provider.html"));
