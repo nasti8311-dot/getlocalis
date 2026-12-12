@@ -3267,7 +3267,7 @@ async function handleAdminResendProviderContract(request, env) {
 async function handleProviderRegistration(request,env){
   if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
   if(!env.DB)return json({error:"Baza de date nu este configurată."},500);
-  if(!String(env.RESEND_API_KEY||"").trim())return json({error:"Trimiterea contractului PDF nu este configurată. Configurați RESEND_API_KEY și încercați din nou."},503);
+  // Account registration must not be blocked by an optional contract-email delivery outage.
   try{
     await ensureProvidersTable(env);
     await ensureProviderAuthTables(env);
