@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Devino partener afiliat FiiViu și câștigă comision pentru rezervările recomandate în București.">
+<title>Devino partener afiliat – FiiViu</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>body{background:#f8f6f1;color:#171717}.panel{background:#fff;border:1px solid #eee;border-radius:22px;box-shadow:0 16px 45px #1717170b}input:focus,select:focus,textarea:focus{outline:2px solid #e86f2d;outline-offset:1px}</style>
+    <link rel="stylesheet" href="/assets/css/fiiviu-design-system.css">
+    <link rel="stylesheet" href="/assets/css/fiiviu-pages.css">
+</head>
+<body class="min-h-screen">
+<main class="max-w-3xl mx-auto px-5 py-10 md:py-16">
+<a href="/" class="font-bold text-orange-700">← Înapoi la FiiViu</a>
+<div class="mt-8 panel p-6 md:p-10">
+<div class="text-xs font-bold tracking-[.2em] uppercase text-orange-700">Programul de parteneriat FiiViu</div>
+<h1 class="text-3xl md:text-4xl font-black mt-3">Hai să le arătăm împreună călătorilor ce are Bucureștiul mai frumos de oferit.</h1>
+<p class="text-gray-600 mt-4 leading-7">Administrezi un hotel, un apartament, un hostel sau recomanzi călătorilor experiențe speciale în București? Devino partener afiliat FiiViu și primești un comision de 5% pentru fiecare rezervare plătită cu succes și atribuită codului tău, după scăderea eventualelor rambursări.</p>
+<div class="grid sm:grid-cols-2 gap-3 my-7">
+<div class="rounded-xl bg-orange-50 p-4"><b>Comision de 5%</b><p class="text-sm text-gray-600 mt-1">Pentru fiecare rezervare plătită cu succes și înregistrată cu codul tău la finalizarea comenzii.</p></div>
+<div class="rounded-xl bg-gray-50 p-4"><b>Început simplu</b><p class="text-sm text-gray-600 mt-1">Verificăm solicitarea ta și configurăm personal accesul la contul de partener.</p></div>
+</div>
+<section class="my-8">
+<img src="/assets/fiiviu-partner-flyer-neu.webp" alt="Programul de parteneriat FiiViu – înscriere gratuită, suport QR de masă 10 × 15 cm și acces la panoul personal de statistici" class="block w-full h-auto rounded-2xl shadow-sm border border-gray-100" loading="eager">
+<p class="text-xs text-gray-500 text-center mt-2">Program de parteneriat gratuit · Suport de masă QR 10 × 15 cm · Acces personal la statistici și comisioane</p>
+</section>
+<form id="apply" class="space-y-4" novalidate>
+<label class="block text-sm font-semibold">Numele tău complet *<input required name="name" maxlength="120" autocomplete="name" class="mt-1 w-full rounded-xl border p-3 font-normal" placeholder="Prenume și nume"></label>
+<label class="block text-sm font-semibold">Adresa de e-mail *<input required type="email" name="email" maxlength="190" autocomplete="email" class="mt-1 w-full rounded-xl border p-3 font-normal" placeholder="nume@exemplu.ro"></label>
+<label class="block text-sm font-semibold">Hotel / companie (opțional)<input name="company" maxlength="160" class="mt-1 w-full rounded-xl border p-3 font-normal" placeholder="Denumirea companiei"></label>
+<label class="block text-sm font-semibold">De câte suporturi de masă QR ai nevoie? *<input required type="number" name="standCount" min="1" max="500" step="1" value="1" class="mt-1 w-full rounded-xl border p-3 font-normal"><span class="block mt-1 text-xs font-normal text-gray-500">Suporturi de masă compacte, de 10 × 15 cm, oferite gratuit.</span></label>
+<label class="block text-sm font-semibold">Adresa de livrare pentru suporturile QR *<textarea required name="shippingAddress" rows="3" maxlength="600" autocomplete="street-address" class="mt-1 w-full rounded-xl border p-3 font-normal" placeholder="Strada, numărul, codul poștal, localitatea, țara"></textarea></label>
+<label class="block text-sm font-semibold">Tipul parteneriatului<select name="type" class="mt-1 w-full rounded-xl border p-3 font-normal"><option value="Hotel">Hotel</option><option value="Apartment">Apartament / cazare în regim hotelier</option><option value="Hostel">Hostel</option><option value="Turism / agenție de turism">Turism / agenție de turism</option><option value="Creator / Influencer">Creator de conținut / influencer</option><option value="Alt tip de parteneriat">Alt tip de parteneriat</option></select></label>
+<label class="block text-sm font-semibold">Spune-ne câteva lucruri despre tine (opțional)<textarea name="message" rows="4" maxlength="2000" class="mt-1 w-full rounded-xl border p-3 font-normal" placeholder="Cum ai dori să recomanzi FiiViu?"></textarea></label>
+<div class="hidden" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+<label class="flex items-start gap-2 text-sm text-gray-600"><input required type="checkbox" name="privacyNoticeAcknowledged" value="yes" class="mt-1"><span>Confirm că am citit <a class="underline text-orange-700" href="/legal/politica-de-confidentialitate.html?lang=ro" target="_blank" rel="noopener noreferrer">politica de confidențialitate</a> și am luat la cunoștință modul în care datele mele sunt prelucrate pentru analizarea solicitării de parteneriat.</span></label>
+<label class="flex items-start gap-2 text-sm text-gray-700"><input required type="checkbox" name="affiliateTermsAccepted" value="yes" class="mt-1"><span>Confirm că am citit și accept <a class="underline font-semibold text-orange-700" href="/legal/termeni-afiliere?lang=ro" target="_blank" rel="noopener noreferrer">Contractul de parteneriat afiliat (versiunea 1.0)</a>. Înțeleg că solicitarea mea este analizată separat și că parteneriatul începe numai după confirmarea FiiViu și activarea contului.</span></label>
+<input type="hidden" name="affiliateTermsVersion" value="affiliate-v1.0-2026-11-07">
+<input type="hidden" name="affiliateTermsLanguage" value="ro">
+<button id="send" type="submit" class="w-full rounded-xl bg-black text-white py-4 font-bold hover:bg-orange-700 disabled:opacity-50">Trimite solicitarea de parteneriat</button>
+<div id="result" role="status" class="text-sm" aria-live="polite"></div>
+<p class="text-xs text-gray-500">Trimiterea formularului nu creează automat un cont de partener. Te vom contacta după analizarea solicitării.</p>
+</form>
+</div>
+</main>
+<script>
+const form=document.getElementById('apply'),btn=document.getElementById('send'),out=document.getElementById('result');
+form.addEventListener('submit',async e=>{
+ e.preventDefault();out.textContent='';
+ const values=Object.fromEntries(new FormData(form).entries());
+ const email=String(values.email||'').trim();
+ const count=Number(values.standCount);
+ let validation='';
+ if(String(values.name||'').trim().length<2) validation='Te rugăm să introduci numele complet.';
+ else if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) validation='Te rugăm să introduci o adresă de e-mail validă.';
+ else if(!Number.isInteger(count)||count<1||count>500) validation='Numărul de suporturi QR trebuie să fie între 1 și 500.';
+ else if(String(values.shippingAddress||'').trim().length<5) validation='Te rugăm să introduci o adresă completă de livrare.';
+ else if(!form.querySelector('input[type="checkbox"]').checked) validation='Te rugăm să îți exprimi acordul pentru prelucrarea datelor.';
+ if(validation){out.className='text-sm text-red-700';out.textContent=validation;return;}
+ btn.disabled=true;btn.textContent='Se trimite…';
+ try{
+  const r=await fetch('/api/partner-application',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});
+  let data={};try{data=await r.json();}catch(_){throw new Error('network');}
+  if(!r.ok){out.className='text-sm text-red-700';out.textContent=data.error||'Solicitarea nu a putut fi trimisă. Te rugăm să încerci din nou.';return;}
+  form.reset();out.className='text-sm text-green-700';out.textContent='Îți mulțumim! Am primit solicitarea ta de parteneriat. Echipa FiiViu te va contacta în curând.';
+ }catch(_){out.className='text-sm text-red-700';out.textContent='Nu am putut trimite solicitarea. Verifică conexiunea la internet și încearcă din nou.';}
+ finally{btn.disabled=false;btn.textContent='Trimite solicitarea de parteneriat';}
+});
+</script>
+<script src="/assets/js/fiiviu-consent.js" defer></script>
+</body>
+</html>

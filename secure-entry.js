@@ -360,7 +360,7 @@ export default {
     if (request.method === "GET" && ["/devino-partener","/devino-partener/"].includes(url.pathname)) {
       if (!env.ASSETS || typeof env.ASSETS.fetch !== "function") return new Response("Pagina de parteneriat nu este configurată.", { status: 503 });
       const assetUrl = new URL(request.url);
-      assetUrl.pathname = "/partner-werden.html";
+      assetUrl.pathname = "/devino-partener.html";
       const assetResponse = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: "GET", headers: request.headers }));
       const headers = new Headers(assetResponse.headers);
       headers.set("Cache-Control", "no-store");
