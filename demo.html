@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FiiViu – DEMO / TEST</title>
+<style>
+:root{font-family:Manrope,Arial,sans-serif;color:#171717;background:#f8f6f1}*{box-sizing:border-box}body{margin:0}header{padding:18px max(5vw,20px);background:#fff;border-bottom:1px solid #eee;display:flex;justify-content:space-between;align-items:center}a{color:inherit}.brand{font-size:23px;font-weight:900}.brand span{color:#e86f2d}.tag{background:#fff0e7;color:#a94313;border:1px solid #f4c5a9;padding:7px 12px;border-radius:999px;font-size:12px;font-weight:900;letter-spacing:.06em}.wrap{max-width:1100px;margin:42px auto;padding:0 20px}.notice{background:#fff;border:1px solid #f1c8b1;border-left:5px solid #e86f2d;padding:18px 20px;border-radius:14px;line-height:1.55}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;margin-top:24px}.card{background:#fff;border:1px solid #eee;border-radius:20px;overflow:hidden;box-shadow:0 8px 26px #0000000a}.art{height:150px;display:grid;place-items:center;font-size:58px;background:linear-gradient(135deg,#f5d9c8,#eadfcf)}.body{padding:20px}.body h2{font-size:19px;margin:0 0 8px}.muted{color:#666;font-size:14px;line-height:1.5}.price{font-weight:900;font-size:20px;margin:16px 0}.btn{border:0;background:#e86f2d;color:white;font-weight:800;padding:13px 17px;border-radius:12px;cursor:pointer;width:100%;font-size:15px}.btn:disabled{opacity:.5}.panel{display:none;background:white;border:1px solid #eee;border-radius:18px;padding:22px;margin-top:26px}.panel.open{display:block}label{display:block;font-weight:700;font-size:13px;margin:12px 0 6px}input,select{width:100%;padding:12px;border:1px solid #ddd;border-radius:10px;font:inherit}footer{text-align:center;color:#777;padding:35px 20px;font-size:12px}.result{display:none;margin-top:18px;padding:16px;border-radius:12px;background:#eef8ed;border:1px solid #b9dfb4;line-height:1.5}.result.show{display:block}.small{font-size:12px;color:#777}@media(max-width:600px){.wrap{margin:24px auto}header{padding:14px 18px}}
+</style></head>
+<body>
+<header><div class="brand">Fii<span>Viu</span></div><div class="tag">DEMO / TESTMODUS</div></header>
+<main class="wrap">
+<h1>Erlebnisse ausprobieren</h1>
+<p class="muted">Dies ist ein separater Testkatalog, damit du den Ablauf wieder ausprobieren kannst, während die echten Anbieter geprüft werden.</p>
+<div class="notice"><strong>Wichtig: Nur eine Simulation.</strong> Alle Angebote und Anbieter auf dieser Seite sind fiktive Demodaten. Eine Testbuchung wird nur in deinem Browser angezeigt. Es wird nichts gespeichert, kein Anbieter kontaktiert und keine Zahlung ausgelöst.</div>
+<section class="grid" aria-label="Demo-Erlebnisse">
+<article class="card"><div class="art">🧖</div><div class="body"><div class="tag">DEMO-ANGEBOT</div><h2>Relax &amp; Wellness</h2><p class="muted">Beispiel für einen entspannten Spa-Besuch mit Zugang zum Wellnessbereich.</p><div class="price">49,00 € <span class="small">/ Person · Demo-Preis</span></div><button class="btn" onclick="choose('Relax & Wellness',49)">Ablauf testen</button></div></article>
+<article class="card"><div class="art">🏎️</div><div class="body"><div class="tag">DEMO-ANGEBOT</div><h2>Adventure Karting</h2><p class="muted">Beispiel für ein actionreiches Kart-Erlebnis mit Zeitfenster-Auswahl.</p><div class="price">35,00 € <span class="small">/ Person · Demo-Preis</span></div><button class="btn" onclick="choose('Adventure Karting',35)">Ablauf testen</button></div></article>
+<article class="card"><div class="art">🍽️</div><div class="body"><div class="tag">DEMO-ANGEBOT</div><h2>Secret Dinner</h2><p class="muted">Beispiel für ein besonderes Dinner-Erlebnis mit Reservierungsanfrage.</p><div class="price">62,00 € <span class="small">/ Person · Demo-Preis</span></div><button class="btn" onclick="choose('Secret Dinner',62)">Ablauf testen</button></div></article>
+</section>
+<section class="panel" id="booking">
+<h2 id="chosen">Demo-Buchung</h2><p class="muted">Fülle die Felder aus, um den Buchungsablauf zu simulieren.</p>
+<form id="demoForm">
+<label for="date">Wunschdatum</label><input id="date" type="date" required>
+<label for="time">Uhrzeit</label><select id="time"><option>10:00</option><option>12:00</option><option>14:00</option><option>16:00</option><option>18:00</option></select>
+<label for="guests">Personen</label><select id="guests"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
+<label for="name">Name (frei erfunden möglich)</label><input id="name" autocomplete="off" placeholder="Max Mustermann" required>
+<label for="email">E-Mail (nur Demo, keine Nachricht wird versendet)</label><input id="email" type="email" autocomplete="off" placeholder="demo@example.com" required>
+<p class="small">Bitte keine echten Zahlungsdaten eingeben. Dieses Formular sendet keine Daten an den Server.</p>
+<button class="btn" type="submit">Demo-Buchung simulieren</button>
+</form>
+<div class="result" id="result" role="status"></div>
+</section>
+</main>
+<footer>FiiViu · Separater DEMO-/TEST-Bereich · Keine echten Anbieter, Reservierungen oder Zahlungen.</footer>
+<script>
+let selectedName="",selectedPrice=0;
+function choose(name,price){selectedName=name;selectedPrice=price;document.getElementById("chosen").textContent="Demo: "+name;const panel=document.getElementById("booking");panel.classList.add("open");panel.scrollIntoView({behavior:"smooth",block:"start"});document.getElementById("result").classList.remove("show");}
+document.getElementById("date").min=new Date().toISOString().slice(0,10);
+document.getElementById("demoForm").addEventListener("submit",function(e){e.preventDefault();if(!selectedName)return;const guests=Number(document.getElementById("guests").value);const total=(selectedPrice*guests).toLocaleString("de-DE",{style:"currency",currency:"EUR"});const ref="DEMO-"+Math.random().toString(36).slice(2,8).toUpperCase();const result=document.getElementById("result");result.innerHTML="<strong>Demo-Buchung erfolgreich simuliert</strong><br>Referenz: "+ref+"<br>Erlebnis: "+selectedName+"<br>Datum: "+document.getElementById("date").value+" · "+document.getElementById("time").value+" Uhr<br>Personen: "+guests+" · Beispielsumme: "+total+"<br><br><strong>Keine echte Buchung:</strong> Es wurde nichts gespeichert, versendet oder bezahlt.";result.classList.add("show");result.scrollIntoView({behavior:"smooth",block:"nearest"});});
+</script></body></html>
