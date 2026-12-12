@@ -1765,6 +1765,8 @@ test("provider verification requires a customer-facing contact email and feature
   assert.match(marketplace, /trim\(COALESCE\(p\.contact_email,''\)\)<>''/);
   assert.match(home, /id="featured-ranking-disclosure"/);
   assert.match(home, /Featured category cards are displayed in a fixed order/);
+  assert.match(home, /return \["explore", "relax", "nightlife", "adventure", "vip"\]\.flatMap/);
+  assert.match(home, /including TEST offers/);
 });
 
 test("online withdrawal requires an explicit declaration and records that confirmation", () => {
