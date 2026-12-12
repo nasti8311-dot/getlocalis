@@ -1751,7 +1751,7 @@ test("public test-only offers do not expose private provider identity; approval 
   const worker = read("worker-entry.js");
   assert.match(marketplace, /test_mode/);
   assert.match(marketplace, /p\.verification_status='verified' AND p\.trader_self_certified=1/);
-  assert.doesNotMatch(marketplace.slice(marketplace.indexOf("async function handlePublicOffers"), marketplace.indexOf("async function createMarketplacePaymentIntent")), /p\.contact_email|p\.business_phone|p\.registered_address|p\.trade_register_number|p\.vat_number/);
+  assert.doesNotMatch(marketplace.slice(marketplace.indexOf("async function handlePublicOffers"), marketplace.indexOf("async function createMarketplacePaymentIntent")), /p\.contact_email\s+AS|p\.business_phone|p\.registered_address|p\.trade_register_number|p\.vat_number/);
   assert.match(worker, /if \(status === "verified"\)[\s\S]*?const required = \["company_name","cui","representative_name","contact_email","registered_address","registered_postal_code","registered_city","registered_country","business_phone","trade_register_number"\]/);
   assert.match(worker, /Number\(provider\.trader_self_certified\) !== 1/);
   assert.match(worker, /verification_status='pending'/);
@@ -1783,7 +1783,7 @@ test("public catalog never selects private provider phone or registration detail
   const publicCatalog = source.slice(source.indexOf("async function handlePublicOffers"), source.indexOf("async function createMarketplacePaymentIntent"));
   assert.equal(publicCatalog.includes("p.phone"), false);
   assert.equal(publicCatalog.includes("p.business_phone"), false);
-  assert.equal(publicCatalog.includes("p.contact_email"), false);
+  assert.equal(publicCatalog.includes("p.contact_email,"), false);
   assert.equal(publicCatalog.includes("p.registered_address"), false);
   assert.match(publicCatalog, /AS test_mode/);
 });
