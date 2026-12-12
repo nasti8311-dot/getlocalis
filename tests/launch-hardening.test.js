@@ -180,8 +180,10 @@ test("provider self-registration requires explicit contract acceptance and store
   assert.match(worker, /attachments:\[\{filename:"FiiViu-Contract-Parteneriat-v1\.2\.pdf",content:pdf\}\]/);
   assert.match(worker, /\["v1\.0","v1\.1","v1\.2"\]/);
   assert.match(worker, /hashProviderSession\(snapshot\) !== String\(row\.contract_sha256/);
-  assert.match(page, /accept_contract:document\.getElementById\('acceptContract'\)\.checked/);
+  assert.match(page, /accept_contract:field\("accept_contract"\)\.checked/);
+  assert.match(page, /privacy_notice_acknowledged:field\("privacy_notice_acknowledged"\)\.checked/);
   assert.match(page, /id="acceptContract" name="accept_contract" type="checkbox" required/);
+  assert.match(page, /id="acknowledgePrivacy" name="privacy_notice_acknowledged" type="checkbox" required/);
   assert.doesNotMatch(page, /type="checkbox" checked disabled/);
   assert.match(page, /versiunea v1\.2/);
   assert.match(terms, /20% din prețul total/);
