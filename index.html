@@ -2834,6 +2834,7 @@ function mapPublicOffer(offer) {
         sourceOfferId: offer.source === "experience" ? "" : String(offer.id || ""),
         experienceId: offer.source === "experience" ? String(offer.experience_id || "") : "",
         providerRef: String(offer.provider_ref || ""),
+        testMode: Number(offer.test_mode) === 1,
         providerName: String(offer.provider_name || "").trim(),
         providerLegal: {
             companyName: String(offer.company_name || offer.provider_name || "").trim(),
@@ -2896,9 +2897,8 @@ function mapPublicOffer(offer) {
 }
 
 async function loadPublicOffers() {
-    // Never expose the bundled demo catalogue as if it were a live marketplace.
-    // Only offers returned by the API from active, verified providers may appear.
-    Object.values(categoriesData).forEach(category => { category.items = []; });
+    // The API marks offers from not-yet-verified providers as test-only.
+    // They remain visible in the normal catalogue but cannot enter Stripe checkout.
     const grouped = {
         explore: [], relax: [], nightlife: [], adventure: [], vip: []
     };
@@ -2908,21 +2908,28 @@ async function loadPublicOffers() {
             headers: { "Accept": "application/json" },
             cache: "no-store"
         });
-        if (!response.ok) return;
+        if (!response.ok) {
+            console.error("FiiViu public catalogue request failed:", response.status);
+            return;
+        }
         const data = await response.json();
-        const offers = Array.isArray(data.offers) ? data.offers : [];
-        offers.forEach(offer => {
+        if (!data || !Array.isArray(data.offers)) {
+            console.error("FiiViu public catalogue returned an invalid response.");
+            return;
+        }
+        data.offers.forEach(offer => {
             const categoryKey = normalizePublicCategory(offer.category);
             if (!grouped[categoryKey]) return;
             grouped[categoryKey].push(mapPublicOffer(offer));
         });
+        // Replace the bundled catalogue only after a valid API response has
+        // arrived. A network/API failure must never blank the customer's page.
         Object.keys(grouped).forEach(categoryKey => {
             if (categoriesData[categoryKey]) categoriesData[categoryKey].items = grouped[categoryKey];
         });
     } catch (error) {
-        // Fail closed: no bundled demo provider or offer is shown when the live
-        // verified catalogue cannot be loaded.
-        console.error("FiiViu verified catalogue unavailable.", error);
+        // Preserve the last available catalogue if the public API is temporarily unavailable.
+        console.error("FiiViu public catalogue unavailable; keeping existing catalogue.", error);
     }
 }
 
@@ -2977,6 +2984,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     await loadPublicOffers();
 
     renderFeatured();
+
+    // A visitor can open a category while the public offers request is still
+    // pending. Re-render that already-open category after the catalogue loads,
+    // otherwise it stays stuck on the empty state shown before the request.
+    const categoryView = document.getElementById("category-view");
+    if (categoryView && !categoryView.classList.contains("hidden") && currentCategoryKey) {
+        showCategory(currentCategoryKey, { pushHistory: false });
+    }
 
     // Re-bind in case a future render replaces the category cards.
     bindCategoryCards();
@@ -3156,20 +3171,15 @@ function scrollToMoments() {
 
 function getFeaturedItems() {
 
-    return [
-        {
-            item: categoriesData?.explore?.items?.[0],
-            category: "explore"
-        },
-        {
-            item: categoriesData?.relax?.items?.[0],
-            category: "relax"
-        },
-        {
-            item: categoriesData?.nightlife?.items?.[0],
-            category: "nightlife"
-        }
-    ].filter(featured => featured.item);
+    // The homepage must show the actual catalogue, including test-only offers.
+    // Keep the same category order as the normal navigation, but include every
+    // currently loaded offer rather than only the first item from three groups.
+    return ["explore", "relax", "nightlife", "adventure", "vip"].flatMap(categoryKey =>
+        (categoriesData?.[categoryKey]?.items || []).map(item => ({
+            item,
+            category: categoryKey
+        }))
+    );
 
 }
 
@@ -3199,10 +3209,10 @@ function renderFeatured() {
         const empty = document.createElement("p");
         empty.className = "col-span-full text-center text-sm text-gray-500 py-8";
         empty.textContent = currentLang === "ro"
-            ? "Ofertele verificate vor apărea aici în curând."
+            ? "Ofertele disponibile, inclusiv cele marcate TEST, vor apărea aici."
             : currentLang === "en"
-                ? "Verified offers will appear here as soon as providers are approved."
-                : "Verifizierte Angebote erscheinen hier, sobald Anbieter freigegeben sind.";
+                ? "Available offers, including TEST offers, will appear here."
+                : "Verfügbare Angebote – auch TEST-Angebote – erscheinen hier.";
         container.appendChild(empty);
     }
 
@@ -3281,8 +3291,9 @@ function createExperienceCard(item, categoryKey) {
     const title =
         item.title[currentLang] || "";
 
-    const badge =
-        item.badge[currentLang] || item.badge.de;
+    const badge = item.testMode
+        ? (currentLang === "ro" ? "TEST · Neverificat" : currentLang === "en" ? "TEST · Not verified" : "TEST · Noch nicht verifiziert")
+        : (item.badge[currentLang] || item.badge.de);
 
     const duration =
         item.duration[currentLang] || "";
@@ -4100,6 +4111,33 @@ function proceedToCheckout({ pushHistory = true } = {}) {
     }
 
     checkoutProviderEl?.classList.toggle("hidden", !checkoutProviderName);
+    const testNoticeId = "checkout-test-mode-notice";
+    let testNotice = document.getElementById(testNoticeId);
+    if (item.testMode) {
+        if (!testNotice) {
+            testNotice = document.createElement("div");
+            testNotice.id = testNoticeId;
+            testNotice.className = "mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-900";
+            const submit = document.getElementById("submit-btn");
+            submit?.parentNode?.insertBefore(testNotice, submit);
+        }
+        testNotice.textContent = currentLang === "ro"
+            ? "MOD TEST: furnizorul nu este încă verificat. Poți parcurge formularul, dar nu se creează o rezervare reală și nu se efectuează nicio plată."
+            : currentLang === "en"
+                ? "TEST MODE: this provider is not verified yet. You can complete the form, but no real booking is created and no payment is taken."
+                : "TESTMODUS: Dieser Anbieter ist noch nicht verifiziert. Du kannst das Formular durchspielen, aber es wird keine echte Buchung angelegt und keine Zahlung ausgelöst.";
+        testNotice.classList.remove("hidden");
+    } else if (testNotice) {
+        testNotice.classList.add("hidden");
+    }
+    const submitLabel = document.querySelector("#submit-btn [data-i18n='pay_book']");
+    if (submitLabel) submitLabel.textContent = item.testMode
+        ? (currentLang === "ro" ? "Simulează rezervarea" : currentLang === "en" ? "Simulate booking" : "Testbuchung simulieren")
+        : (translations[currentLang].pay_book || "Sicher buchen");
+    const paymentElementContainer = document.getElementById("payment-element");
+    if (paymentElementContainer) paymentElementContainer.classList.toggle("hidden", !!item.testMode);
+    document.querySelector("[data-i18n='payment_note']")?.classList.toggle("hidden", !!item.testMode);
+    document.querySelector("[data-i18n='payment_split_title']")?.parentElement?.classList.toggle("hidden", !!item.testMode);
     const checkoutProviderLegalEl = document.getElementById("checkout-provider-legal");
     if (checkoutProviderLegalEl) {
         const legal = item.providerLegal || {};
@@ -4398,6 +4436,25 @@ async function processBooking(event) {
         throw new Error("Das ausgewählte Erlebnis konnte nicht geladen werden. Bitte zurückgehen und erneut auswählen.");
     }
 
+    if (item.testMode) {
+        const testReference = "TEST-" + Date.now().toString(36).toUpperCase();
+        const result = [
+            currentLang === "ro" ? "SIMULARE REUȘITĂ — NU ESTE O REZERVARE REALĂ" : currentLang === "en" ? "TEST COMPLETED — THIS IS NOT A REAL BOOKING" : "TEST ERFOLGREICH — KEINE ECHTE BUCHUNG",
+            (currentLang === "ro" ? "Referință: " : currentLang === "en" ? "Reference: " : "Testreferenz: ") + testReference,
+            (currentLang === "ro" ? "Experiență: " : currentLang === "en" ? "Experience: " : "Erlebnis: ") + tourName,
+            (currentLang === "ro" ? "Dată și oră: " : currentLang === "en" ? "Date and time: " : "Termin: ") + date + " · " + time,
+            (currentLang === "ro" ? "Persoane: " : currentLang === "en" ? "Guests: " : "Personen: ") + guests,
+            currentLang === "ro" ? "Datele nu au fost trimise sau salvate. Nu s-a creat nicio rezervare și nu s-a efectuat nicio plată." :
+            currentLang === "en" ? "The details were not sent or saved. No booking was created and no payment was taken." :
+            "Die Angaben wurden nicht übertragen oder gespeichert. Es wurde keine Buchung angelegt und keine Zahlung ausgelöst."
+        ].join("\\n");
+        cardErrors.style.whiteSpace = "pre-line";
+        cardErrors.style.color = "#8a4b08";
+        cardErrors.textContent = result;
+        submitButton.disabled = false;
+        submitButton.innerHTML = currentLang === "ro" ? "Simulare finalizată" : currentLang === "en" ? "Test completed" : "Test abgeschlossen";
+        return;
+    }
 
     const bookingId =
         "FV-" +
