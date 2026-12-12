@@ -402,3 +402,5 @@ export default {
     return applyApiSecurityHeaders(await marketplaceWorker.fetch(request, env, ctx), request, env);
   }
 };
+
+// Trigger production deployment for the canonical Romanian supplier-terms route.
