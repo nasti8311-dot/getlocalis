@@ -1,4 +1,18 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FiiViu – AGB</title><style>body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:950px;margin:0 auto;padding:32px 20px;line-height:1.65;color:#171717;background:#F8F6F1}main{background:#fff;border-radius:24px;padding:32px;box-shadow:0 12px 45px rgba(21,21,21,.08)}h1,h2{line-height:1.2}h2{margin-top:30px}a{color:#c9581d}.lang{display:flex;gap:6px;justify-content:flex-end;margin-bottom:24px}.lang button{border:1px solid #ddd;background:#fff;border-radius:10px;padding:7px 10px;cursor:pointer;font-weight:700}.lang button.active{background:#151515;color:#fff}.back{display:inline-block;margin-bottom:18px;text-decoration:none;font-weight:700}.notice{padding:14px 16px;background:#f5efe8;border-radius:12px}</style>    <link rel="stylesheet" href="/assets/css/fiiviu-design-system.css">
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FiiViu – AGB</title><style>body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:950px;margin:0 auto;padding:32px 20px;line-height:1.65;color:#171717;background:#F8F6F1}main{background:#fff;border-radius:24px;padding:32px;box-shadow:0 12px 45px rgba(21,21,21,.08)}h1,h2{line-height:1.2}h2{margin-top:30px}a{color:#c9581d}.lang{display:flex;gap:6px;justify-content:flex-end;margin-bottom:24px}.lang button{border:1px solid #ddd;background:#fff;border-radius:10px;padding:7px 10px;cursor:pointer;font-weight:700}.lang button.active{background:#151515;color:#fff}.back{display:inline-block;margin-bottom:18px;text-decoration:none;font-weight:700}.notice{padding:14px 16px;background:#f5efe8;border-radius:12px}
+/* Consistent responsive layout and keyboard focus for legal pages */
+.lang button:focus-visible,.back:focus-visible,a:focus-visible{outline:3px solid #c9581d;outline-offset:3px}
+main{min-width:0}
+main h1{font-size:clamp(26px,4vw,36px);line-height:1.18;margin-top:8px}
+main h2{font-size:clamp(18px,2.4vw,22px);line-height:1.3}
+main p,main li{overflow-wrap:anywhere}
+@media(max-width:640px){
+ body{padding:16px 12px!important}
+ main{margin:0 auto!important;padding:22px 18px!important;border-radius:18px!important}
+ .lang{gap:7px!important;margin-bottom:16px!important}
+ .lang button{min-height:40px}
+ main table{display:block;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+}
+</style>    <link rel="stylesheet" href="/assets/css/fiiviu-design-system.css">
     <link rel="stylesheet" href="/assets/css/fiiviu-pages.css">
 </head><body><div class="lang"><button data-lang="de" onclick="setLanguage('de')">DE</button><button data-lang="en" onclick="setLanguage('en')">EN</button><button data-lang="ro" onclick="setLanguage('ro')">RO</button></div><main id="legal-content"></main><script>
 const common={
