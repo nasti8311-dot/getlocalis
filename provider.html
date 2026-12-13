@@ -201,38 +201,38 @@ async function loadProviderPushState(){
  const status=document.getElementById('providerPushStatus'),enable=document.getElementById('providerPushEnable'),disable=document.getElementById('providerPushDisable');
  if(!status||!enable||!disable)return;
  if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){
-  status.textContent='Dieser Browser unterstützt keine Push-Benachrichtigungen.';enable.disabled=true;return;
+  status.textContent='Acest browser nu acceptă notificări push.';enable.disabled=true;return;
  }
  try{
   const response=await fetch('/api/provider/push-config',{credentials:'same-origin',headers:headers()});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok||!data.enabled)throw Error(data.error||'Push ist derzeit nicht verfügbar.');
+  if(!response.ok||!data.enabled)throw Error(data.error||'Notificările push nu sunt disponibile momentan.');
   const registration=await navigator.serviceWorker.register('/sw.js');
   const subscription=await registration.pushManager.getSubscription();
   const active=!!subscription&&!!data.subscribed;
-  status.textContent=active?'Push-Benachrichtigungen sind auf diesem Gerät aktiviert.':'Push-Benachrichtigungen sind auf diesem Gerät noch nicht aktiviert.';
+  status.textContent=active?'Notificările push sunt activate pe acest dispozitiv.':'Notificările push nu sunt încă activate pe acest dispozitiv.';
   enable.style.display=active?'none':'inline-block';disable.style.display=active?'inline-block':'none';enable.disabled=false;
- }catch(error){status.textContent=error.message||'Push-Status konnte nicht geladen werden.';enable.disabled=true;}
+ }catch(error){status.textContent=error.message||'Starea notificărilor push nu a putut fi încărcată.';enable.disabled=true;}
 }
 document.getElementById('providerPushEnable')?.addEventListener('click',async()=>{
  const result=document.getElementById('providerPushResult'),button=document.getElementById('providerPushEnable');
  result.style.display='none';button.disabled=true;
  try{
-  if(Notification.permission==='denied')throw Error('Benachrichtigungen sind im Browser blockiert. Erlaube sie in den Website-Einstellungen und lade diese Seite neu.');
+  if(Notification.permission==='denied')throw Error('Notificările sunt blocate în browser. Permite-le din setările site-ului, apoi reîncarcă pagina.');
   const permission=await Notification.requestPermission();
-  if(permission!=='granted')throw Error('Die Berechtigung für Benachrichtigungen wurde nicht erteilt.');
+  if(permission!=='granted')throw Error('Permisiunea pentru notificări nu a fost acordată.');
   const response=await fetch('/api/provider/push-config',{credentials:'same-origin',headers:headers()});
   const config=await response.json().catch(()=>({}));
-  if(!response.ok||!config.publicKey)throw Error(config.error||'Push ist serverseitig nicht konfiguriert.');
+  if(!response.ok||!config.publicKey)throw Error(config.error||'Notificările push nu sunt configurate pe server.');
   const registration=await navigator.serviceWorker.register('/sw.js');
   let subscription=await registration.pushManager.getSubscription();
   if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushClientDecode(config.publicKey)});
   const saved=await fetch('/api/provider/push-subscription',{method:'POST',credentials:'same-origin',headers:headers(),body:JSON.stringify(subscription.toJSON())});
   const data=await saved.json().catch(()=>({}));
-  if(!saved.ok)throw Error(data.error||'Push-Abonnement konnte nicht gespeichert werden.');
-  result.className='result ok';result.textContent='Push-Benachrichtigungen sind aktiviert. Acest dispozitiv va primi notificări pentru rezervările noi.';result.style.display='block';
+  if(!saved.ok)throw Error(data.error||'Abonamentul pentru notificări push nu a putut fi salvat.');
+  result.className='result ok';result.textContent='Notificările push au fost activate. Acest dispozitiv va primi notificări pentru rezervările noi.';result.style.display='block';
   await loadProviderPushState();
- }catch(error){result.className='result error';result.textContent=error.message||'Push konnte nicht aktiviert werden.';result.style.display='block';}
+ }catch(error){result.className='result error';result.textContent=error.message||'Notificările push nu au putut fi activate.';result.style.display='block';}
  finally{button.disabled=false;}
 });
 document.getElementById('providerPushDisable')?.addEventListener('click',async()=>{
@@ -244,12 +244,12 @@ document.getElementById('providerPushDisable')?.addEventListener('click',async()
   if(subscription){
    const response=await fetch('/api/provider/push-subscription',{method:'DELETE',credentials:'same-origin',headers:headers(),body:JSON.stringify({endpoint:subscription.endpoint})});
    const data=await response.json().catch(()=>({}));
-   if(!response.ok)throw Error(data.error||'Push-Abonnement konnte nicht entfernt werden.');
+   if(!response.ok)throw Error(data.error||'Abonamentul pentru notificări push nu a putut fi eliminat.');
    await subscription.unsubscribe();
   }
-  result.className='result ok';result.textContent='Push-Benachrichtigungen wurden für dieses Gerät deaktiviert.';result.style.display='block';
+  result.className='result ok';result.textContent='Notificările push au fost dezactivate pentru acest dispozitiv.';result.style.display='block';
   await loadProviderPushState();
- }catch(error){result.className='result error';result.textContent=error.message||'Push konnte nicht deaktiviert werden.';result.style.display='block';}
+ }catch(error){result.className='result error';result.textContent=error.message||'Notificările push nu au putut fi dezactivate.';result.style.display='block';}
  finally{button.disabled=false;}
 });
 
