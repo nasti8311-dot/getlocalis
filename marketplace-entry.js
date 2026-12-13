@@ -153,7 +153,7 @@ async function handlePublicOffers(request,env){
         id:x.id,experience_id:x.experience_id,provider_ref:"",provider_name:x.provider_name||"",
         title:x.title,title_en:x.title_en||"",title_ro:x.title_ro||"",
         description:x.description||"",description_en:x.description_en||"",description_ro:x.description_ro||"",
-        price_cents:x.price_cents,currency:x.currency||"eur",available_times:x.available_times||"",
+        price_cents:x.price_cents,currency:x.currency||"eur",available_times:x.available_times||"",capacity:x.capacity==null?null:Number(x.capacity),availability_rules:x.availability_rules||"",
         meeting_point_name:x.meeting_point_name||"",meeting_point_name_en:x.meeting_point_name_en||"",meeting_point_name_ro:x.meeting_point_name_ro||"",
         meeting_address:x.meeting_address||"",meeting_city:x.meeting_city||"",meeting_country:x.meeting_country||"",
         meeting_instructions:x.meeting_instructions||"",meeting_instructions_en:x.meeting_instructions_en||"",meeting_instructions_ro:x.meeting_instructions_ro||"",
@@ -337,7 +337,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     // forged ID cannot collide with or interfere with an existing booking.
     body.bookingId = "FV-" + crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
     body.experienceId=experienceId;
-    body.offerId=offerIdRaw || (experienceId.startsWith("offer-") ? experienceId.slice(6) : "");
+    body.offerId=offerIdRaw || (experienceId.startsWith("offer-") ? experienceId.slice(6) : (experience.id?String(experience.id):""));
     body.providerConnectAccountId=validProviderAccount;
     body.providerRef=String(activeProvider.provider_ref||"");
     body.providerName=String(bodyProviderName||experience.provider_name||"");
@@ -379,13 +379,13 @@ async function createMarketplacePaymentIntent(request,env,ctx){
              WHERE offer_id=? AND booking_date=? AND booking_time=?
                AND expires_at>CURRENT_TIMESTAMP)
             + ?
-          ) <= COALESCE((SELECT capacity FROM offers WHERE id=? AND active=1),(SELECT capacity FROM experiences WHERE id=?))
+           ) <= ?
       `).bind(
         body.bookingId,Number(experience.offer_id),bookingDate,bookingTime,guests,
         capacityOfferId,Number(experience.id||0),
         capacityOfferId,bookingDate,bookingTime,
         capacityOfferId,bookingDate,bookingTime,guests,
-        capacityOfferId,Number(experience.id||0)
+        capacity
       ).run();
       capacityHoldCreated=Number(hold?.meta?.changes||0)>0;
       if(!capacityHoldCreated){
