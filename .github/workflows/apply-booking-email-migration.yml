@@ -41,6 +41,14 @@ jobs:
             fi
           done
 
+      - name: Apply atomic booking capacity hold migration
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/025_booking_capacity_holds.sql
+
       - name: Ensure affiliate contract acceptance schema
         shell: bash
         env:
