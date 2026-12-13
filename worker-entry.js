@@ -104,6 +104,8 @@ export default {
     if (url.pathname === "/api/provider-session") return handleProviderSession(request, env);
     if (url.pathname === "/api/provider-logout") return handleProviderLogout(request, env);
     if (url.pathname === "/api/provider-account-cancel") return handleProviderAccountCancellation(request, env);
+    if (url.pathname === "/api/provider/push-config") return handleProviderPushConfig(request, env);
+    if (url.pathname === "/api/provider/push-subscription") return handleProviderPushSubscription(request, env);
     if (url.pathname === "/api/provider-test-booking") return handleProviderTestBooking(request, env);
     if (url.pathname === "/api/provider/upload-image") return handleProviderImageUpload(request, env);
     if (url.pathname.startsWith("/media/provider/") && request.method === "GET") return handleProviderImageRead(request, env);
@@ -2034,6 +2036,7 @@ export async function finalizePaidBooking(
     } catch (error) {
       console.error("FiiViu provider booking notification failed", error);
     }
+    await sendProviderPushNotification(env, booking);
 
     if (!booking || booking.confirmation_email_sent_at) {
       return;
@@ -3608,6 +3611,7 @@ async function handleProviderTestBooking(request, env) {
     } catch (error) {
       emailErrors.push("E-mail către furnizor: trimiterea nu a reușit.");
     }
+    await sendProviderPushNotification(env, {...booking,provider_ref:provider.provider_ref});
 
     try {
       await sendConfirmationWithRetry(env, booking);
@@ -4354,4 +4358,188 @@ function integerOrNull(value) {
   return Number.isInteger(number) && number >= 0
     ? number
     : null;
+}
+
+function pushBase64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
+}
+function pushDecodeBase64Url(value) {
+  const raw=String(value||"").replace(/-/g,"+").replace(/_/g,"/");
+  const padded=raw+"=".repeat((4-raw.length%4)%4);
+  const binary=atob(padded);
+  return Uint8Array.from(binary,ch=>ch.charCodeAt(0));
+}
+function pushConcat(...arrays) {
+  const length=arrays.reduce((sum,item)=>sum+item.length,0);
+  const output=new Uint8Array(length); let offset=0;
+  for(const item of arrays){output.set(item,offset);offset+=item.length;}
+  return output;
+}
+function pushBigIntBytes(value) {
+  const output=new Uint8Array(32);
+  for(let i=31;i>=0;i--){output[i]=Number(value&255n);value>>=8n;}
+  return output;
+}
+function pushMod(value,modulus){const result=value%modulus;return result<0n?result+modulus:result;}
+function pushModPow(base,exponent,modulus){
+  let result=1n; base=pushMod(base,modulus);
+  while(exponent>0n){if(exponent&1n)result=pushMod(result*base,modulus);base=pushMod(base*base,modulus);exponent>>=1n;}
+  return result;
+}
+function pushP256Public(privateBytes) {
+  const p=0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+  const a=p-3n;
+  const gx=0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n;
+  const gy=0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n;
+  let scalar=0n; for(const byte of privateBytes)scalar=(scalar<<8n)|BigInt(byte);
+  if(scalar<=0n||scalar>=0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n)throw new Error("Invalid VAPID private key.");
+  const add=(P,Q)=>{
+    if(!P)return Q;if(!Q)return P;
+    if(P.x===Q.x&&pushMod(P.y+Q.y,p)===0n)return null;
+    const slope=P.x===Q.x&&P.y===Q.y
+      ? pushMod((3n*P.x*P.x+a)*pushModPow(2n*P.y,p-2n,p),p)
+      : pushMod((Q.y-P.y)*pushModPow(Q.x-P.x,p-2n,p),p);
+    const x=pushMod(slope*slope-P.x-Q.x,p);
+    return {x,y:pushMod(slope*(P.x-x)-P.y,p)};
+  };
+  let result=null,point={x:gx,y:gy};
+  while(scalar>0n){if(scalar&1n)result=add(result,point);point=add(point,point);scalar>>=1n;}
+  return {x:pushBigIntBytes(result.x),y:pushBigIntBytes(result.y)};
+}
+function getVapidJwk(env) {
+  const value=String(env.VAPID_PRIVATE_KEY||"").trim();
+  if(!value)throw new Error("VAPID private key is not configured.");
+  try {
+    const parsed=JSON.parse(value);
+    if(parsed.kty==="EC"&&parsed.crv==="P-256"&&parsed.d&&parsed.x&&parsed.y)return {
+      kty:"EC",crv:"P-256",x:parsed.x,y:parsed.y,d:parsed.d,ext:true,key_ops:["sign"]
+    };
+  } catch(_) {}
+  let scalar;
+  if(/^[0-9a-f]{64}$/i.test(value))scalar=Uint8Array.from(value.match(/../g),part=>parseInt(part,16));
+  else {
+    const clean=value.replace(/-----BEGIN [^-]+-----|-----END [^-]+-----|\s/g,"");
+    let bytes;
+    try{bytes=pushDecodeBase64Url(clean);}catch(_){throw new Error("VAPID_PRIVATE_KEY must be a P-256 JWK or encoded private key.");}
+    if(bytes.length===32)scalar=bytes;
+    else if(bytes.length>32)scalar=bytes.slice(-32);
+    else throw new Error("VAPID private key has an unsupported format.");
+  }
+  const point=pushP256Public(scalar);
+  return {kty:"EC",crv:"P-256",x:pushBase64Url(point.x),y:pushBase64Url(point.y),d:pushBase64Url(scalar),ext:true,key_ops:["sign"]};
+}
+async function getVapidPublicKey(env) {
+  const jwk=getVapidJwk(env);
+  return {jwk,publicKey:pushBase64Url(pushConcat(new Uint8Array([4]),pushDecodeBase64Url(jwk.x),pushDecodeBase64Url(jwk.y)))};
+}
+async function handleProviderPushConfig(request,env) {
+  if(request.method!=="GET")return json({error:"Method Not Allowed"},405);
+  const providerRef=await providerRefFromSession(request,env);
+  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
+  try{
+    const vapid=await getVapidPublicKey(env);
+    const count=await env.DB.prepare("SELECT COUNT(*) AS count FROM provider_push_subscriptions WHERE provider_ref=?").bind(providerRef).first();
+    return json({enabled:true,publicKey:vapid.publicKey,subscribed:Number(count?.count||0)>0});
+  }catch(error){
+    console.error("FiiViu push configuration unavailable",error?.message||error);
+    return json({enabled:false,error:"Push-Benachrichtigungen sind serverseitig noch nicht vollständig konfiguriert."},503);
+  }
+}
+async function handleProviderPushSubscription(request,env) {
+  if(!["POST","DELETE"].includes(request.method))return json({error:"Method Not Allowed"},405);
+  if(!env.DB)return json({error:"D1 database not configured"},500);
+  const providerRef=await providerRefFromSession(request,env);
+  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
+  try{
+    if(request.method==="DELETE"){
+      const body=await request.json().catch(()=>({}));
+      const endpoint=String(body.endpoint||"").trim();
+      if(!endpoint)return json({error:"Push endpoint is required."},400);
+      await env.DB.prepare("DELETE FROM provider_push_subscriptions WHERE provider_ref=? AND endpoint=?").bind(providerRef,endpoint).run();
+      return json({success:true,subscribed:false});
+    }
+    const body=await request.json().catch(()=>({}));
+    const endpoint=String(body.endpoint||"").trim();
+    const p256dh=String(body.keys?.p256dh||"").trim();
+    const auth=String(body.keys?.auth||"").trim();
+    if(endpoint.length>2048||!/^https:\/\//i.test(endpoint)||!p256dh||!auth)return json({error:"Ungültiges Push-Abonnement."},400);
+    if(pushDecodeBase64Url(p256dh).length!==65||pushDecodeBase64Url(auth).length<16)return json({error:"Ungültige Verschlüsselungsschlüssel des Push-Abonnements."},400);
+    await env.DB.prepare("INSERT INTO provider_push_subscriptions(provider_ref,endpoint,p256dh,auth,user_agent,created_at,updated_at,last_error) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,NULL) ON CONFLICT(endpoint) DO UPDATE SET provider_ref=excluded.provider_ref,p256dh=excluded.p256dh,auth=excluded.auth,user_agent=excluded.user_agent,updated_at=CURRENT_TIMESTAMP,last_error=NULL")
+      .bind(providerRef,endpoint,p256dh,auth,String(request.headers.get("User-Agent")||"").slice(0,500)).run();
+    return json({success:true,subscribed:true});
+  }catch(error){
+    console.error("FiiViu provider push subscription failed",error);
+    return json({error:error?.message||"Push-Abonnement konnte nicht gespeichert werden."},500);
+  }
+}
+async function createVapidAuthorization(env,endpoint) {
+  const {jwk,publicKey}=await getVapidPublicKey(env);
+  const header=pushBase64Url(new TextEncoder().encode(JSON.stringify({typ:"JWT",alg:"ES256"})));
+  const audience=new URL(endpoint).origin;
+  const claims=pushBase64Url(new TextEncoder().encode(JSON.stringify({aud:audience,exp:Math.floor(Date.now()/1000)+43200,sub:"mailto:support@fiiviu.ro"})));
+  const unsigned=header+"."+claims;
+  const key=await crypto.subtle.importKey("jwk",jwk,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
+  const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,new TextEncoder().encode(unsigned));
+  return {authorization:"vapid t="+unsigned+"."+pushBase64Url(new Uint8Array(signature))+", k="+publicKey,publicKey};
+}
+async function encryptWebPushPayload(subscription,payload) {
+  const uaPublic=pushDecodeBase64Url(subscription.p256dh);
+  const authSecret=pushDecodeBase64Url(subscription.auth);
+  const uaKey=await crypto.subtle.importKey("raw",uaPublic,{name:"ECDH",namedCurve:"P-256"},false,[]);
+  const ephemeral=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+  const asPublic=new Uint8Array(await crypto.subtle.exportKey("raw",ephemeral.publicKey));
+  const shared=new Uint8Array(await crypto.subtle.deriveBits({name:"ECDH",public:uaKey},ephemeral.privateKey,256));
+  const keyInfo=pushConcat(new TextEncoder().encode("WebPush: info\0"),uaPublic,asPublic);
+  const sharedKey=await crypto.subtle.importKey("raw",shared,"HKDF",false,["deriveBits"]);
+  const inputKey=new Uint8Array(await crypto.subtle.deriveBits({name:"HKDF",hash:"SHA-256",salt:authSecret,info:keyInfo},sharedKey,256));
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const ikm=await crypto.subtle.importKey("raw",inputKey,"HKDF",false,["deriveBits"]);
+  const cekInfo=new TextEncoder().encode("Content-Encoding: aes128gcm\0");
+  const nonceInfo=new TextEncoder().encode("Content-Encoding: nonce\0");
+  const cek=new Uint8Array(await crypto.subtle.deriveBits({name:"HKDF",hash:"SHA-256",salt,info:cekInfo},ikm,128));
+  const nonce=new Uint8Array(await crypto.subtle.deriveBits({name:"HKDF",hash:"SHA-256",salt,info:nonceInfo},ikm,96));
+  const aesKey=await crypto.subtle.importKey("raw",cek,{name:"AES-GCM"},false,["encrypt"]);
+  const plain=pushConcat(new TextEncoder().encode(JSON.stringify(payload)),new Uint8Array([2]));
+  const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv:nonce,tagLength:128},aesKey,plain));
+  const rs=new Uint8Array([0,0,16,0]);
+  return pushConcat(salt,rs,new Uint8Array([asPublic.length]),asPublic,encrypted);
+}
+async function sendWebPush(subscription,payload,env) {
+  const auth=await createVapidAuthorization(env,subscription.endpoint);
+  const body=await encryptWebPushPayload(subscription,payload);
+  const response=await fetch(subscription.endpoint,{method:"POST",headers:{
+    "Authorization":auth.authorization,"TTL":"86400","Urgency":"high",
+    "Content-Type":"application/octet-stream","Content-Encoding":"aes128gcm"
+  },body});
+  if(response.status===404||response.status===410)return {expired:true,status:response.status};
+  if(!response.ok)throw new Error("Push service returned HTTP "+response.status);
+  return {sent:true};
+}
+async function sendProviderPushNotification(env,booking) {
+  if(!env.DB||!booking)return;
+  try{
+    const providerRef=String(booking.provider_ref||"").trim()||String((await env.DB.prepare("SELECT provider_ref FROM providers WHERE name=? AND active=1 LIMIT 1").bind(String(booking.provider_name||"")).first())?.provider_ref||"");
+    if(!providerRef)return;
+    const rows=await env.DB.prepare("SELECT id,endpoint,p256dh,auth FROM provider_push_subscriptions WHERE provider_ref=?").bind(providerRef).all();
+    const payload={title:"Neue Buchung bei FiiViu",body:"Du hast eine neue Buchung erhalten. Öffne dein Anbieter-Dashboard für alle Details.",url:"/provider.html",bookingId:String(booking.booking_id||"")};
+    for(const subscription of rows.results||[]){
+      const prior=await env.DB.prepare("SELECT status FROM provider_push_notifications WHERE booking_id=? AND subscription_id=? LIMIT 1").bind(String(booking.booking_id||""),subscription.id).first();
+      if(prior?.status==="sent")continue;
+      await env.DB.prepare("INSERT INTO provider_push_notifications(booking_id,subscription_id,status,updated_at,last_error) VALUES(?,?,'sending',CURRENT_TIMESTAMP,NULL) ON CONFLICT(booking_id,subscription_id) DO UPDATE SET status='sending',updated_at=CURRENT_TIMESTAMP,last_error=NULL")
+        .bind(String(booking.booking_id||""),subscription.id).run();
+      try{
+        const result=await sendWebPush(subscription,payload,env);
+        if(result.expired){await env.DB.prepare("DELETE FROM provider_push_subscriptions WHERE id=?").bind(subscription.id).run();continue;}
+        await env.DB.prepare("UPDATE provider_push_notifications SET status='sent',sent_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE booking_id=? AND subscription_id=?").bind(String(booking.booking_id||""),subscription.id).run();
+        await env.DB.prepare("UPDATE provider_push_subscriptions SET last_success_at=CURRENT_TIMESTAMP,last_error=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(subscription.id).run();
+      }catch(error){
+        const message=String(error?.message||error).slice(0,500);
+        await env.DB.prepare("UPDATE provider_push_notifications SET status='failed',last_error=?,updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND subscription_id=?").bind(message,String(booking.booking_id||""),subscription.id).run();
+        await env.DB.prepare("UPDATE provider_push_subscriptions SET last_error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(message,subscription.id).run();
+        console.error("FiiViu provider push delivery failed",{bookingId:booking.booking_id,subscriptionId:subscription.id,message});
+      }
+    }
+  }catch(error){console.error("FiiViu provider push notification failed",error?.message||error);}
 }
