@@ -1336,3 +1336,24 @@ test("public homepage never embeds demo experiences and fails closed without liv
   assert.match(marketplace, /return json\(\{offers:providerExperiences\}\)/);
   assert.doesNotMatch(marketplace, /\[\.\.\.legacyOffers,\.\.\.providerExperiences\]/);
 });
+
+
+test("provider content edits require admin approval while calendar-only changes apply immediately", () => {
+  const worker = read("worker-entry.js");
+  const admin = read("admin.html");
+  const migration = read("migrations/027_offer_pending_changes.sql");
+  const provider = read("provider.html");
+
+  assert.ok(worker.includes("pending_changes"));
+  assert.ok(worker.includes("availability_rules=?,capacity=?"));
+  assert.ok(worker.includes("approval_required:needsApproval"));
+  assert.ok(worker.includes("previous_version_kept:true"));
+  assert.ok(worker.includes("pending_changes=NULL"));
+  assert.ok(worker.includes("o.pending_changes IS NOT NULL"));
+  assert.ok(admin.includes("function renderExperienceApprovalCard"));
+  assert.ok(admin.includes("Änderungen gegenüber der freigegebenen Version"));
+  assert.ok(admin.includes("Treffpunkt und Ablauf"));
+  assert.ok(admin.includes("Terminplanung"));
+  assert.ok(provider.includes("Calendarul a fost actualizat imediat"));
+  assert.ok(migration.includes("ALTER TABLE offers ADD COLUMN pending_changes TEXT"));
+});
