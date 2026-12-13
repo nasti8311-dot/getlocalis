@@ -601,9 +601,10 @@ test("legacy marketplace provider auth fallbacks are disabled", () => {
 test("marketplace catalog and checkout require an active provider", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
-  assert.ok(!source.includes("FROM offers o INNER JOIN providers p ON p.provider_ref=o.provider_ref"));
   assert.ok(source.includes("WHERE e.status='published'"));
-  assert.ok(source.includes("return json({offers:providerExperiences})"));
+  assert.match(source, /FROM offers o INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1/);
+  assert.match(source, /o\.active=1 AND \(o\.approval_status IS NULL OR o\.approval_status='approved'\)/);
+  assert.match(source, /return json\(\{offers:\[\.\.\.providerExperiences,\.\.\.publicOffers\]\}\)/);
   assert.match(source, /INNER JOIN providers p ON p\.active=1 AND/);
 });
 
@@ -1333,7 +1334,8 @@ test("public homepage never embeds demo experiences and fails closed without liv
   assert.ok(html.includes("live experience catalogue unavailable"));
   assert.ok(html.includes("featuredItems.length === 0"));
   assert.match(marketplace, /WHERE e\.status='published'/);
-  assert.match(marketplace, /return json\(\{offers:providerExperiences\}\)/);
+  assert.match(marketplace, /FROM offers o INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1/);
+  assert.match(marketplace, /return json\(\{offers:\[\.\.\.providerExperiences,\.\.\.publicOffers\]\}\)/);
   assert.doesNotMatch(marketplace, /\[\.\.\.legacyOffers,\.\.\.providerExperiences\]/);
 });
 
