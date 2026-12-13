@@ -99,7 +99,6 @@ async function handlePublicOffers(request,env){
   try{
     await ensureExperiencesTable(env);
     await ensureOffersTable(env);
-    await ensureCapacityHoldTable(env);
     const legacy=await env.DB.prepare("SELECT o.id,o.provider_ref,p.name AS provider_name,o.title,o.title_en,o.title_ro,o.description,o.description_en,o.description_ro,o.price_cents,o.currency,o.capacity,o.available_times,o.availability_rules,o.meeting_point_name,o.meeting_point_name_en,o.meeting_point_name_ro,o.meeting_address,o.meeting_city,o.meeting_country,o.meeting_instructions,o.meeting_instructions_en,o.meeting_instructions_ro,o.arrival_minutes_before,o.category,o.image_url,o.gallery_urls,o.duration,o.guide_language,o.pay_on_site_card,o.pay_on_site_cash,o.active FROM offers o INNER JOIN providers p ON p.provider_ref=o.provider_ref AND p.active=1 WHERE o.active=1").all();
     const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_connect_account_id,e.provider_name,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_address,e.meeting_city,e.meeting_country,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published'").all();
     const blockedTourTitle = title => /old[ -]?town story walk|turul cu povești al centrului vechi|bucharest bike story/i.test(String(title||""));
@@ -610,6 +609,12 @@ async function handleMarketplaceWebhook(request,env,ctx){
     env,
     ctx
   );
+  if(response.ok && ["payment_intent.canceled","payment_intent.payment_failed"].includes(String(event?.type||""))){
+    const bookingId=String(event?.data?.object?.metadata?.booking_id||"").trim();
+    if(bookingId){
+      await env.DB?.prepare("DELETE FROM booking_capacity_holds WHERE booking_id=?").bind(bookingId).run().catch(error=>console.warn("FiiViu failed-payment capacity hold cleanup deferred",error));
+    }
+  }
   if(response.ok && event?.type==="payment_intent.succeeded"){
     const provider=String(event?.data?.object?.metadata?.provider_connect_account_id||"").trim();
     if(/^acct_[A-Za-z0-9]+$/.test(provider)){
