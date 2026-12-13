@@ -176,6 +176,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
   try{
     await ensureExperiencesTable(env);
     await ensureOffersTable(env);
+    await ensureCapacityHoldTable(env);
 
     // Current public catalog uses the legacy D1 "offers" table. Accept its
     // offer id here so checkout cannot fail with "Missing experienceId".
