@@ -48,8 +48,8 @@ input:focus,select:focus,textarea:focus{outline:2px solid #e86f2d;outline-offset
 <div class="field wide"><label for="email">Adresă de e-mail profesională *</label><input id="email" name="email" type="email" autocomplete="email" required maxlength="254"></div>
 <div class="field wide"><label for="password">Parolă *</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required><small>Minimum 12 caractere. Folosește o parolă unică.</small></div>
 </div>
-<div class="check"><input id="acknowledgePrivacy" name="privacy_notice_acknowledged" type="checkbox" required aria-label="Confirm că am luat la cunoștință informarea privind protecția datelor"><span><label for="acknowledgePrivacy" class="inline font-normal">Confirm că am luat la cunoștință <a href="/legal/politica-de-confidentialitate.html?lang=ro" target="_blank" rel="noopener noreferrer" class="underline text-orange-700">informarea privind prelucrarea datelor cu caracter personal</a> și modul în care datele reprezentantului și ale companiei sunt prelucrate pentru înregistrarea și administrarea contului de furnizor.</label></span></div>
-<div class="check"><input id="acceptContract" name="accept_contract" type="checkbox" required aria-label="Accept contractul de parteneriat"><span><label for="acceptContract" class="inline font-normal">Confirm că sunt reprezentantul legal al companiei, am citit și accept <a href="/legal/termeni-furnizori" target="_blank" rel="noopener noreferrer" class="underline text-orange-700">contractul de parteneriat</a> (versiunea v1.2) și condițiile privind comisionul. În modelul 20/80, avansul online de 20% plătit de client reprezintă comisionul integral FiiViu; restul de 80% îl încasez direct de la client. Nu există taxe fixe de înregistrare, configurare, listare sau abonament în programul actual.</label></span></div>
+<div class="check"><input id="acknowledgePrivacy" name="privacy_notice_acknowledged" type="checkbox" required aria-label="Confirm că am luat la cunoștință informarea privind protecția datelor"><span><label for="acknowledgePrivacy" class="inline font-normal">Confirm că am luat la cunoștință <a href="/legal/politica-de-confidentialitate.html?lang=ro" class="underline text-orange-700">informarea privind prelucrarea datelor cu caracter personal</a> și modul în care datele reprezentantului și ale companiei sunt prelucrate pentru înregistrarea și administrarea contului de furnizor.</label></span></div>
+<div class="check"><input id="acceptContract" name="accept_contract" type="checkbox" required aria-label="Accept contractul de parteneriat"><span><label for="acceptContract" class="inline font-normal">Confirm că sunt reprezentantul legal al companiei, am citit și accept <a href="/legal/termeni-furnizori" class="underline text-orange-700">contractul de parteneriat</a> (versiunea v1.2) și condițiile privind comisionul. În modelul 20/80, avansul online de 20% plătit de client reprezintă comisionul integral FiiViu; restul de 80% îl încasez direct de la client. Nu există taxe fixe de înregistrare, configurare, listare sau abonament în programul actual.</label></span></div>
 <button id="submitButton" type="submit">Înregistrare și acceptarea contractului</button>
 <div id="message" role="status" aria-live="polite"></div>
 </form>
@@ -62,6 +62,29 @@ input:focus,select:focus,textarea:focus{outline:2px solid #e86f2d;outline-offset
 </main>
 <script>
 const form=document.getElementById('registerForm'),button=document.getElementById('submitButton'),message=document.getElementById('message');
+const registrationDraftKey='fiiviu_provider_registration_draft_v1';
+function saveRegistrationDraft(){
+ const draft={};
+ for(const element of form.elements){
+  if(!element.name||element.type==='submit'||element.type==='button')continue;
+  draft[element.name]=element.type==='checkbox'?element.checked:element.value;
+ }
+ try{sessionStorage.setItem(registrationDraftKey,JSON.stringify(draft));}catch(_){}
+}
+function restoreRegistrationDraft(){
+ try{
+  const draft=JSON.parse(sessionStorage.getItem(registrationDraftKey)||'null');
+  if(!draft)return;
+  for(const element of form.elements){
+   if(!element.name||!(element.name in draft))continue;
+   if(element.type==='checkbox')element.checked=!!draft[element.name];
+   else element.value=draft[element.name];
+  }
+ }catch(_){}
+}
+form.addEventListener('input',saveRegistrationDraft);
+form.addEventListener('change',saveRegistrationDraft);
+restoreRegistrationDraft();
 form.addEventListener('submit',async event=>{
  event.preventDefault(); if(!form.reportValidity())return;
  button.disabled=true;button.textContent='Se procesează înregistrarea…';message.className='message';message.style.display='none';
@@ -73,7 +96,7 @@ form.addEventListener('submit',async event=>{
   if(!response.ok)throw new Error(data.error||'Înregistrarea a eșuat.');
   message.className='message '+(data.emailSent?'ok':'error');message.style.display='block';
   message.textContent=data.emailSent?'Înregistrare reușită. Contractul de parteneriat acceptat a fost trimis în format PDF prin e-mail. Te poți autentifica acum.':('Contul a fost creat și acceptarea contractului a fost înregistrată, însă trimiterea contractului PDF prin e-mail a eșuat. Contactează info@fiiviu.ro. Referință: '+(data.providerRef||'necunoscut'));
-  if(data.emailSent){form.reset();setTimeout(()=>location.href='/anbieter/login',1600);}
+  if(data.emailSent){form.reset();try{sessionStorage.removeItem(registrationDraftKey);}catch(_){}setTimeout(()=>location.href='/anbieter/login',1600);}
  }catch(error){message.className='message error';message.style.display='block';message.textContent=error.message;}
  finally{button.disabled=false;button.textContent='Înregistrare și acceptarea contractului';}
 });
