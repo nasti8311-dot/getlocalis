@@ -4478,7 +4478,7 @@ async function createVapidAuthorization(env,endpoint) {
   const {jwk,publicKey}=await getVapidPublicKey(env);
   const header=pushBase64Url(new TextEncoder().encode(JSON.stringify({typ:"JWT",alg:"ES256"})));
   const audience=new URL(endpoint).origin;
-  const claims=pushBase64Url(new TextEncoder().encode(JSON.stringify({aud:audience,exp:Math.floor(Date.now()/1000)+43200,sub:"mailto:support@fiiviu.ro"})));
+  const claims=pushBase64Url(new TextEncoder().encode(JSON.stringify({aud:audience,exp:Math.floor(Date.now()/1000)+43200,sub:"mailto:noreply@fiiviu.ro"})));
   const unsigned=header+"."+claims;
   const key=await crypto.subtle.importKey("jwk",jwk,{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
   const signature=await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,new TextEncoder().encode(unsigned));
@@ -4525,10 +4525,9 @@ async function sendProviderPushNotification(env,booking) {
     const rows=await env.DB.prepare("SELECT id,endpoint,p256dh,auth FROM provider_push_subscriptions WHERE provider_ref=?").bind(providerRef).all();
     const payload={title:"Neue Buchung bei FiiViu",body:"Du hast eine neue Buchung erhalten. Öffne dein Anbieter-Dashboard für alle Details.",url:"/provider.html",bookingId:String(booking.booking_id||"")};
     for(const subscription of rows.results||[]){
-      const prior=await env.DB.prepare("SELECT status FROM provider_push_notifications WHERE booking_id=? AND subscription_id=? LIMIT 1").bind(String(booking.booking_id||""),subscription.id).first();
-      if(prior?.status==="sent")continue;
-      await env.DB.prepare("INSERT INTO provider_push_notifications(booking_id,subscription_id,status,updated_at,last_error) VALUES(?,?,'sending',CURRENT_TIMESTAMP,NULL) ON CONFLICT(booking_id,subscription_id) DO UPDATE SET status='sending',updated_at=CURRENT_TIMESTAMP,last_error=NULL")
+      const claim=await env.DB.prepare("INSERT INTO provider_push_notifications(booking_id,subscription_id,status,updated_at,last_error) VALUES(?,?,'sending',CURRENT_TIMESTAMP,NULL) ON CONFLICT(booking_id,subscription_id) DO UPDATE SET status='sending',updated_at=CURRENT_TIMESTAMP,last_error=NULL WHERE status<>'sent' AND (status<>'sending' OR updated_at<datetime('now','-10 minutes'))")
         .bind(String(booking.booking_id||""),subscription.id).run();
+      if(Number(claim?.meta?.changes||0)!==1)continue;
       try{
         const result=await sendWebPush(subscription,payload,env);
         if(result.expired){await env.DB.prepare("DELETE FROM provider_push_subscriptions WHERE id=?").bind(subscription.id).run();continue;}
