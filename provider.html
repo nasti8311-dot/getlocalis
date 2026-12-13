@@ -362,7 +362,7 @@ function resetOfferEditor(){
  extraScheduleDates=[];blockedScheduleDates=[];dateCapacityOverrides={};selectedScheduleDate='';document.getElementById('expCapacity').value='';scheduleStart.value=localDateString(new Date());scheduleEnd.value='';
  scheduleMonth=new Date(new Date().getFullYear(),new Date().getMonth(),1);
  document.getElementById('expImagePreview').textContent='';document.getElementById('saveExperienceButton').textContent='Salvează și publică experiența';
- document.getElementById('cancelEdit').style.display='none';renderScheduleCalendar();updateExperiencePreview();
+ document.getElementById('cancelEdit').style.display='none';syncScheduleDateCapacityEditor();renderScheduleCalendar();updateExperiencePreview();
 }
 function editOffer(id,rows){
  const offer=rows.find(row=>Number(row.id)===Number(id));if(!offer)return;
@@ -385,7 +385,7 @@ function editOffer(id,rows){
  scheduleMonth=new Date((scheduleStart.value||localDateString(new Date())).slice(0,7)+'-01T12:00:00');
  document.getElementById('expImageFiles').value='';document.getElementById('expImagePreview').textContent='Fotografiile existente sunt păstrate dacă nu alegi altele.';
  document.getElementById('saveExperienceButton').textContent='Salvează modificările';document.getElementById('cancelEdit').style.display='inline-flex';
- renderScheduleCalendar();updateExperiencePreview();experienceForm.scrollIntoView({behavior:'smooth',block:'start'});
+ renderScheduleCalendar();syncScheduleDateCapacityEditor();updateExperiencePreview();experienceForm.scrollIntoView({behavior:'smooth',block:'start'});
 }
 document.getElementById('cancelEdit').addEventListener('click',resetOfferEditor);
 document.getElementById('prevScheduleMonth').addEventListener('click',()=>{scheduleMonth=new Date(scheduleMonth.getFullYear(),scheduleMonth.getMonth()-1,1);renderScheduleCalendar();});
