@@ -138,7 +138,30 @@ async function handlePublicOffers(request,env){
         gallery_urls:x.gallery_urls||"",pay_on_site_card:0,pay_on_site_cash:0,active:1,source:"experience"
       });
     }
-    return json({offers:providerExperiences});
+    // Provider/admin-managed offers live in the offers table. The legacy
+    // marketplace catalogue above reads the separate experiences table, so
+    // both published sources must be merged for the public website.
+    await ensureOffersTable(env);
+    const approvedOffers=await env.DB.prepare("SELECT o.id,o.provider_ref,p.name AS provider_name,o.title,o.title_en,o.title_ro,o.description,o.description_en,o.description_ro,o.price_cents,o.currency,o.available_times,o.capacity,o.availability_rules,o.meeting_point_name,o.meeting_point_name_en,o.meeting_point_name_ro,o.meeting_address,o.meeting_city,o.meeting_country,o.meeting_instructions,o.meeting_instructions_en,o.meeting_instructions_ro,o.arrival_minutes_before,o.duration,o.category,o.image_url,o.gallery_urls,o.pay_on_site_card,o.pay_on_site_cash,o.active FROM offers o INNER JOIN providers p ON p.provider_ref=o.provider_ref AND p.active=1 WHERE o.active=1 AND (o.approval_status IS NULL OR o.approval_status='approved') ORDER BY o.category ASC,o.title ASC,o.id ASC").all();
+    const publicOffers=[];
+    for(const offer of (approvedOffers.results||[])){
+      const offerLike={
+        title:offer.title,title_en:offer.title_en,title_ro:offer.title_ro,
+        description:offer.description||"",description_en:offer.description_en,description_ro:offer.description_ro,
+        meeting_point_name:offer.meeting_point_name||"",meeting_point_name_en:offer.meeting_point_name_en,meeting_point_name_ro:offer.meeting_point_name_ro,
+        meeting_instructions:offer.meeting_instructions||"",meeting_instructions_en:offer.meeting_instructions_en,meeting_instructions_ro:offer.meeting_instructions_ro
+      };
+      if(translationFieldsNeedRefresh(offerLike)){
+        try{
+          const translated=await translateOfferFields(offerLike,{refreshStale:true});
+          await env.DB.prepare("UPDATE offers SET title_en=?,title_ro=?,description_en=?,description_ro=?,meeting_point_name_en=?,meeting_point_name_ro=?,meeting_instructions_en=?,meeting_instructions_ro=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+            .bind(translated.titleEn,translated.titleRo,translated.descriptionEn,translated.descriptionRo,translated.meetingPointNameEn,translated.meetingPointNameRo,translated.meetingInstructionsEn,translated.meetingInstructionsRo,offer.id).run();
+          Object.assign(offer,{title_en:translated.titleEn,title_ro:translated.titleRo,description_en:translated.descriptionEn,description_ro:translated.descriptionRo,meeting_point_name_en:translated.meetingPointNameEn,meeting_point_name_ro:translated.meetingPointNameRo,meeting_instructions_en:translated.meetingInstructionsEn,meeting_instructions_ro:translated.meetingInstructionsRo});
+        }catch(error){console.error("FiiViu public offer translation failed",error);}
+      }
+      publicOffers.push({...offer,source:"offer"});
+    }
+    return json({offers:[...providerExperiences,...publicOffers]});
   }catch(error){return json({offers:[],error:error?.message||"Catalog failed"});}
 }
 
