@@ -1312,3 +1312,25 @@ test("admin booking history safely formats ISO and localized date values", () =>
     assert.ok(!html.includes("new Date(date+'T12:00:00')"));
   }
 });
+
+
+test("public homepage never embeds demo experiences and fails closed without live catalogue data", () => {
+  const html = read("index.html");
+  const marketplace = read("marketplace-entry.js");
+
+  for (const demoTitle of [
+    "Bucharest Old Town Story Walk",
+    "Bucharest Bike Story",
+    "Bucharest Kart Grand Prix",
+  ]) {
+    assert.ok(!html.includes(demoTitle), `homepage must not contain demo offer: ${demoTitle}`);
+  }
+
+  assert.match(html, /categoriesData\[categoryKey\]\.items\s*=\s*\[\]/);
+  assert.match(html, /categoriesData\[categoryKey\]\.items\s*=\s*grouped\[categoryKey\]\s*\|\|\s*\[\]/);
+  assert.match(html, /live experience catalogue unavailable/);
+  assert.match(html, /featuredItems\.length\s*===\s*0/);
+  assert.match(marketplace, /WHERE e\.status='published'/);
+  assert.match(marketplace, /return json\(\{offers:providerExperiences\}\)/);
+  assert.doesNotMatch(marketplace, /\[\.\.\.legacyOffers,\.\.\.providerExperiences\]/);
+});
