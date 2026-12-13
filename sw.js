@@ -12,6 +12,30 @@ self.addEventListener("activate", event => {
   );
 });
 
+self.addEventListener("push", event => {
+  let payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch (_) {}
+  const title = String(payload.title || "Neue Buchung bei FiiViu");
+  event.waitUntil(self.registration.showNotification(title, {
+    body: String(payload.body || "Du hast eine neue Buchung erhalten."),
+    icon: "/icons/icon-192.svg",
+    badge: "/icons/icon-192.svg",
+    tag: "fiiviu-booking-" + String(payload.bookingId || Date.now()),
+    data: { url: String(payload.url || "/provider.html") },
+    renotify: true
+  }));
+});
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const target = String(event.notification.data && event.notification.data.url || "/provider.html");
+  const safeTarget = target.startsWith("/") && !target.startsWith("//") ? target : "/provider.html";
+  event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(windowClients => {
+    for (const client of windowClients) {
+      if (new URL(client.url).origin === self.location.origin) return client.navigate(safeTarget).then(() => client.focus());
+    }
+    return clients.openWindow(safeTarget);
+  }));
+});
 self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
