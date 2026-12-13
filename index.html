@@ -3203,22 +3203,29 @@ function scrollToMoments() {
 ============================================================ */
 
 function getFeaturedItems() {
-
-    return [
-        {
-            item: categoriesData?.explore?.items?.[0],
-            category: "explore"
-        },
-        {
-            item: categoriesData?.relax?.items?.[0],
-            category: "relax"
-        },
-        {
-            item: categoriesData?.nightlife?.items?.[0],
-            category: "nightlife"
-        }
-    ].filter(featured => featured.item);
-
+    // Featured cards must come from the live public catalog. The old built-in
+    // "explore" fallback contains retired tour IDs that the checkout rejects.
+    const liveCategories = [
+        "action-adventure",
+        "secret-menus",
+        "wellness-beauty",
+        "nightlife",
+        "vip",
+        "kids"
+    ];
+    const featured = [];
+    liveCategories.forEach(category => {
+        const items = categoriesData?.[category]?.items || [];
+        items.forEach(item => {
+            const id = String(item?.id || "");
+            const isLiveOffer = id.startsWith("offer-");
+            const isPublishedExperience = Boolean(String(item?.experienceId || "").trim());
+            if (isLiveOffer || isPublishedExperience) {
+                featured.push({ item, category });
+            }
+        });
+    });
+    return featured.slice(0, 3);
 }
 
 
