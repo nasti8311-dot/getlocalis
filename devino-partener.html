@@ -34,8 +34,8 @@
 <label class="block text-sm font-semibold">Tipul parteneriatului<select name="type" class="mt-1 w-full rounded-xl border p-3 font-normal"><option value="Hotel">Hotel</option><option value="Apartment">Apartament / cazare în regim hotelier</option><option value="Hostel">Hostel</option><option value="Turism / agenție de turism">Turism / agenție de turism</option><option value="Creator / Influencer">Creator de conținut / influencer</option><option value="Alt tip de parteneriat">Alt tip de parteneriat</option></select></label>
 <label class="block text-sm font-semibold">Spune-ne câteva lucruri despre tine (opțional)<textarea name="message" rows="4" maxlength="2000" class="mt-1 w-full rounded-xl border p-3 font-normal" placeholder="Cum ai dori să recomanzi FiiViu?"></textarea></label>
 <div class="hidden" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
-<label class="flex items-start gap-2 text-sm text-gray-600"><input required type="checkbox" name="privacyNoticeAcknowledged" value="yes" class="mt-1"><span>Confirm că am citit <a class="underline text-orange-700" href="/legal/politica-de-confidentialitate.html?lang=ro" target="_blank" rel="noopener noreferrer">politica de confidențialitate</a> și am luat la cunoștință modul în care datele mele sunt prelucrate pentru analizarea solicitării de parteneriat.</span></label>
-<label class="flex items-start gap-2 text-sm text-gray-700"><input required type="checkbox" name="affiliateTermsAccepted" value="yes" class="mt-1"><span>Confirm că am citit și accept <a class="underline font-semibold text-orange-700" href="/legal/termeni-afiliere?lang=ro" target="_blank" rel="noopener noreferrer">Contractul de parteneriat afiliat (versiunea 1.0)</a>. Înțeleg că solicitarea mea este analizată separat și că parteneriatul începe numai după confirmarea FiiViu și activarea contului.</span></label>
+<label class="flex items-start gap-2 text-sm text-gray-600"><input required type="checkbox" name="privacyNoticeAcknowledged" value="yes" class="mt-1"><span>Confirm că am citit <a class="underline text-orange-700" href="/legal/politica-de-confidentialitate.html?lang=ro">politica de confidențialitate</a> și am luat la cunoștință modul în care datele mele sunt prelucrate pentru analizarea solicitării de parteneriat.</span></label>
+<label class="flex items-start gap-2 text-sm text-gray-700"><input required type="checkbox" name="affiliateTermsAccepted" value="yes" class="mt-1"><span>Confirm că am citit și accept <a class="underline font-semibold text-orange-700" href="/legal/termeni-afiliere?lang=ro">Contractul de parteneriat afiliat (versiunea 1.0)</a>. Înțeleg că solicitarea mea este analizată separat și că parteneriatul începe numai după confirmarea FiiViu și activarea contului.</span></label>
 <input type="hidden" name="affiliateTermsVersion" value="affiliate-v1.0-2026-11-07">
 <input type="hidden" name="affiliateTermsLanguage" value="ro">
 <button id="send" type="submit" class="w-full rounded-xl bg-black text-white py-4 font-bold hover:bg-orange-700 disabled:opacity-50">Trimite solicitarea de parteneriat</button>
@@ -46,6 +46,29 @@
 </main>
 <script>
 const form=document.getElementById('apply'),btn=document.getElementById('send'),out=document.getElementById('result');
+const affiliateDraftKey='fiiviu_affiliate_application_draft_v1';
+function saveAffiliateDraft(){
+ const draft={};
+ for(const element of form.elements){
+  if(!element.name||element.type==='submit'||element.type==='button')continue;
+  draft[element.name]=element.type==='checkbox'?element.checked:element.value;
+ }
+ try{sessionStorage.setItem(affiliateDraftKey,JSON.stringify(draft));}catch(_){}
+}
+function restoreAffiliateDraft(){
+ try{
+  const draft=JSON.parse(sessionStorage.getItem(affiliateDraftKey)||'null');
+  if(!draft)return;
+  for(const element of form.elements){
+   if(!element.name||!(element.name in draft))continue;
+   if(element.type==='checkbox')element.checked=!!draft[element.name];
+   else element.value=draft[element.name];
+  }
+ }catch(_){}
+}
+form.addEventListener('input',saveAffiliateDraft);
+form.addEventListener('change',saveAffiliateDraft);
+restoreAffiliateDraft();
 form.addEventListener('submit',async e=>{
  e.preventDefault();out.textContent='';
  const values=Object.fromEntries(new FormData(form).entries());
@@ -64,7 +87,7 @@ form.addEventListener('submit',async e=>{
   const r=await fetch('/api/partner-application',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});
   let data={};try{data=await r.json();}catch(_){throw new Error('network');}
   if(!r.ok){out.className='text-sm text-red-700';out.textContent=data.error||'Solicitarea nu a putut fi trimisă. Te rugăm să încerci din nou.';return;}
-  form.reset();out.className='text-sm text-green-700';out.textContent='Îți mulțumim! Am primit solicitarea ta de parteneriat. Echipa FiiViu te va contacta în curând.';
+  form.reset();try{sessionStorage.removeItem(affiliateDraftKey);}catch(_){}out.className='text-sm text-green-700';out.textContent='Îți mulțumim! Am primit solicitarea ta de parteneriat. Echipa FiiViu te va contacta în curând.';
  }catch(_){out.className='text-sm text-red-700';out.textContent='Nu am putut trimite solicitarea. Verifică conexiunea la internet și încearcă din nou.';}
  finally{btn.disabled=false;btn.textContent='Trimite solicitarea de parteneriat';}
 });
