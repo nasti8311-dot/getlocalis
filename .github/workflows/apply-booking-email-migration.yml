@@ -62,6 +62,19 @@ jobs:
             echo "experiences.capacity already exists"
           fi
 
+      - name: Add staged provider offer changes column
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          columns="$(npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --json --command "SELECT name FROM pragma_table_info('offers')")"
+          if ! printf '%s' "$columns" | grep -Eq '"name"[[:space:]]*:[[:space:]]*"pending_changes"'; then
+            npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --file migrations/027_offer_pending_changes.sql
+          else
+            echo "offers.pending_changes already exists"
+          fi
+
       - name: Ensure affiliate contract acceptance schema
         shell: bash
         env:
