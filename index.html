@@ -2906,6 +2906,7 @@ function mapPublicOffer(offer) {
             ro: String(offer.duration_ro || "").trim() || localizeOfferFallback(getLocalizedOfferValue(offer.duration_de || offer.duration || offer.durationDe, "de"), "ro")
         },
         availableTimes: normalizeOfferTimes(offer.available_times),
+        availabilityRules: offer.availability_rules || null,
         img: image,
         images,
         desc: {
@@ -3458,6 +3459,40 @@ async function refreshDetailAvailability(item){
     }
 }
 
+function getLocalDateKey(date){
+    return date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0")+"-"+String(date.getDate()).padStart(2,"0");
+}
+function getOfferAvailabilityRules(item){
+    const value=item?.availabilityRules;
+    if(!value)return null;
+    if(typeof value==="object")return value;
+    try{return JSON.parse(String(value));}catch(_){return null;}
+}
+function isOfferCalendarDateAllowed(item,date){
+    if(!(date instanceof Date)||Number.isNaN(date.getTime()))return false;
+    const key=getLocalDateKey(date);
+    const rules=getOfferAvailabilityRules(item);
+    if(!rules)return true;
+    if(rules.startDate&&key<String(rules.startDate))return false;
+    if(rules.endDate&&key>String(rules.endDate))return false;
+    const blocked=Array.isArray(rules.blockedDates)?rules.blockedDates.map(String):[];
+    if(blocked.includes(key))return false;
+    const extras=Array.isArray(rules.extraDates)?rules.extraDates.map(String):[];
+    if(extras.includes(key))return true;
+    const weekdays=Array.isArray(rules.weekdays)?rules.weekdays.map(Number):[];
+    return weekdays.includes(date.getDay());
+}
+function nextBookableOfferDate(item){
+    const candidate=new Date();
+    candidate.setHours(12,0,0,0);
+    for(let i=0;i<370;i++){
+        const day=new Date(candidate);
+        day.setDate(candidate.getDate()+i);
+        if(isOfferCalendarDateAllowed(item,day))return day;
+    }
+    return null;
+}
+
 function showDetail(categoryKey, itemId, { pushHistory = true } = {}) {
 
     const category = categoriesData[categoryKey];
@@ -3555,7 +3590,8 @@ function showDetail(categoryKey, itemId, { pushHistory = true } = {}) {
                 locale: currentLang === "de" ? "de" : currentLang === "ro" ? "ro" : "default",
                 dateFormat: currentLang === "en" ? "m/d/Y" : "d.m.Y",
                 minDate: "today",
-                defaultDate: "today",
+                disable: [function(date){ return !isOfferCalendarDateAllowed(item,date); }],
+                defaultDate: nextBookableOfferDate(item) || "today",
 
                 onChange: function(selectedDates) {
                     if (selectedDates && selectedDates[0]) {
