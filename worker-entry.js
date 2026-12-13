@@ -1907,6 +1907,15 @@ export async function finalizePaidBooking(
 
     bookingCreated = true;
 
+    // The paid booking now owns these places; release its temporary checkout hold.
+    try {
+      await env.DB.prepare("DELETE FROM booking_capacity_holds WHERE booking_id=?")
+        .bind(bookingId).run();
+    } catch (holdCleanupError) {
+      // Older deployments may not yet have applied migration 025.
+      console.warn("FiiViu capacity hold cleanup deferred", holdCleanupError);
+    }
+
     const booking = await env.DB
       .prepare(
         "SELECT * FROM bookings WHERE payment_intent_id=? LIMIT 1"
