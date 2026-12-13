@@ -471,17 +471,13 @@ function normalizeAvailabilityTime(value){
   return match ? String(Number(match[1])).padStart(2,"0")+":"+match[2] : raw;
 }
 async function ensureCapacityHoldTable(env){
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS booking_capacity_holds (
-    booking_id TEXT PRIMARY KEY,
-    offer_id INTEGER NOT NULL,
-    booking_date TEXT NOT NULL,
-    booking_time TEXT NOT NULL,
-    guests INTEGER NOT NULL CHECK (guests > 0),
-    expires_at TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`).run();
-  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_booking_capacity_holds_slot ON booking_capacity_holds (offer_id, booking_date, booking_time, expires_at)").run();
+  const columns=await env.DB.prepare("PRAGMA table_info(booking_capacity_holds)").all();
+  const required=["booking_id","offer_id","booking_date","booking_time","guests","expires_at","created_at"];
+  const existing=new Set((columns.results||[]).map(row=>String(row.name||"")));
+  const missing=required.filter(name=>!existing.has(name));
+  if(missing.length) throw new Error("Booking capacity reservation schema is incomplete. Apply migration 025_booking_capacity_holds.sql before enabling checkout: "+missing.join(", "));
 }
+
 async function countPaidOfferGuests(env,offerId,date,time){
   const offer=await env.DB.prepare(
     "SELECT title,title_en,title_ro FROM offers WHERE id=? LIMIT 1"
