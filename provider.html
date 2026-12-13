@@ -230,7 +230,7 @@ document.getElementById('providerPushEnable')?.addEventListener('click',async()=
   const saved=await fetch('/api/provider/push-subscription',{method:'POST',credentials:'same-origin',headers:headers(),body:JSON.stringify(subscription.toJSON())});
   const data=await saved.json().catch(()=>({}));
   if(!saved.ok)throw Error(data.error||'Push-Abonnement konnte nicht gespeichert werden.');
-  result.className='result ok';result.textContent='Push-Benachrichtigungen sind aktiviert. Dieses Gerät erhält künftig Hinweise auf neue Buchungen.';result.style.display='block';
+  result.className='result ok';result.textContent='Push-Benachrichtigungen sind aktiviert. Acest dispozitiv va primi notificări pentru rezervările noi.';result.style.display='block';
   await loadProviderPushState();
  }catch(error){result.className='result error';result.textContent=error.message||'Push konnte nicht aktiviert werden.';result.style.display='block';}
  finally{button.disabled=false;}
@@ -286,6 +286,7 @@ loginForm?.addEventListener('submit',async event=>{
     if(!r.ok) throw Error(d.error||'Autentificarea a eșuat.');
     if(document.getElementById('providerPassword')) document.getElementById('providerPassword').value='';
     setAuthenticatedUI(true,d.provider||null);
+    loadProviderPushState();
     await loadProviderOverview();
     await load();
   }catch(error){
@@ -295,6 +296,14 @@ loginForm?.addEventListener('submit',async event=>{
 });
 
 logoutButton?.addEventListener('click',async()=>{
+  try{
+    const registration=await navigator.serviceWorker.getRegistration('/');
+    const subscription=registration?await registration.pushManager.getSubscription():null;
+    if(subscription){
+      await fetch('/api/provider/push-subscription',{method:'DELETE',credentials:'same-origin',headers:headers(),body:JSON.stringify({endpoint:subscription.endpoint})});
+      await subscription.unsubscribe();
+    }
+  }catch(_){}
   try{await fetch('/api/provider-logout',{method:'POST',credentials:'same-origin',headers:headers()});}catch(_){}
   setAuthenticatedUI(false,null);
 });
