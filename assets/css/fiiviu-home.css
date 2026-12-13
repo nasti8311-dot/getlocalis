@@ -20,7 +20,7 @@
   background:
     linear-gradient(90deg, rgba(17,20,20,.78) 0%, rgba(17,20,20,.54) 46%, rgba(17,20,20,.12) 100%),
     linear-gradient(0deg, rgba(17,20,20,.24), transparent 54%),
-    url("https://images.pexels.com/photos/36541187/pexels-photo-36541187.jpeg?auto=compress&cs=tinysrgb&w=2000") center 48%/cover no-repeat;
+    url("/assets/Goldene%20Stunden%20%C3%BCber%20Bukarest.png") center 48%/cover no-repeat;
 }
 .fii-home-hero__inner { position: relative; display: flex; align-items: center; min-height: inherit; padding-block: clamp(4rem, 9vw, 7rem); }
 .fii-home-hero__copy { max-width: 790px; }
