@@ -455,12 +455,46 @@ async function handleAdminExperienceApprovals(request,env){
   if(!env.ADMIN_PAYOUT_KEY)return json({error:"Admin key is not configured."},500);
   if(!isAdminRequest(request,env))return json({error:"Unauthorized"},401);
   if(!env.DB)return json({error:"D1 database not configured."},500);
-  try{await ensureProviderRegistrationSchema(env);await ensureOffersTable(env);
-    if(request.method==="GET"){const rows=await env.DB.prepare("SELECT o.id,o.provider_ref,o.title,o.description,o.price_cents,o.currency,o.image_url,o.gallery_urls,o.category ,o.duration,p.name AS provider_name FROM offers o LEFT JOIN providers p ON p.provider_ref=o.provider_ref WHERE o.approval_status='pending' ORDER BY o.id ASC").all();return json({experiences:rows.results||[]});}
-    if(request.method==="POST"){const body=await request.json().catch(()=>({})),id=Number(body.id),action=String(body.action||"");if(!Number.isInteger(id)||id<1)return json({error:"Ungültige Erlebnis-ID."},400);
-      if(action==="approve"){const result=await env.DB.prepare("UPDATE offers SET approval_status='approved',active=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND approval_status='pending'").bind(id).run();if(!Number(result.meta?.changes||0))return json({error:"Erlebnis nicht gefunden oder bereits bearbeitet."},404);return json({success:true,approved:true});}
-      if(action==="reject"){const result=await env.DB.prepare("UPDATE offers SET approval_status='rejected',active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND approval_status='pending'").bind(id).run();if(!Number(result.meta?.changes||0))return json({error:"Erlebnis nicht gefunden oder bereits bearbeitet."},404);return json({success:true,rejected:true});}
-      return json({error:"Unbekannte Aktion."},400);}
+  try{
+    await ensureProviderRegistrationSchema(env);await ensureOffersTable(env);
+    const columns=await env.DB.prepare("PRAGMA table_info(offers)").all();
+    if(!(columns.results||[]).some(row=>String(row.name)==="pending_changes"))throw new Error("Apply the offer approval migration before using this endpoint.");
+    if(request.method==="GET"){
+      const rows=await env.DB.prepare("SELECT o.*,p.name AS provider_name,p.active AS provider_active FROM offers o LEFT JOIN providers p ON p.provider_ref=o.provider_ref WHERE o.approval_status='pending' OR (o.pending_changes IS NOT NULL AND o.pending_changes<>'') ORDER BY o.updated_at ASC,o.id ASC").all();
+      const experiences=(rows.results||[]).map(row=>{
+        let changes=null;try{changes=row.pending_changes?JSON.parse(row.pending_changes):null;}catch(_){}
+        const previous={...row};delete previous.pending_changes;
+        return {...row,...(changes&&typeof changes==="object"?changes:{}),previous_version:changes?previous:null,is_update:!!changes,approval_status:changes?"pending":row.approval_status};
+      });
+      return json({experiences});
+    }
+    if(request.method==="POST"){
+      const body=await request.json().catch(()=>({})),id=Number(body.id),action=String(body.action||"");
+      if(!Number.isInteger(id)||id<1)return json({error:"Ungültige Erlebnis-ID."},400);
+      const row=await env.DB.prepare("SELECT * FROM offers WHERE id=? LIMIT 1").bind(id).first();
+      if(!row)return json({error:"Erlebnis nicht gefunden."},404);
+      let changes=null;try{changes=row.pending_changes?JSON.parse(row.pending_changes):null;}catch(_){}
+      if(action==="approve"){
+        const allowed=["title","description","price_cents","currency","meeting_point_name","meeting_address","meeting_city","meeting_country","meeting_instructions","arrival_minutes_before","category","image_url","gallery_urls","pay_on_site_cash","pay_on_site_card","duration"];
+        const sets=[],values=[];
+        if(changes&&typeof changes==="object")for(const key of allowed)if(Object.prototype.hasOwnProperty.call(changes,key)){sets.push(key+"=?");values.push(changes[key]);}
+        const wasExisting=String(row.approval_status||"")==="approved";
+        sets.push("approval_status='approved'","active=?","pending_changes=NULL","updated_at=CURRENT_TIMESTAMP");
+        values.push(wasExisting?Number(row.active)===1?1:0:1,id);
+        await env.DB.prepare("UPDATE offers SET "+sets.join(",")+" WHERE id=?").bind(...values).run();
+        return json({success:true,approved:true,updated:!!changes});
+      }
+      if(action==="reject"){
+        if(changes){
+          await env.DB.prepare("UPDATE offers SET pending_changes=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(id).run();
+          return json({success:true,rejected:true,previous_version_kept:true});
+        }
+        const result=await env.DB.prepare("UPDATE offers SET approval_status='rejected',active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND approval_status='pending'").bind(id).run();
+        if(!Number(result.meta?.changes||0))return json({error:"Erlebnis nicht gefunden oder bereits bearbeitet."},404);
+        return json({success:true,rejected:true});
+      }
+      return json({error:"Unbekannte Aktion."},400);
+    }
     return json({error:"Method Not Allowed"},405);
   }catch(error){console.error("FiiViu admin experience approvals failed",error);return json({error:error?.message||"Freigabeliste konnte nicht geladen werden."},500);}
 }
