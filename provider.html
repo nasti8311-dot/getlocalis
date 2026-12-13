@@ -100,7 +100,8 @@ button.secondary{background:#eef2f8!important;color:#263a56!important;border:1px
 </head><body>
 <h1>Panoul FiiViu pentru furnizori</h1><p class="hint">Gestionează rezervările, veniturile și plățile pentru furnizorul tău.</p>
 <section><h2>Organizator și oferte</h2><p class="muted">Creează organizatori, asociază oferte și gestionează fotografiile.</p><p><a href="/anbieter/register" style="color:#d95d1f;font-weight:700;text-decoration:underline">Înregistrează-te ca furnizor →</a></p><p style="margin-top:8px"><a href="/organizer-admin.html" style="color:#d95d1f;font-weight:700;text-decoration:underline">Creează organizatori și gestionează ofertele →</a></p></section><section><h2>Autentificare furnizor</h2><p class="muted">Autentifică-te cu accesul tău personal FiiViu. Datele tale sunt vizibile doar pentru furnizorul tău.</p><form id="providerLoginForm"><label for="providerEmail">E-mail</label><input id="providerEmail" type="email" autocomplete="username" placeholder="nume@exemplu.ro" required><label for="providerPassword">Parolă</label><input id="providerPassword" type="password" autocomplete="current-password" placeholder="Parolă" required><button type="submit">Autentificare</button><div id="providerLoginError" class="result error" style="display:none"></div></form><div class="provider-session-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" id="providerLogout" class="secondary" style="display:none">Deconectare</button><button type="button" id="providerAccountCancel" class="secondary" style="display:none">Închide contul de furnizor</button></div><div id="providerIdentity" class="muted" style="margin-top:12px"></div></section>
-<section><h2>Panoul furnizorului</h2><p class="muted">Rezervări, venituri și plăți pentru furnizorul tău.</p><div class="grid" id="providerStatsCards" style="margin-top:14px"><div class="card"><strong>Rezervări</strong><div id="providerStatBookings">–</div></div><div class="card"><strong>Valoarea totală a rezervărilor</strong><div id="providerStatRevenue">–</div></div><div class="card"><strong>Câștigul furnizorului</strong><div id="providerStatProviderRevenue">–</div></div><div class="card"><strong>De încasat la fața locului (80%)</strong><div id="providerStatAvailable">–</div></div><div class="card"><strong>Plăți Stripe în procesare</strong><div id="providerStatPending">–</div></div><div class="card"><strong>Plăți Stripe către provider</strong><div id="providerStatPaid">–</div></div></div><div class="card" style="margin-top:18px"><h3>Rezervări viitoare</h3><div id="providerUpcoming" class="muted" style="margin-top:10px">Nu a fost încă încărcat.</div></div><div class="card" style="margin-top:18px"><h3>Rezervări anterioare</h3><div style="overflow-x:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Rezervare</th><th style="text-align:left;padding:8px">Experiență</th><th style="text-align:left;padding:8px">Data și ora</th><th style="text-align:left;padding:8px">Client</th><th style="text-align:left;padding:8px">E-mail</th><th style="text-align:right;padding:8px">Total</th><th style="text-align:right;padding:8px">Avans online (20 %)</th><th style="text-align:right;padding:8px">Rest de plată la fața locului (80 %)</th><th style="text-align:left;padding:8px">Numerar/card</th><th style="text-align:left;padding:8px">Stare</th></tr></thead><tbody id="providerRecentRows"></tbody></table></div></div></section><section><h2>Rezervare de test</h2><p class="muted">Creează o rezervare internă de test și trimite e-mailuri clientului și organizatorului. Nu se transferă bani reali.</p><label for="providerTestEmail">E-mail de test al clientului</label><input id="providerTestEmail" type="email" placeholder="adresa-ta-de-test@exemplu.ro" autocomplete="email"><button type="button" id="providerTestBooking">Creează rezervare de test și trimite e-mailurile</button><div id="providerTestResult" class="result" style="display:none"></div></section>
+<section><h2>Panoul furnizorului</h2><p class="muted">Rezervări, venituri și plăți pentru furnizorul tău.</p><div class="grid" id="providerStatsCards" style="margin-top:14px"><div class="card"><strong>Rezervări</strong><div id="providerStatBookings">–</div></div><div class="card"><strong>Valoarea totală a rezervărilor</strong><div id="providerStatRevenue">–</div></div><div class="card"><strong>Câștigul furnizorului</strong><div id="providerStatProviderRevenue">–</div></div><div class="card"><strong>De încasat la fața locului (80%)</strong><div id="providerStatAvailable">–</div></div><div class="card"><strong>Plăți Stripe în procesare</strong><div id="providerStatPending">–</div></div><div class="card"><strong>Plăți Stripe către provider</strong><div id="providerStatPaid">–</div></div></div><div class="card" style="margin-top:18px"><h3>Rezervări viitoare</h3><div id="providerUpcoming" class="muted" style="margin-top:10px">Nu a fost încă încărcat.</div></div><div class="card" style="margin-top:18px"><h3>Rezervări anterioare</h3><div style="overflow-x:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Rezervare</th><th style="text-align:left;padding:8px">Experiență</th><th style="text-align:left;padding:8px">Data și ora</th><th style="text-align:left;padding:8px">Client</th><th style="text-align:left;padding:8px">E-mail</th><th style="text-align:right;padding:8px">Total</th><th style="text-align:right;padding:8px">Avans online (20 %)</th><th style="text-align:right;padding:8px">Rest de plată la fața locului (80 %)</th><th style="text-align:left;padding:8px">Numerar/card</th><th style="text-align:left;padding:8px">Stare</th></tr></thead><tbody id="providerRecentRows"></tbody></table></div></div></section><section id="providerPushSection"><h2>Notificări push</h2><p class="muted">Primește o notificare pe telefon sau computer când apare o rezervare nouă, chiar dacă panoul FiiViu nu este deschis.</p><div id="providerPushStatus" class="muted" role="status" aria-live="polite">Verificăm disponibilitatea notificărilor…</div><button type="button" id="providerPushEnable">Activează notificările</button><button type="button" id="providerPushDisable" class="secondary" style="display:none">Dezactivează notificările</button><div id="providerPushResult" class="result" style="display:none"></div></section>
+<section><h2>Rezervare de test</h2><p class="muted">Creează o rezervare internă de test și trimite e-mailuri clientului și organizatorului. Nu se transferă bani reali.</p><label for="providerTestEmail">E-mail de test al clientului</label><input id="providerTestEmail" type="email" placeholder="adresa-ta-de-test@exemplu.ro" autocomplete="email"><button type="button" id="providerTestBooking">Creează rezervare de test și trimite e-mailurile</button><div id="providerTestResult" class="result" style="display:none"></div></section>
 <section><h2>Adaugă o experiență nouă</h2><p class="muted">Adaugă o experiență în București. Prețul este introdus implicit în EUR; poți alege RON dacă preferi. Încarcă fotografiile și stabilește zilele și orele în care experiența poate fi rezervată.</p>
 <form id="experienceForm" class="card" style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px">
 <div><label for="expTitle">Titlul experienței *</label><input id="expTitle" required maxlength="180" placeholder="de ex. Spa și masaj"></div>
@@ -188,6 +189,70 @@ function setAuthenticatedUI(authenticated,provider){
   }
 }
 
+
+function pushClientDecode(value){
+ const normalized=String(value||'').replace(/-/g,'+').replace(/_/g,'/');
+ const padded=normalized+'='.repeat((4-normalized.length%4)%4);
+ const raw=atob(padded),output=new Uint8Array(raw.length);
+ for(let i=0;i<raw.length;i++)output[i]=raw.charCodeAt(i);
+ return output;
+}
+async function loadProviderPushState(){
+ const status=document.getElementById('providerPushStatus'),enable=document.getElementById('providerPushEnable'),disable=document.getElementById('providerPushDisable');
+ if(!status||!enable||!disable)return;
+ if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)){
+  status.textContent='Dieser Browser unterstützt keine Push-Benachrichtigungen.';enable.disabled=true;return;
+ }
+ try{
+  const response=await fetch('/api/provider/push-config',{credentials:'same-origin',headers:headers()});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.enabled)throw Error(data.error||'Push ist derzeit nicht verfügbar.');
+  const registration=await navigator.serviceWorker.register('/sw.js');
+  const subscription=await registration.pushManager.getSubscription();
+  const active=!!subscription&&!!data.subscribed;
+  status.textContent=active?'Push-Benachrichtigungen sind auf diesem Gerät aktiviert.':'Push-Benachrichtigungen sind auf diesem Gerät noch nicht aktiviert.';
+  enable.style.display=active?'none':'inline-block';disable.style.display=active?'inline-block':'none';enable.disabled=false;
+ }catch(error){status.textContent=error.message||'Push-Status konnte nicht geladen werden.';enable.disabled=true;}
+}
+document.getElementById('providerPushEnable')?.addEventListener('click',async()=>{
+ const result=document.getElementById('providerPushResult'),button=document.getElementById('providerPushEnable');
+ result.style.display='none';button.disabled=true;
+ try{
+  if(Notification.permission==='denied')throw Error('Benachrichtigungen sind im Browser blockiert. Erlaube sie in den Website-Einstellungen und lade diese Seite neu.');
+  const permission=await Notification.requestPermission();
+  if(permission!=='granted')throw Error('Die Berechtigung für Benachrichtigungen wurde nicht erteilt.');
+  const response=await fetch('/api/provider/push-config',{credentials:'same-origin',headers:headers()});
+  const config=await response.json().catch(()=>({}));
+  if(!response.ok||!config.publicKey)throw Error(config.error||'Push ist serverseitig nicht konfiguriert.');
+  const registration=await navigator.serviceWorker.register('/sw.js');
+  let subscription=await registration.pushManager.getSubscription();
+  if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushClientDecode(config.publicKey)});
+  const saved=await fetch('/api/provider/push-subscription',{method:'POST',credentials:'same-origin',headers:headers(),body:JSON.stringify(subscription.toJSON())});
+  const data=await saved.json().catch(()=>({}));
+  if(!saved.ok)throw Error(data.error||'Push-Abonnement konnte nicht gespeichert werden.');
+  result.className='result ok';result.textContent='Push-Benachrichtigungen sind aktiviert. Dieses Gerät erhält künftig Hinweise auf neue Buchungen.';result.style.display='block';
+  await loadProviderPushState();
+ }catch(error){result.className='result error';result.textContent=error.message||'Push konnte nicht aktiviert werden.';result.style.display='block';}
+ finally{button.disabled=false;}
+});
+document.getElementById('providerPushDisable')?.addEventListener('click',async()=>{
+ const result=document.getElementById('providerPushResult'),button=document.getElementById('providerPushDisable');
+ button.disabled=true;result.style.display='none';
+ try{
+  const registration=await navigator.serviceWorker.getRegistration('/');
+  const subscription=registration?await registration.pushManager.getSubscription():null;
+  if(subscription){
+   const response=await fetch('/api/provider/push-subscription',{method:'DELETE',credentials:'same-origin',headers:headers(),body:JSON.stringify({endpoint:subscription.endpoint})});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw Error(data.error||'Push-Abonnement konnte nicht entfernt werden.');
+   await subscription.unsubscribe();
+  }
+  result.className='result ok';result.textContent='Push-Benachrichtigungen wurden für dieses Gerät deaktiviert.';result.style.display='block';
+  await loadProviderPushState();
+ }catch(error){result.className='result error';result.textContent=error.message||'Push konnte nicht deaktiviert werden.';result.style.display='block';}
+ finally{button.disabled=false;}
+});
+
 async function loadProviderSession(){
   try{
     const r=await fetch('/api/provider-session',{method:'GET',credentials:'same-origin',headers:headers()});
@@ -197,6 +262,7 @@ async function loadProviderSession(){
       return false;
     }
     setAuthenticatedUI(true,d.provider||null);
+    loadProviderPushState();
     return true;
   }catch(error){
     setAuthenticatedUI(false,null);
