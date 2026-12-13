@@ -15,6 +15,36 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    // Serve the affiliate registration page directly from the Pages asset binding.
+    // It does not need the marketplace checkout bridge injected into ordinary HTML.
+    if (request.method === "GET" && (
+      url.pathname === "/devino-partener" ||
+      url.pathname === "/devino-partener.html"
+    )) {
+      try {
+        const assetUrl = new URL(url);
+        assetUrl.pathname = "/devino-partener.html";
+        return await env.ASSETS.fetch(new Request(assetUrl.toString(), {
+          method: "GET",
+          headers: request.headers
+        }));
+      } catch (error) {
+        console.error("FiiViu affiliate page asset delivery failed", error);
+        return new Response("Affiliate page temporarily unavailable.", {
+          status: 502,
+          headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
+        });
+      }
+    }
+
+    if (request.method === "GET" && (
+      url.pathname === "/partner-werden" ||
+      url.pathname === "/partner-werden/" ||
+      url.pathname === "/partner-werden.html"
+    )) {
+      return Response.redirect(new URL("/devino-partener" + url.search, url.origin), 301);
+    }
+
     if (url.pathname === "/api/booking") return handleBookingAccess(request, env);
     if (url.pathname === "/api/booking-proof") return handleBookingProof(request, env);
     if (url.pathname === "/api/cancel-booking") return handleCancellation(request, env);
