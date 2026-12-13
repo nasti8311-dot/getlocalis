@@ -71,7 +71,7 @@ jobs:
           set -euo pipefail
           status="$(curl --silent --show-error --location --max-time 20 --header 'Accept: application/json' --output /tmp/offers.json --write-out '%{http_code}' https://fiiviu.ro/api/offers)"
           if [ "$status" = "200" ]; then
-            node -e 'const fs=require("fs"); const d=JSON.parse(fs.readFileSync("/tmp/offers.json","utf8")); if(!Array.isArray(d.offers)) throw new Error("Catalog response has no offers array");'
+            node -e 'const fs=require("fs"); const d=JSON.parse(fs.readFileSync("/tmp/offers.json","utf8")); if(!Array.isArray(d.offers)) throw new Error("Catalog response has no offers array"); if(d.offers.length===0) throw new Error("Public catalogue unexpectedly returned zero offers"); console.log("Public catalogue offers:", d.offers.length, d.offers.map(x=>x.title).join(" | "));'
           elif [ "$status" = "503" ] && grep -qi 'Coming Soon' /tmp/offers.json; then
             echo "Public catalog is intentionally gated by UNDER_CONSTRUCTION=true."
           else
