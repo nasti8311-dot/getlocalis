@@ -4440,6 +4440,12 @@ async function handleProviderPushConfig(request,env) {
   const providerRef=await providerRefFromSession(request,env);
   try{
     const vapid=await getVapidPublicKey(env);
+    await createVapidAuthorization(env,"https://fcm.googleapis.com");
+    const testClient=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+    const testPublic=new Uint8Array(await crypto.subtle.exportKey("raw",testClient.publicKey));
+    const testAuth=crypto.getRandomValues(new Uint8Array(16));
+    const encryptedTest=await encryptWebPushPayload({p256dh:pushBase64Url(testPublic),auth:pushBase64Url(testAuth)},{test:true});
+    if(encryptedTest.length<100)throw new Error("Web Push encryption self-test failed.");
     const count=providerRef?await env.DB.prepare("SELECT COUNT(*) AS count FROM provider_push_subscriptions WHERE provider_ref=?").bind(providerRef).first():null;
     return json({enabled:true,publicKey:vapid.publicKey,subscribed:Number(count?.count||0)>0});
   }catch(error){
