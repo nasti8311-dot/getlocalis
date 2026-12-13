@@ -318,6 +318,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     const capacityOverride=capacityRules.dateCapacities&&capacityRules.dateCapacities[bookingDate];
     const capacity=capacityOverride==null?Number(experience.capacity):Number(capacityOverride);
     const capacityOfferId=Number(experience.offer_id||experience.id||0);
+    const capacityHoldId=experience.offer_id?Number(experience.offer_id):-Number(experience.id||0);
     if(Number.isInteger(capacity)&&capacity>0&&capacityOfferId){
       const booked=await countPaidOfferGuests(env,capacityOfferId,bookingDate,bookingTime,experience.title);
       const remaining=Math.max(capacity-booked,0);
@@ -371,7 +372,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
         WHERE (EXISTS (SELECT 1 FROM offers WHERE id=? AND active=1 AND capacity>0) OR EXISTS (SELECT 1 FROM experiences WHERE id=? AND status IN ('published','draft')))
           AND (
             (SELECT COALESCE(SUM(guests),0) FROM bookings
-             WHERE offer_id=? AND booking_date=? AND booking_time=?
+             WHERE (offer_id=? OR (?<>'' AND lower(experience_name)=lower(?))) AND booking_date=? AND booking_time=?
                AND (payment_status='paid' OR status='confirmed')
                AND status NOT IN ('cancelled','canceled','refunded'))
             +
@@ -381,10 +382,10 @@ async function createMarketplacePaymentIntent(request,env,ctx){
             + ?
            ) <= ?
       `).bind(
-        body.bookingId,capacityOfferId,bookingDate,bookingTime,guests,
+        body.bookingId,capacityHoldId,bookingDate,bookingTime,guests,
         capacityOfferId,Number(experience.id||0),
-        capacityOfferId,bookingDate,bookingTime,
-        capacityOfferId,bookingDate,bookingTime,guests,
+        capacityOfferId,String(experience.title||""),String(experience.title||""),bookingDate,bookingTime,
+        capacityHoldId,bookingDate,bookingTime,guests,
         capacity
       ).run();
       capacityHoldCreated=Number(hold?.meta?.changes||0)>0;
