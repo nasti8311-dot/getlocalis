@@ -99,6 +99,7 @@ async function handlePublicOffers(request,env){
   try{
     await ensureExperiencesTable(env);
     await ensureOffersTable(env);
+    await ensureCapacityHoldTable(env);
     const legacy=await env.DB.prepare("SELECT o.id,o.provider_ref,p.name AS provider_name,o.title,o.title_en,o.title_ro,o.description,o.description_en,o.description_ro,o.price_cents,o.currency,o.capacity,o.available_times,o.availability_rules,o.meeting_point_name,o.meeting_point_name_en,o.meeting_point_name_ro,o.meeting_address,o.meeting_city,o.meeting_country,o.meeting_instructions,o.meeting_instructions_en,o.meeting_instructions_ro,o.arrival_minutes_before,o.category,o.image_url,o.gallery_urls,o.duration,o.guide_language,o.pay_on_site_card,o.pay_on_site_cash,o.active FROM offers o INNER JOIN providers p ON p.provider_ref=o.provider_ref AND p.active=1 WHERE o.active=1").all();
     const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_connect_account_id,e.provider_name,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_address,e.meeting_city,e.meeting_country,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published'").all();
     const blockedTourTitle = title => /old[ -]?town story walk|turul cu povești al centrului vechi|bucharest bike story/i.test(String(title||""));
@@ -353,7 +354,48 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     body.meetingLatitude=String(experience.meeting_latitude||"");
     body.meetingLongitude=String(experience.meeting_longitude||"");
 
-    return baseWorker.fetch(new Request(request,{method:"POST",headers:request.headers,body:JSON.stringify(body)}),env,ctx);
+    // Atomically reserve finite-capacity slots before creating the Stripe PaymentIntent.
+    // The conditional INSERT is a single SQLite write, so concurrent checkouts cannot
+    // both claim the same remaining capacity.
+    let capacityHoldCreated=false;
+    if(Number.isInteger(capacity)&&capacity>0&&experience.offer_id){
+      const hold=await env.DB.prepare(`
+        INSERT INTO booking_capacity_holds
+          (booking_id,offer_id,booking_date,booking_time,guests,expires_at)
+        SELECT ?,?,?,?,?,datetime('now','+30 minutes')
+        WHERE EXISTS (SELECT 1 FROM offers WHERE id=? AND active=1 AND capacity>0)
+          AND (
+            (SELECT COALESCE(SUM(guests),0) FROM bookings
+             WHERE offer_id=? AND booking_date=? AND booking_time=?
+               AND (payment_status='paid' OR status='confirmed')
+               AND status NOT IN ('cancelled','canceled','refunded'))
+            +
+            (SELECT COALESCE(SUM(guests),0) FROM booking_capacity_holds
+             WHERE offer_id=? AND booking_date=? AND booking_time=?
+               AND expires_at>CURRENT_TIMESTAMP)
+            + ?
+          ) <= (SELECT capacity FROM offers WHERE id=? AND active=1)
+      `).bind(
+        body.bookingId,Number(experience.offer_id),bookingDate,bookingTime,guests,
+        Number(experience.offer_id),
+        Number(experience.offer_id),bookingDate,bookingTime,
+        Number(experience.offer_id),bookingDate,bookingTime,guests,
+        Number(experience.offer_id)
+      ).run();
+      capacityHoldCreated=Number(hold?.meta?.changes||0)>0;
+      if(!capacityHoldCreated){
+        const latestBooked=await countPaidOfferGuests(env,Number(experience.offer_id),bookingDate,bookingTime);
+        const remaining=Math.max(capacity-latestBooked,0);
+        return json({error:remaining<=0?"Dieser Termin ist ausgebucht.":"Für diesen Termin sind nur noch "+remaining+" Plätze verfügbar."},409);
+      }
+    }
+
+    const paymentResponse=await baseWorker.fetch(new Request(request,{method:"POST",headers:request.headers,body:JSON.stringify(body)}),env,ctx);
+    if(capacityHoldCreated&&!paymentResponse.ok){
+      // A failed PaymentIntent request cannot consume inventory. Release the hold.
+      await env.DB.prepare("DELETE FROM booking_capacity_holds WHERE booking_id=?").bind(body.bookingId).run().catch(error=>console.error("FiiViu capacity hold cleanup failed",error));
+    }
+    return paymentResponse;
   }catch(error){
     console.error("FiiViu marketplace payment routing failed",error);
     return json({error:error?.message||"Marketplace payment routing failed"},500);
@@ -427,6 +469,18 @@ function normalizeAvailabilityTime(value){
   const raw=String(value||"").trim().replace(/\s*(?:uhr|h)\s*$/i,"");
   const match=raw.match(/(?:^|\b)(\d{1,2})[:.](\d{2})(?::\d{2}(?:\.\d+)?)?(?:\s*(?:uhr|h))?(?:\b|$)/i);
   return match ? String(Number(match[1])).padStart(2,"0")+":"+match[2] : raw;
+}
+async function ensureCapacityHoldTable(env){
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS booking_capacity_holds (
+    booking_id TEXT PRIMARY KEY,
+    offer_id INTEGER NOT NULL,
+    booking_date TEXT NOT NULL,
+    booking_time TEXT NOT NULL,
+    guests INTEGER NOT NULL CHECK (guests > 0),
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_booking_capacity_holds_slot ON booking_capacity_holds (offer_id, booking_date, booking_time, expires_at)").run();
 }
 async function countPaidOfferGuests(env,offerId,date,time){
   const offer=await env.DB.prepare(
