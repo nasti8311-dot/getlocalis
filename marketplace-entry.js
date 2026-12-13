@@ -135,7 +135,7 @@ async function handlePublicOffers(request,env){
         meeting_address:x.meeting_address||"",meeting_city:x.meeting_city||"",meeting_country:x.meeting_country||"",
         meeting_instructions:x.meeting_instructions||"",meeting_instructions_en:x.meeting_instructions_en||"",meeting_instructions_ro:x.meeting_instructions_ro||"",
         arrival_minutes_before:x.arrival_minutes_before,category:x.category||"explore",image_url:x.image_url||"",
-        gallery_urls:x.gallery_urls||"",pay_on_site_card:0,pay_on_site_cash:0,active:1,source:"experience"
+        gallery_urls:x.gallery_urls||"",duration:"",guide_language:"",pay_on_site_card:0,pay_on_site_cash:0,active:1,source:"experience"
       });
     }
     // Provider/admin-managed offers live in the offers table. The legacy
