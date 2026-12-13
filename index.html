@@ -2296,6 +2296,12 @@ categoriesData.kids = {
     items: []
 };
 
+// Public catalogues are database-driven only. Keep the category presentation
+// and translations above, but never expose hard-coded demo experiences.
+Object.keys(categoriesData).forEach(categoryKey => {
+    categoriesData[categoryKey].items = [];
+});
+
 
 /* ============================================================
    TRANSLATIONS
@@ -2917,11 +2923,12 @@ async function loadPublicOffers() {
             method: "GET",
             headers: { "Accept": "application/json" }
         });
-        if (!response.ok) return;
+        if (!response.ok) {
+            throw new Error("Public experience catalogue could not be loaded (" + response.status + ")");
+        }
 
         const data = await response.json();
         const offers = Array.isArray(data.offers) ? data.offers : [];
-        if (!offers.length) return;
 
         const grouped = {
             "wellness-beauty": [], nightlife: [], "action-adventure": [],
@@ -2934,13 +2941,16 @@ async function loadPublicOffers() {
             grouped[categoryKey].push(item);
         });
 
-        Object.keys(grouped).forEach(categoryKey => {
-            if (grouped[categoryKey].length) {
-                categoriesData[categoryKey].items = grouped[categoryKey];
-            }
+        Object.keys(categoriesData).forEach(categoryKey => {
+            categoriesData[categoryKey].items = grouped[categoryKey] || [];
         });
     } catch (error) {
-        // The existing built-in catalog remains the safe fallback.
+        // Fail closed: never fall back to demo products when the live catalogue
+        // is unavailable. The public page must not show unverified offers.
+        console.error("FiiViu live experience catalogue unavailable", error);
+        Object.keys(categoriesData).forEach(categoryKey => {
+            categoriesData[categoryKey].items = [];
+        });
     }
 }
 
@@ -3207,15 +3217,13 @@ function renderFeatured() {
 
     container.innerHTML = "";
 
-    getFeaturedItems().forEach(featured => {
+    const featuredItems = getFeaturedItems();
+    const section = container.closest(".fii-featured-section");
+    if (section) section.classList.toggle("hidden", featuredItems.length === 0);
 
-        const card = createExperienceCard(
-            featured.item,
-            featured.category
-        );
-
+    featuredItems.forEach(featured => {
+        const card = createExperienceCard(featured.item, featured.category);
         container.appendChild(card);
-
     });
 
 }
@@ -3246,16 +3254,21 @@ function showCategory(categoryKey, { pushHistory = true } = {}) {
 
     grid.innerHTML = "";
 
-    category.items.forEach(item => {
-
-        const card = createExperienceCard(
-            item,
-            categoryKey
-        );
-
-        grid.appendChild(card);
-
-    });
+    if (!category.items.length) {
+        const empty = document.createElement("p");
+        empty.className = "col-span-full rounded-2xl border border-black/5 bg-white p-8 text-center text-gray-500";
+        empty.textContent = currentLang === "de"
+            ? "Aktuell sind in dieser Kategorie keine Erlebnisse veröffentlicht."
+            : currentLang === "ro"
+                ? "Momentan nu există experiențe publicate în această categorie."
+                : "There are currently no published experiences in this category.";
+        grid.appendChild(empty);
+    } else {
+        category.items.forEach(item => {
+            const card = createExperienceCard(item, categoryKey);
+            grid.appendChild(card);
+        });
+    }
 
     showView("category-view");
 
