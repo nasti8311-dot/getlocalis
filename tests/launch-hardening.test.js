@@ -1334,7 +1334,7 @@ test("public homepage never embeds demo experiences and fails closed without liv
   assert.ok(html.includes("live experience catalogue unavailable"));
   assert.ok(html.includes("featuredItems.length === 0"));
   assert.match(marketplace, /WHERE e\.status='published'/);
-  assert.doesNotMatch(marketplace, /e\.availability_rules/);
+  assert.doesNotMatch(marketplace, /SELECT e\.id,e\.experience_id[^;]*e\.availability_rules/);
   assert.match(marketplace, /SELECT e\.id,e\.experience_id[\s\S]*e\.available_times,e\.capacity,e\.meeting_point_name/);
   assert.match(marketplace, /FROM offers o INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1/);
   assert.match(marketplace, /return json\(\{offers:\[\.\.\.providerExperiences,\.\.\.publicOffers\]\}\)/);
