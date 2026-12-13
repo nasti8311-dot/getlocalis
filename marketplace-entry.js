@@ -381,7 +381,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
             + ?
            ) <= ?
       `).bind(
-        body.bookingId,Number(experience.offer_id),bookingDate,bookingTime,guests,
+        body.bookingId,capacityOfferId,bookingDate,bookingTime,guests,
         capacityOfferId,Number(experience.id||0),
         capacityOfferId,bookingDate,bookingTime,
         capacityOfferId,bookingDate,bookingTime,guests,
