@@ -278,6 +278,13 @@ export default {
           return json({error:"Stripe secret not configured"},500);
         }
 
+        // FiiViu remains in Stripe test mode until company registration and a separate live-launch review.
+        // Fail closed if a live secret is configured by mistake.
+        if (!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_")) {
+          console.error("FiiViu checkout blocked: only Stripe test-mode keys are allowed.");
+          return json({error:"FiiViu checkout is currently restricted to Stripe test mode."},503);
+        }
+
         // This worker is called internally by marketplace-entry.js, which has
         // already loaded the active experience/provider from D1 and calculated
         // the exact total, 20% fee and 80% on-site balance. Validate that trusted
