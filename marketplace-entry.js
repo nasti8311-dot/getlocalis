@@ -37,6 +37,8 @@ async function handleProviderRoute(request,env,ctx){
     const imageUrl=String(body.imageUrl||"").trim();
     const galleryUrls=String(body.galleryUrls||"").trim();
     const availableTimes=String(body.availableTimes||"").trim();
+    const capacity=body.capacity==null||body.capacity===""?null:Number(body.capacity);
+    if(capacity!==null&&(!Number.isInteger(capacity)||capacity<1||capacity>500))return json({error:"Numărul de locuri trebuie să fie între 1 și 500 sau gol pentru nelimitat."},400);
     const arrival=Number(body.arrivalMinutesBefore);
     const arrivalMinutesBefore=Number.isInteger(arrival)&&arrival>=0&&arrival<=180?arrival:null;
     const latitude=String(body.meetingLatitude||"").trim();
@@ -57,20 +59,20 @@ async function handleProviderRoute(request,env,ctx){
       providerName=String(provider?.name||"").trim();
     }
     await env.DB.prepare(`INSERT INTO experiences (
-      experience_id,provider_connect_account_id,provider_name,title,description,category,image_url,gallery_urls,available_times,
+      experience_id,provider_connect_account_id,provider_name,title,description,category,image_url,gallery_urls,available_times,capacity,
       price_cents,currency,meeting_point_name,meeting_address,meeting_city,meeting_country,meeting_instructions,
       arrival_minutes_before,meeting_latitude,meeting_longitude,status,created_at,updated_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, ?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, ?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
     ON CONFLICT(experience_id) DO UPDATE SET
       provider_connect_account_id=excluded.provider_connect_account_id,
       provider_name=excluded.provider_name,title=excluded.title,description=excluded.description,category=excluded.category,
-      image_url=excluded.image_url,gallery_urls=excluded.gallery_urls,available_times=excluded.available_times,
+      image_url=excluded.image_url,gallery_urls=excluded.gallery_urls,available_times=excluded.available_times,capacity=excluded.capacity,
       price_cents=excluded.price_cents,currency=excluded.currency,meeting_point_name=excluded.meeting_point_name,
       meeting_address=excluded.meeting_address,meeting_city=excluded.meeting_city,meeting_country=excluded.meeting_country,
       meeting_instructions=excluded.meeting_instructions,arrival_minutes_before=excluded.arrival_minutes_before,
       meeting_latitude=excluded.meeting_latitude,meeting_longitude=excluded.meeting_longitude,status=excluded.status,
       updated_at=CURRENT_TIMESTAMP
-    `).bind(experienceId,account,providerName||null,title,description||null,category,imageUrl||null,galleryUrls||null,availableTimes||null,priceCents,currency,meetingPointName||null,meetingAddress||null,meetingCity||null,meetingCountry||null,meetingInstructions||null,arrivalMinutesBefore,latitude||null,longitude||null,status).run();
+    `).bind(experienceId,account,providerName||null,title,description||null,category,imageUrl||null,galleryUrls||null,availableTimes||null,capacity,priceCents,currency,meetingPointName||null,meetingAddress||null,meetingCity||null,meetingCountry||null,meetingInstructions||null,arrivalMinutesBefore,latitude||null,longitude||null,status).run();
     let experience=await env.DB.prepare("SELECT * FROM experiences WHERE experience_id=? LIMIT 1").bind(experienceId).first();
     if (experience) {
       try {
@@ -100,7 +102,7 @@ async function handlePublicOffers(request,env){
     await ensureExperiencesTable(env);
     await ensureOffersTable(env);
     const legacy=await env.DB.prepare("SELECT o.id,o.provider_ref,p.name AS provider_name,o.title,o.title_en,o.title_ro,o.description,o.description_en,o.description_ro,o.price_cents,o.currency,o.capacity,o.available_times,o.availability_rules,o.meeting_point_name,o.meeting_point_name_en,o.meeting_point_name_ro,o.meeting_address,o.meeting_city,o.meeting_country,o.meeting_instructions,o.meeting_instructions_en,o.meeting_instructions_ro,o.arrival_minutes_before,o.category,o.image_url,o.gallery_urls,o.duration,o.guide_language,o.pay_on_site_card,o.pay_on_site_cash,o.active FROM offers o INNER JOIN providers p ON p.provider_ref=o.provider_ref AND p.active=1 WHERE o.active=1").all();
-    const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_connect_account_id,e.provider_name,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_address,e.meeting_city,e.meeting_country,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published'").all();
+    const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_connect_account_id,e.provider_name,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.capacity,e.availability_rules,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_address,e.meeting_city,e.meeting_country,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published'").all();
     const blockedTourTitle = title => /old[ -]?town story walk|turul cu povești al centrului vechi|bucharest bike story/i.test(String(title||""));
     const legacyOffers=(legacy.results||[]).filter(x=>!blockedTourTitle(x.title)).map(x=>({...x,source:"offer"}));
     for (const offer of legacyOffers) {
@@ -242,7 +244,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
 
     if(!experience){
       experience=await env.DB.prepare(
-        "SELECT experience_id,title,provider_connect_account_id,provider_name,price_cents,currency,meeting_point_name,meeting_address,meeting_city,meeting_country,meeting_instructions,arrival_minutes_before,available_times,meeting_latitude,meeting_longitude,status FROM experiences WHERE experience_id=? LIMIT 1"
+        "SELECT id,experience_id,title,provider_connect_account_id,provider_name,price_cents,currency,capacity,availability_rules,meeting_point_name,meeting_address,meeting_city,meeting_country,meeting_instructions,arrival_minutes_before,available_times,meeting_latitude,meeting_longitude,status FROM experiences WHERE experience_id=? LIMIT 1"
       ).bind(experienceId).first();
     }
 
@@ -312,9 +314,12 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       return json({error:"Die gewählte Uhrzeit ist für dieses Erlebnis nicht verfügbar."},409);
     }
 
-    const capacity=Number(experience.capacity);
-    if(Number.isInteger(capacity)&&capacity>0&&experience.offer_id){
-      const booked=await countPaidOfferGuests(env,Number(experience.offer_id),bookingDate,bookingTime);
+    const capacityRules=(()=>{try{return JSON.parse(experience.availability_rules||"{}")}catch(_){return {}}})();
+    const capacityOverride=capacityRules.dateCapacities&&capacityRules.dateCapacities[bookingDate];
+    const capacity=capacityOverride==null?Number(experience.capacity):Number(capacityOverride);
+    const capacityOfferId=Number(experience.offer_id||experience.id||0);
+    if(Number.isInteger(capacity)&&capacity>0&&capacityOfferId){
+      const booked=await countPaidOfferGuests(env,capacityOfferId,bookingDate,bookingTime,experience.title);
       const remaining=Math.max(capacity-booked,0);
       if(remaining<guests)return json({error:remaining<=0?"Dieser Termin ist ausgebucht.":"Für diesen Termin sind nur noch "+remaining+" Plätze verfügbar."},409);
     }
@@ -358,12 +363,12 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     // The conditional INSERT is a single SQLite write, so concurrent checkouts cannot
     // both claim the same remaining capacity.
     let capacityHoldCreated=false;
-    if(Number.isInteger(capacity)&&capacity>0&&experience.offer_id){
+    if(Number.isInteger(capacity)&&capacity>0&&capacityOfferId){
       const hold=await env.DB.prepare(`
         INSERT INTO booking_capacity_holds
           (booking_id,offer_id,booking_date,booking_time,guests,expires_at)
         SELECT ?,?,?,?,?,datetime('now','+30 minutes')
-        WHERE EXISTS (SELECT 1 FROM offers WHERE id=? AND active=1 AND capacity>0)
+        WHERE (EXISTS (SELECT 1 FROM offers WHERE id=? AND active=1 AND capacity>0) OR EXISTS (SELECT 1 FROM experiences WHERE id=? AND status IN ('published','draft')))
           AND (
             (SELECT COALESCE(SUM(guests),0) FROM bookings
              WHERE offer_id=? AND booking_date=? AND booking_time=?
@@ -374,17 +379,17 @@ async function createMarketplacePaymentIntent(request,env,ctx){
              WHERE offer_id=? AND booking_date=? AND booking_time=?
                AND expires_at>CURRENT_TIMESTAMP)
             + ?
-          ) <= (SELECT capacity FROM offers WHERE id=? AND active=1)
+          ) <= COALESCE((SELECT capacity FROM offers WHERE id=? AND active=1),(SELECT capacity FROM experiences WHERE id=?))
       `).bind(
         body.bookingId,Number(experience.offer_id),bookingDate,bookingTime,guests,
-        Number(experience.offer_id),
-        Number(experience.offer_id),bookingDate,bookingTime,
-        Number(experience.offer_id),bookingDate,bookingTime,guests,
-        Number(experience.offer_id)
+        capacityOfferId,Number(experience.id||0),
+        capacityOfferId,bookingDate,bookingTime,
+        capacityOfferId,bookingDate,bookingTime,guests,
+        capacityOfferId,Number(experience.id||0)
       ).run();
       capacityHoldCreated=Number(hold?.meta?.changes||0)>0;
       if(!capacityHoldCreated){
-        const latestBooked=await countPaidOfferGuests(env,Number(experience.offer_id),bookingDate,bookingTime);
+        const latestBooked=await countPaidOfferGuests(env,capacityOfferId,bookingDate,bookingTime,experience.title);
         const remaining=Math.max(capacity-latestBooked,0);
         return json({error:remaining<=0?"Dieser Termin ist ausgebucht.":"Für diesen Termin sind nur noch "+remaining+" Plätze verfügbar."},409);
       }
@@ -478,12 +483,12 @@ async function ensureCapacityHoldTable(env){
   if(missing.length) throw new Error("Booking capacity reservation schema is incomplete. Apply migration 025_booking_capacity_holds.sql before enabling checkout: "+missing.join(", "));
 }
 
-async function countPaidOfferGuests(env,offerId,date,time){
+async function countPaidOfferGuests(env,offerId,date,time,titleOverride=""){
   const offer=await env.DB.prepare(
     "SELECT title,title_en,title_ro FROM offers WHERE id=? LIMIT 1"
   ).bind(offerId).first();
 
-  const titles=[offer?.title,offer?.title_en,offer?.title_ro]
+  const titles=[titleOverride,offer?.title,offer?.title_en,offer?.title_ro]
     .map(value=>normalizeAvailabilityName(value))
     .filter(Boolean);
   const uniqueTitles=[...new Set(titles)];
@@ -644,7 +649,7 @@ async function recordPartnerScan(env,ref){
 function isHtml(response,url){if(url.pathname.startsWith("/api/"))return false;return(response.headers.get("content-type")||"").includes("text/html")}
 async function ensureExperiencesTable(env){
   const columns=await env.DB.prepare("PRAGMA table_info(experiences)").all();
-  const required=["experience_id","provider_connect_account_id","provider_name","title","description","category","image_url","gallery_urls","available_times","price_cents","currency","meeting_point_name","meeting_address","meeting_city","meeting_country","meeting_instructions","arrival_minutes_before","meeting_latitude","meeting_longitude","status","title_en","title_ro","description_en","description_ro","meeting_point_name_en","meeting_point_name_ro","meeting_instructions_en","meeting_instructions_ro","updated_at"];
+  const required=["experience_id","provider_connect_account_id","provider_name","capacity","title","description","category","image_url","gallery_urls","available_times","price_cents","currency","meeting_point_name","meeting_address","meeting_city","meeting_country","meeting_instructions","arrival_minutes_before","meeting_latitude","meeting_longitude","status","title_en","title_ro","description_en","description_ro","meeting_point_name_en","meeting_point_name_ro","meeting_instructions_en","meeting_instructions_ro","updated_at"];
   const existing=new Set((columns.results||[]).map(row=>String(row.name||"")));
   const missing=required.filter(name=>!existing.has(name));
   if(missing.length) throw new Error("Experiences schema is incomplete. Apply the required D1 migrations before enabling marketplace routes: "+missing.join(", "));
