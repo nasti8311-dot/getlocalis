@@ -4437,10 +4437,9 @@ async function getVapidPublicKey(env) {
 async function handleProviderPushConfig(request,env) {
   if(request.method!=="GET")return json({error:"Method Not Allowed"},405);
   const providerRef=await providerRefFromSession(request,env);
-  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
     const vapid=await getVapidPublicKey(env);
-    const count=await env.DB.prepare("SELECT COUNT(*) AS count FROM provider_push_subscriptions WHERE provider_ref=?").bind(providerRef).first();
+    const count=providerRef?await env.DB.prepare("SELECT COUNT(*) AS count FROM provider_push_subscriptions WHERE provider_ref=?").bind(providerRef).first():null;
     return json({enabled:true,publicKey:vapid.publicKey,subscribed:Number(count?.count||0)>0});
   }catch(error){
     console.error("FiiViu push configuration unavailable",error?.message||error);
