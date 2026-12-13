@@ -601,7 +601,9 @@ test("legacy marketplace provider auth fallbacks are disabled", () => {
 test("marketplace catalog and checkout require an active provider", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
-  assert.match(source, /INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1 WHERE o\.active=1/);
+  assert.doesNotMatch(source, /FROM offers o INNER JOIN providers p ON p\\.provider_ref=o\\.provider_ref/);
+  assert.match(source, /WHERE e\\.status='published'/);
+  assert.match(source, /return json\\(\\{offers:providerExperiences\\}\\)/);
   assert.match(source, /INNER JOIN providers p ON p\.active=1 AND/);
 });
 
