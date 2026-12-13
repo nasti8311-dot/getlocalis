@@ -3828,9 +3828,12 @@ async function handleProviderExperiences(request,env){
       const contentChanged=Object.keys(proposed).some(key=>String(baseForComparison[key]??"")!==String(proposed[key]??""));
       const isNewPending=String(existing.approval_status||"")!=="approved"&&Number(existing.active)!==1&&!staged;
       if(contentChanged&& !isNewPending){
-        const nextPending={...(staged&&typeof staged==="object"?staged:{}),...proposed};
+        const nextPending={};
+        for(const [key,value] of Object.entries(proposed)){
+          if(String(existing[key]??"")!==String(value??""))nextPending[key]=value;
+        }
         await env.DB.prepare("UPDATE offers SET available_times=?,availability_rules=?,capacity=?,pending_changes=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND provider_ref=?")
-          .bind(calendarFields.available_times,calendarFields.availability_rules,calendarFields.capacity,JSON.stringify(nextPending),offerId,providerRef).run();
+          .bind(calendarFields.available_times,calendarFields.availability_rules,calendarFields.capacity,Object.keys(nextPending).length?JSON.stringify(nextPending):null,offerId,providerRef).run();
       }else if(contentChanged&&isNewPending){
         const sets=Object.keys(proposed).map(key=>key+"=?");
         const values=Object.values(proposed);
