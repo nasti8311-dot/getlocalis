@@ -3935,69 +3935,6 @@ async function handleProviderExperiences(request,env){
 
 async function handleProviderConnectOnboarding(request,env){
   if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
-  if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect ist nicht konfiguriert."},500);
-  const providerRef=await providerRefFromSession(request,env);
-  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
-  try{
-    const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,connect_account_id,active FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
-    if(!provider||Number(provider.active)!==1)return json({error:"Veranstalter nicht gefunden oder deaktiviert."},404);
-    let accountId=String(provider.connect_account_id||"").trim();
-    if(!/^acct_[A-Za-z0-9]+$/.test(accountId)){
-      const account=await stripePostJson(env,"/v2/core/accounts",{
-        contact_email:String(provider.contact_email||"").trim(),
-        display_name:String(provider.name||provider.provider_ref||"FiiViu Provider").trim(),
-        identity:{country:"RO",entity_type:"individual"},
-        configuration:{recipient:{capabilities:{stripe_balance:{stripe_transfers:{requested:true}}}}},
-        dashboard:"express",
-        defaults:{responsibilities:{fees_collector:"application",losses_collector:"application"}},
-        include:["configuration.recipient","identity","defaults"]
-      });
-      accountId=String(account.id||"").trim();
-      if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe-Konto konnte nicht erstellt werden.");
-      await env.DB.prepare("UPDATE providers SET connect_account_id=? WHERE provider_ref=?").bind(accountId,providerRef).run();
-    }
-    const link=await stripePostForm(env,"/v1/account_links",{
-      account:accountId,
-      refresh_url:"https://fiiviu.ro/provider.html?connect=refresh",
-      return_url:"https://fiiviu.ro/provider.html?connect=return",
-      type:"account_onboarding"
-    });
-    return json({success:true,accountId,onboarding:{url:link.url}});
-  }catch(error){
-    console.error("FiiViu provider Connect onboarding failed",error);
-    return json({error:error?.message||"Stripe-Onboarding konnte nicht gestartet werden."},500);
-  }
-}
-
-async function handleProviderConnectStatus(request,env){
-  if(request.method!=="GET")return json({error:"Method Not Allowed"},405);
-  if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect ist nicht konfiguriert."},500);
-  const providerRef=await providerRefFromSession(request,env);
-  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
-  try{
-    const provider=await env.DB.prepare("SELECT connect_account_id FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
-    const accountId=String(provider?.connect_account_id||"").trim();
-    if(!accountId)return json({error:"Noch kein Stripe Connect-Konto angelegt. Bitte zuerst „Stripe-Onboarding öffnen“ wählen."},400);
-    const account=await stripeGetV2(env,"/v2/core/accounts/"+encodeURIComponent(accountId)+"?include[0]=configuration.recipient&include[1]=identity&include[2]=defaults&include[3]=requirements");
-    const transfersStatus=String(account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status||"");
-    const currentlyDue=Array.isArray(account?.requirements?.currently_due)?account.requirements.currently_due:[];
-    const pastDue=Array.isArray(account?.requirements?.past_due)?account.requirements.past_due:[];
-    return json({account:{
-      id:account.id,
-      detailsSubmitted:currentlyDue.length===0,
-      payoutsEnabled:transfersStatus==="active",
-      transfersEnabled:transfersStatus==="active",
-      transfersStatus,
-      currentlyDue,
-      pastDue
-    }});
-  }catch(error){
-    return json({error:error?.message||"Stripe-Status konnte nicht geladen werden."},500);
-  }
-}
-
-async function handleProviderConnectOnboarding(request,env){
-  if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
   if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503);
   if(!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_"))return json({error:"Connect onboarding is restricted to Stripe test mode."},503);
   const providerRef=await providerRefFromSession(request,env);
