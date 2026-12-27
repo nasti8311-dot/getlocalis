@@ -920,59 +920,61 @@ async function getPartnerStats(env,partnerRef){
   if(!env.STRIPE_SECRET_KEY)throw new Error("Stripe secret not configured");
   if(env.DB)await ensurePartnerTrackingTable(env);
   const payments=await searchPartnerPayments(env,partnerRef);
-  const successful=payments.filter(payment=>payment.status==="succeeded");
+  const successful=payments.filter(payment=>payment.status==="succeeded"&&String(payment.metadata?.payment_model||"")!=="connect_separate_charges_transfers_v1");
   const holdDays=getPartnerHoldDays(env);
   const cutoff=Math.floor(Date.now()/1000)-(holdDays*86400);
-  let revenueCents=0;
-  let commissionCents=0;
-  let availableCommissionCents=0;
-  let pendingCommissionCents=0;
+  let revenueCents=0,commissionCents=0,availableCommissionCents=0,pendingCommissionCents=0;
   const bookingDetails=[];
   for(const payment of successful){
     const receivedCents=Number(payment.amount_received||payment.amount||0);
     const refundedDepositCents=Math.min(receivedCents,await getSuccessfulRefundAmount(env,payment.id));
     const grossBookingCents=Math.max(0,Number(payment.metadata?.total_amount_cents)||receivedCents);
-    // Stripe collects only FiiViu's 20% deposit. Convert a partial deposit refund
-    // proportionally to the corresponding share of the full booking value.
-    const refundedBookingCents=receivedCents>0
-      ? Math.min(grossBookingCents,Math.round(grossBookingCents*refundedDepositCents/receivedCents))
-      : grossBookingCents;
+    const refundedBookingCents=receivedCents>0?Math.min(grossBookingCents,Math.round(grossBookingCents*refundedDepositCents/receivedCents)):grossBookingCents;
     const netBookingCents=Math.max(grossBookingCents-refundedBookingCents,0);
     const bookingCommissionCents=Math.round(netBookingCents*0.05);
     const bookingDate=String(payment.metadata?.booking_date||"").trim();
     const bookingTime=String(payment.metadata?.booking_time||"").trim();
     const eventTimestamp=getBookingEventTimestamp(bookingDate,bookingTime);
     const commissionAvailable=eventTimestamp!==null&&eventTimestamp<=cutoff;
-    revenueCents+=netBookingCents;
-    commissionCents+=bookingCommissionCents;
+    revenueCents+=netBookingCents;commissionCents+=bookingCommissionCents;
     if(commissionAvailable)availableCommissionCents+=bookingCommissionCents;else pendingCommissionCents+=bookingCommissionCents;
-    bookingDetails.push({
-      paymentIntentId:payment.id,
-      bookingId:payment.metadata?.booking_id||payment.id,
-      tourName:payment.metadata?.tour_name||"Buchung",
-      guests:Number(payment.metadata?.guests||1),
-      amount:grossBookingCents/100,
-      refunded:refundedBookingCents/100,
-      netAmount:netBookingCents/100,
-      commission:bookingCommissionCents/100,
-      commissionStatus:commissionAvailable?"available":"pending",
+    bookingDetails.push({paymentIntentId:payment.id,bookingId:payment.metadata?.booking_id||payment.id,
+      tourName:payment.metadata?.tour_name||"Buchung",guests:Number(payment.metadata?.guests||1),
+      amount:grossBookingCents/100,refunded:refundedBookingCents/100,netAmount:netBookingCents/100,
+      commission:bookingCommissionCents/100,commissionStatus:commissionAvailable?"available":"pending",
       commissionAvailableAt:eventTimestamp===null?null:new Date((eventTimestamp+holdDays*86400)*1000).toISOString(),
-      bookingDate,
-      bookingTime,
-      currency:String(payment.currency||"eur").toLowerCase(),
-      created:Number(payment.created||0)
-    });
+      bookingDate,bookingTime,currency:String(payment.currency||"eur").toLowerCase(),created:Number(payment.created||0)});
+  }
+  let connectAllocations=[];
+  if(env.DB){
+    const result=await env.DB.prepare("SELECT * FROM marketplace_payment_allocations WHERE partner_ref=? ORDER BY created_at DESC,id DESC").bind(partnerRef).all().catch(()=>({results:[]}));
+    connectAllocations=result.results||[];
+  }
+  for(const allocation of connectAllocations){
+    const gross=Number(allocation.gross_amount_cents||0);
+    const refunded=Math.min(gross,Number(allocation.refund_amount_cents||0));
+    const net=Math.max(0,gross-refunded);
+    const commission=Math.max(0,Number(allocation.partner_amount_cents||0)-Number(allocation.partner_refund_cents||0));
+    const available=String(allocation.completion_status)==="completed"&&String(allocation.dispute_status)==="none"&&String(allocation.payout_status)!=="refunded";
+    revenueCents+=net;commissionCents+=commission;
+    if(available)availableCommissionCents+=commission;else pendingCommissionCents+=commission;
+    bookingDetails.push({paymentIntentId:allocation.payment_intent_id,bookingId:allocation.booking_id,
+      tourName:allocation.booking_id,guests:1,amount:gross/100,refunded:refunded/100,netAmount:net/100,
+      commission:commission/100,commissionStatus:available?"available":"pending",
+      commissionAvailableAt:allocation.completed_at||null,bookingDate:allocation.booking_date||"",
+      bookingTime:allocation.booking_time||"",currency:String(allocation.currency||"ron").toLowerCase(),
+      created:allocation.created_at?Math.floor(Date.parse(allocation.created_at.replace(" ","T")+"Z")/1000):0});
   }
   bookingDetails.sort((a,b)=>b.created-a.created);
   let paidCents=0;
   if(env.DB){
     await ensurePayoutsTable(env);
-    const payoutResult=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS paid_cents FROM partner_payouts WHERE partner_ref = ? AND status = 'paid'").bind(partnerRef).first();
-    paidCents=Number(payoutResult?.paid_cents||0);
+    const legacyPaid=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS paid_cents FROM partner_payouts WHERE partner_ref=? AND status='paid'").bind(partnerRef).first();
+    const connectPaid=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents-COALESCE(reversed_amount_cents,0)),0) AS paid_cents FROM marketplace_payout_items WHERE recipient_kind='partner' AND recipient_ref=? AND status IN ('transferred','reversed')").bind(partnerRef).first().catch(()=>null);
+    paidCents=Number(legacyPaid?.paid_cents||0)+Number(connectPaid?.paid_cents||0);
   }
-  const openCommissionCents=availableCommissionCents-paidCents;
-  let scanCount=0;
-  let uniqueVisitors=0;
+  const openCommissionCents=Math.max(0,availableCommissionCents-paidCents);
+  let scanCount=0,uniqueVisitors=0;
   if(env.DB){
     const scanResult=await env.DB.prepare("SELECT COUNT(*) AS scan_count FROM partner_scan_events WHERE partner_ref=?").bind(partnerRef).first();
     scanCount=Number(scanResult?.scan_count||0);
@@ -980,7 +982,10 @@ async function getPartnerStats(env,partnerRef){
     uniqueVisitors=Number(visitorResult?.visitor_count||0);
   }
   const link=buildPartnerLink(partnerRef);
-  return{partnerRef,partnerLink:link,qrUrl:buildQrUrl(partnerRef),bookings:successful.length,revenue:revenueCents/100,commission:commissionCents/100,openCommission:openCommissionCents/100,availableCommission:availableCommissionCents/100,pendingCommission:pendingCommissionCents/100,paidCommission:paidCents/100,holdDays,scanCount,uniqueVisitors,currency:"ron",bookingDetails};
+  return{partnerRef,partnerLink:link,qrUrl:buildQrUrl(partnerRef),bookings:successful.length+connectAllocations.length,
+    revenue:revenueCents/100,commission:commissionCents/100,openCommission:openCommissionCents/100,
+    availableCommission:availableCommissionCents/100,pendingCommission:pendingCommissionCents/100,
+    paidCommission:paidCents/100,holdDays,scanCount,uniqueVisitors,currency:"ron",bookingDetails};
 }
 async function searchPartnerPayments(env,partnerRef){const allPayments=[];let page="";for(let i=0;i<100;i++){const query="metadata['partner_ref']:"+"'"+partnerRef.replace(/'/g,"\\'")+"'";const stripeUrl="https://api.stripe.com/v1/payment_intents/search?query="+encodeURIComponent(query)+"&limit=100"+(page?"&page="+encodeURIComponent(page):"");const stripeResponse=await fetch(stripeUrl,{method:"GET",headers:{"Authorization":"Bearer "+env.STRIPE_SECRET_KEY}});const data=await stripeResponse.json();if(!stripeResponse.ok)throw new Error(data?.error?.message||"Stripe error");allPayments.push(...(data.data||[]));if(!data.next_page)break;page=data.next_page}return allPayments}
 async function getSuccessfulRefundAmount(env,paymentIntentId){let refundedCents=0;let startingAfter="";for(let i=0;i<100;i++){let stripeUrl="https://api.stripe.com/v1/refunds?payment_intent="+encodeURIComponent(paymentIntentId)+"&limit=100";if(startingAfter)stripeUrl+="&starting_after="+encodeURIComponent(startingAfter);const stripeResponse=await fetch(stripeUrl,{method:"GET",headers:{"Authorization":"Bearer "+env.STRIPE_SECRET_KEY}});const data=await stripeResponse.json();if(!stripeResponse.ok)throw new Error(data?.error?.message||"Stripe refund lookup error");for(const refund of data.data||[])if(refund.status==="succeeded")refundedCents+=Number(refund.amount||0);if(!data.has_more||!(data.data||[]).length)break;startingAfter=data.data[data.data.length-1].id}return refundedCents}
