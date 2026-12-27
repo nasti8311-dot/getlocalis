@@ -404,8 +404,6 @@ if (url.pathname === "/api/offers") {
         const partnerRef=await authenticatePartner(request,env);
         if(!partnerRef)return json({error:"Unauthorized"},401,corsHeaders);
 
-        const cols=await env.DB.prepare("PRAGMA table_info(connect_recipients)").all();
-        if(!(cols.results||[]).some(row=>row.name==="business_type"))await env.DB.prepare("ALTER TABLE connect_recipients ADD COLUMN business_type TEXT").run();
         const recipient=await env.DB.prepare("SELECT stripe_account_id,business_type FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1").bind(partnerRef).first();
         const accountId=String(recipient?.stripe_account_id||"").trim();
         if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started"},200,corsHeaders);
