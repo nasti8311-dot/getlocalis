@@ -360,11 +360,13 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
     let allocationTransferred=0,allocationPending=0;
     for(const recipient of recipients){
       const amount=recipient.gross-recipient.refund;
-      let accountId=recipient.account;
+      const storedAccountId=recipient.account;
       const verified=await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
-      if(!/^acct_[A-Za-z0-9]+$/.test(accountId))accountId=String(verified?.stripe_account_id||"");
-      if(!/^acct_[A-Za-z0-9]+$/.test(accountId)||Number(verified?.payouts_enabled)!==1||String(verified?.onboarding_status)!=="verified"){
-        skipped++;allocationPending++;continue;
+      const accountId=String(verified?.stripe_account_id||"").trim();
+      if(!/^acct_[A-Za-z0-9]+$/.test(accountId)||Number(verified?.payouts_enabled)!==1||String(verified?.onboarding_status)!=="verified"||(storedAccountId&&storedAccountId!==accountId)){
+        skipped++;allocationPending++;
+        if(storedAccountId&&storedAccountId!==accountId)console.error("FiiViu Connect payout held because allocation and verified recipient account IDs differ",allocation.booking_id,recipient.kind);
+        continue;
       }
       const idempotencyKey="fiiviu-connect-"+recipient.kind+"-"+String(allocation.payment_intent_id);
       await env.DB.prepare(`INSERT OR IGNORE INTO marketplace_payout_items
