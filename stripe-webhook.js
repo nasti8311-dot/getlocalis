@@ -235,34 +235,8 @@ async function createMarketplacePaymentAllocation(env,paymentIntent){
      !["eur","ron","usd","gbp"].includes(currency)){
     throw new Error("Invalid Connect marketplace allocation metadata");
   }
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS connect_recipients (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, recipient_kind TEXT NOT NULL,
-    recipient_ref TEXT NOT NULL, stripe_account_id TEXT UNIQUE,
-    business_type TEXT,
-    onboarding_status TEXT NOT NULL DEFAULT 'not_started',
-    charges_enabled INTEGER NOT NULL DEFAULT 0, payouts_enabled INTEGER NOT NULL DEFAULT 0,
-    details_submitted INTEGER NOT NULL DEFAULT 0, requirements_json TEXT,
-    last_synced_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(recipient_kind,recipient_ref)
-  )`).run();
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_payment_allocations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id TEXT NOT NULL UNIQUE,
-    payment_intent_id TEXT NOT NULL UNIQUE, charge_id TEXT, currency TEXT NOT NULL,
-    gross_amount_cents INTEGER NOT NULL, provider_ref TEXT NOT NULL,
-    provider_connect_account_id TEXT, provider_amount_cents INTEGER NOT NULL,
-    partner_ref TEXT, partner_connect_account_id TEXT, partner_amount_cents INTEGER NOT NULL DEFAULT 0,
-    fiiviu_amount_cents INTEGER NOT NULL, stripe_fee_cents INTEGER NOT NULL DEFAULT 0,
-    refund_amount_cents INTEGER NOT NULL DEFAULT 0,
-    provider_refund_cents INTEGER NOT NULL DEFAULT 0,
-    partner_refund_cents INTEGER NOT NULL DEFAULT 0,
-    fiiviu_refund_cents INTEGER NOT NULL DEFAULT 0,
-    payment_model TEXT NOT NULL DEFAULT 'connect_separate_charges_transfers_v1',
-    completion_status TEXT NOT NULL DEFAULT 'pending',
-    payout_status TEXT NOT NULL DEFAULT 'held', dispute_status TEXT NOT NULL DEFAULT 'none',
-    booking_date TEXT, booking_time TEXT, completed_at TEXT,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`).run();
+
+
   let partnerAccount=null;
   if(partnerRef){
     const partner=await env.DB.prepare("SELECT stripe_account_id FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1").bind(partnerRef).first();
@@ -365,26 +339,9 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
   const periodStart=new Date(Date.UTC(periodEnd.getUTCFullYear(),periodEnd.getUTCMonth(),1));
   const dateOnly=value=>value.toISOString().slice(0,10);
   const batchKey="connect-monthly-"+dateOnly(periodEnd).slice(0,7);
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS connect_recipients (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,
-    stripe_account_id TEXT UNIQUE,business_type TEXT,onboarding_status TEXT NOT NULL DEFAULT 'not_started',
-    charges_enabled INTEGER NOT NULL DEFAULT 0,payouts_enabled INTEGER NOT NULL DEFAULT 0,
-    details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(recipient_kind,recipient_ref))`).run();
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_payout_batches (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,batch_key TEXT NOT NULL UNIQUE,period_start TEXT NOT NULL,
-    period_end TEXT NOT NULL,currency TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',
-    total_amount_cents INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    processed_at TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_payout_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,batch_id INTEGER NOT NULL,allocation_id INTEGER NOT NULL,
-    recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,destination_account_id TEXT NOT NULL,
-    amount_cents INTEGER NOT NULL,currency TEXT NOT NULL,transfer_id TEXT UNIQUE,
-    reversed_amount_cents INTEGER NOT NULL DEFAULT 0,
-    idempotency_key TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'pending',
-    error_message TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(allocation_id,recipient_kind))`).run();
+
+
+
   await env.DB.prepare(`INSERT OR IGNORE INTO marketplace_payout_batches(batch_key,period_start,period_end,currency,status)
     VALUES(?,?,?,'mixed','processing')`).bind(batchKey,dateOnly(periodStart),dateOnly(periodEnd)).run();
   const batch=await env.DB.prepare("SELECT id FROM marketplace_payout_batches WHERE batch_key=? LIMIT 1").bind(batchKey).first();
