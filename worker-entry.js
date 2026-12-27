@@ -4010,7 +4010,7 @@ async function handleProviderConnectOnboarding(request,env){
     }
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS connect_recipients (
       id INTEGER PRIMARY KEY AUTOINCREMENT,recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,
-      stripe_account_id TEXT UNIQUE,onboarding_status TEXT NOT NULL DEFAULT 'not_started',
+      stripe_account_id TEXT UNIQUE,business_type TEXT,onboarding_status TEXT NOT NULL DEFAULT 'not_started',
       charges_enabled INTEGER NOT NULL DEFAULT 0,payouts_enabled INTEGER NOT NULL DEFAULT 0,
       details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
