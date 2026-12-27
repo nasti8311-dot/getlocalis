@@ -4090,7 +4090,7 @@ async function handleProviderCompleteBooking(request,env){
     if(!allocation)return json({error:"Connect payment allocation is not available for this booking."},409);
     await env.DB.prepare("INSERT OR IGNORE INTO marketplace_completion_events(booking_id,event_key,actor_type,actor_ref,outcome,notes) VALUES(?,?,'provider',?,'completed',?)")
       .bind(bookingId,"provider-complete:"+bookingId,providerRef,String(body.notes||"").slice(0,500)).run();
-    await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='completed',completed_at=COALESCE(completed_at,CURRENT_TIMESTAMP),payout_status=CASE WHEN refund_amount_cents>=gross_amount_cents THEN 'refunded' ELSE 'eligible' END,updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND dispute_status='none'")
+    await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='completed',completed_at=COALESCE(completed_at,CURRENT_TIMESTAMP),payout_status=CASE WHEN refund_amount_cents>=gross_amount_cents THEN 'refunded' ELSE 'eligible' END,updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND dispute_status IN ('none','won')")
       .bind(bookingId).run();
     await env.DB.prepare("UPDATE bookings SET status='completed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed'").bind(bookingId).run();
     const updated=await env.DB.prepare("SELECT completion_status,payout_status,completed_at FROM marketplace_payment_allocations WHERE booking_id=? LIMIT 1").bind(bookingId).first();
