@@ -2281,10 +2281,11 @@ async function sendProviderBookingNotification(env, booking) {
       {label:"Telefon",value:booking.customer_phone},
       {label:"Nachricht des Kunden",value:customerNote},
       ...(directPayment ? [{label:"Avans online (20%)",value:onlineFee},{label:"De încasat direct (80%)",value:providerDue},{label:"Metode de plată la fața locului",value:onSiteMethods}] : []),
+      ...(fullValueConnectPayment ? [{label:"Plată client",value:"Achitată integral online"},{label:"Partea furnizorului",value:providerDue+" (80%, plată lunară după confirmarea activității)"}] : []),
       {label:"Punct de întâlnire",value:meetingPoint},
       {label:"Adresă",value:[booking.meeting_address,booking.meeting_city,booking.meeting_country].filter(Boolean).join(", ")}
     ],
-    note: instructions || (directPayment ? "Restul de 80% se încasează direct de la client, conform condițiilor ofertei." : ""),
+    note: instructions || (directPayment ? "Restul de 80% se încasează direct de la client, conform condițiilor ofertei." : fullValueConnectPayment ? "Clientul a plătit integral online. Partea furnizorului se plătește lunar după confirmarea efectuării activității." : ""),
     footer: "Notificare automată de rezervare trimisă de FiiViu."
   });
   const text = [
@@ -2294,7 +2295,7 @@ async function sendProviderBookingNotification(env, booking) {
     "E-mail client: " + (booking.customer_email || ""), "Telefon: " + (booking.customer_phone || ""),
     customerNote ? "Mesaj de la client: " + customerNote : "",
     "Valoarea totală a rezervării: " + amount,
-    ...(directPayment ? ["Avans online (20%): " + onlineFee, "De încasat direct (80%): " + providerDue, "Metode de plată: " + onSiteMethods] : []),
+    ...(directPayment ? ["Avans online (20%): " + onlineFee, "De încasat direct (80%): " + providerDue, "Metode de plată: " + onSiteMethods] : fullValueConnectPayment ? ["Plată client: achitată integral online", "Partea furnizorului: " + providerDue + " (80%, plată lunară după confirmarea activității)"] : []),
     "Punct de întâlnire: " + meetingPoint,
     "Adresă: " + [booking.meeting_address,booking.meeting_city,booking.meeting_country].filter(Boolean).join(", "),
     instructions
