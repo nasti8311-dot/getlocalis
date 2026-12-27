@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS marketplace_payment_allocations (
   fiiviu_amount_cents INTEGER NOT NULL CHECK (fiiviu_amount_cents >= 0),
   stripe_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (stripe_fee_cents >= 0),
   refund_amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (refund_amount_cents >= 0),
+  provider_refund_cents INTEGER NOT NULL DEFAULT 0 CHECK (provider_refund_cents >= 0),
+  partner_refund_cents INTEGER NOT NULL DEFAULT 0 CHECK (partner_refund_cents >= 0),
+  fiiviu_refund_cents INTEGER NOT NULL DEFAULT 0 CHECK (fiiviu_refund_cents >= 0),
   payment_model TEXT NOT NULL DEFAULT 'connect_separate_charges_transfers_v1',
   completion_status TEXT NOT NULL DEFAULT 'pending'
     CHECK (completion_status IN ('pending','completed','disputed','cancelled')),
