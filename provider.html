@@ -327,12 +327,12 @@ accountCancelButton?.addEventListener('click',async()=>{
 });
 
 async function cancelProviderBooking(bookingId){
-  if(!confirm('Sigur dorești să anulezi această rezervare? Avansul online de 20% va fi rambursat integral clientului.')) return;
+  if(!confirm('Sigur dorești să anulezi această rezervare? Plata online va fi rambursată integral clientului.')) return;
   try{
     const response=await fetch('/api/provider/cancel-booking',{method:'POST',headers:headers(),credentials:'same-origin',body:JSON.stringify({bookingId})});
     const data=await response.json().catch(()=>({}));
     if(!response.ok||!data.success) throw new Error(data.error||'Anularea a eșuat.');
-    alert('Rezervarea a fost anulată. Cei 20% vor fi rambursați integral.');
+    alert('Rezervarea a fost anulată. Rambursarea online a fost solicitată.');
     await loadProviderOverview();
   }catch(error){alert(providerError(error.message||'Anularea a eșuat.'));}
 }
@@ -393,7 +393,7 @@ async function loadProviderOverview(){
     const upcoming=d.upcomingBookings||[];
     const paymentMethods=b=>[Number(b.pay_on_site_cash)===1?'Numerar':null,Number(b.pay_on_site_card)===1?'Card':null].filter(Boolean).join(' / ')||'Nespecificat';
     document.getElementById('providerUpcoming').innerHTML=upcoming.length
-      ? upcoming.map(b=>'<div class="card" style="margin:8px 0"><strong>'+esc(b.experience_name||'Rezervare')+'</strong><div>'+esc((b.booking_date||'')+' '+(b.booking_time||''))+' · '+esc(String(b.guests||1))+' pers. · Total '+money(b.total_amount_cents||b.amount_cents||0,b.currency)+'</div><div>'+esc(b.customer_name||'')+' · '+esc(b.customer_email||'')+'</div>'+(b.payment_model==='fiiviu_fee_20_direct_80'?'<div>Avans online (20 %): <strong>'+money(b.fiiviu_fee_cents||b.amount_cents||0,b.currency)+'</strong></div><div>Rest de plată la fața locului (80%): <strong>'+money(b.provider_due_cents||0,b.currency)+'</strong> · Metode de plată: '+esc(paymentMethods(b))+'</div>':'<div>Plătit online: '+money(b.amount_cents||0,b.currency)+'</div>')+(b.payment_model==='fiiviu_fee_20_direct_80'&&b.status==='confirmed'?'<button class="secondary" style="margin-top:8px" onclick="cancelProviderBooking(&quot;'+esc(b.booking_id)+'&quot;)">Anulează rezervarea și rambursează 20%</button>':'')+'</div>').join('')
+      ? upcoming.map(b=>'<div class="card" style="margin:8px 0"><strong>'+esc(b.experience_name||'Rezervare')+'</strong><div>'+esc((b.booking_date||'')+' '+(b.booking_time||''))+' · '+esc(String(b.guests||1))+' pers. · Total '+money(b.total_amount_cents||b.amount_cents||0,b.currency)+'</div><div>'+esc(b.customer_name||'')+' · '+esc(b.customer_email||'')+'</div>'+(b.payment_model==='fiiviu_fee_20_direct_80'?'<div>Avans online (20 %): <strong>'+money(b.fiiviu_fee_cents||b.amount_cents||0,b.currency)+'</strong></div><div>Rest de plată la fața locului (80%): <strong>'+money(b.provider_due_cents||0,b.currency)+'</strong> · Metode de plată: '+esc(paymentMethods(b))+'</div>':'<div>Plătit online: '+money(b.amount_cents||0,b.currency)+'</div>')+(['fiiviu_fee_20_direct_80','connect_separate_charges_transfers_v1'].includes(b.payment_model)&&b.status==='confirmed'?'<button class="secondary" style="margin-top:8px" onclick="cancelProviderBooking(&quot;'+esc(b.booking_id)+'&quot;)">'+(b.payment_model==='connect_separate_charges_transfers_v1'?'Anulează și rambursează plata integrală':'Anulează și rambursează avansul de 20%')+'</button>':'')+'</div>').join('')
       : 'Nu există rezervări viitoare.';
     const past=d.pastBookings||[];
     document.getElementById('providerRecentRows').innerHTML=past.length
