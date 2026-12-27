@@ -170,6 +170,32 @@ async function applyRefundToMarketplaceAllocation(env,paymentIntentId){
     updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(refunded,providerRefund,partnerRefund,fiiviuRefund,refunded,allocation.id).run();
   await env.DB.prepare("UPDATE bookings SET payment_status=CASE WHEN ?>=total_amount_cents THEN 'refunded' WHEN ?>0 THEN 'partially_refunded' ELSE 'paid' END,updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?")
     .bind(refunded,refunded,paymentIntentId).run();
+  await reverseConnectTransfersForRefund(env,allocation.id,paymentIntentId,providerRefund,partnerRefund);
+}
+
+async function reverseConnectTransfersForRefund(env,allocationId,paymentIntentId,providerRefund,partnerRefund){
+  const items=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE allocation_id=? AND status IN ('transferred','reversed') AND transfer_id IS NOT NULL").bind(allocationId).all();
+  for(const item of items.results||[]){
+    const target=item.recipient_kind==="provider"?providerRefund:(item.recipient_kind==="partner"?partnerRefund:0);
+    const already=Number(item.reversed_amount_cents||0);
+    const delta=target-already;
+    if(delta<=0)continue;
+    if(!String(env.STRIPE_SECRET_KEY||"").startsWith("sk_test_"))throw new Error("Connect transfer reversals are restricted to Stripe test mode.");
+    const params=new URLSearchParams();
+    params.set("amount",String(delta));
+    params.set("metadata[payment_intent_id]",paymentIntentId);
+    params.set("metadata[recipient_kind]",String(item.recipient_kind));
+    params.set("metadata[refund_reversal]","proportional_marketplace_refund");
+    const idempotencyKey="fiiviu-refund-reversal-"+paymentIntentId+"-"+item.recipient_kind+"-"+target;
+    const response=await fetch("https://api.stripe.com/v1/transfers/"+encodeURIComponent(item.transfer_id)+"/reversals",{
+      method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":idempotencyKey},body:params
+    });
+    const result=await response.json();
+    if(!response.ok)throw new Error(result?.error?.message||"Stripe Connect transfer reversal failed");
+    const newReversed=already+Number(result.amount||delta);
+    await env.DB.prepare("UPDATE marketplace_payout_items SET reversed_amount_cents=?,status=CASE WHEN ?>=amount_cents THEN 'reversed' ELSE 'transferred' END,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(newReversed,newReversed,item.id).run();
+  }
 }
 
 async function applyRefundToSettlement(env,paymentIntentId){const refundRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS refunded_cents FROM stripe_refund_events WHERE payment_intent_id = ? AND status = 'succeeded'").bind(paymentIntentId).first();const refundedCents=Number(refundRow?.refunded_cents||0);const settlement=await env.DB.prepare("SELECT id,total_amount_cents,provider_amount_cents,provider_transfer_amount_cents,provider_transfer_id,partner_amount_cents,partner_ref,settlement_status FROM booking_settlements WHERE payment_intent_id = ? LIMIT 1").bind(paymentIntentId).first();if(!settlement)return;const totalCents=Number(settlement.total_amount_cents||0),providerTransferAmountCents=Number(settlement.provider_transfer_amount_cents||settlement.provider_amount_cents||0);if(totalCents<=0)return;const partnerAmountCents=Number(settlement.partner_amount_cents||0);if(partnerAmountCents>0){const targetPartnerReversal=Math.min(partnerAmountCents,Math.round(partnerAmountCents*Math.min(refundedCents,totalCents)/totalCents));const reversedPartnerRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS reversed_cents FROM stripe_partner_reversal_events WHERE payment_intent_id = ? AND status = 'succeeded'").bind(paymentIntentId).first();const reversedPartner=Number(reversedPartnerRow?.reversed_cents||0);const partnerDelta=targetPartnerReversal-reversedPartner;if(partnerDelta>0)await recordPartnerReversal(env,paymentIntentId,settlement.partner_ref,partnerDelta);await env.DB.prepare("UPDATE booking_settlements SET partner_reversal_amount_cents=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.min(partnerAmountCents,reversedPartner+Math.max(partnerDelta,0)),settlement.id).run();}
@@ -354,6 +380,7 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
     id INTEGER PRIMARY KEY AUTOINCREMENT,batch_id INTEGER NOT NULL,allocation_id INTEGER NOT NULL,
     recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,destination_account_id TEXT NOT NULL,
     amount_cents INTEGER NOT NULL,currency TEXT NOT NULL,transfer_id TEXT UNIQUE,
+    reversed_amount_cents INTEGER NOT NULL DEFAULT 0,
     idempotency_key TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'pending',
     error_message TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(allocation_id,recipient_kind))`).run();
