@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - preview/multi-currency-control-center
+      - feat/stripe-connect-marketplace-test
   pull_request:
     branches:
       - main
