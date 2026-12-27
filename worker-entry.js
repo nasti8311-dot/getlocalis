@@ -1788,7 +1788,16 @@ export async function finalizePaidBooking(
     if (paymentModel === "fiiviu_fee_20_direct_80" &&
         (!Number.isSafeInteger(totalAmountCents) || totalAmountCents < amountCents ||
          fiiviuFeeCents !== amountCents || providerDueCents !== totalAmountCents - fiiviuFeeCents)) {
-      throw new Error("PaymentIntent metadata has an invalid FiiViu payment split");
+      throw new Error("PaymentIntent metadata has an invalid legacy FiiViu payment split");
+    }
+    if (paymentModel === "connect_separate_charges_transfers_v1") {
+      const partnerDueCents = Number(metadata.partner_due_cents || 0);
+      if (!Number.isSafeInteger(totalAmountCents) || totalAmountCents !== amountCents ||
+          !Number.isSafeInteger(fiiviuFeeCents) || !Number.isSafeInteger(providerDueCents) ||
+          !Number.isSafeInteger(partnerDueCents) || fiiviuFeeCents + providerDueCents + partnerDueCents !== totalAmountCents ||
+          !/^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || ""))) {
+        throw new Error("PaymentIntent metadata has an invalid Connect marketplace allocation");
+      }
     }
 
     const currency = String(
