@@ -4079,7 +4079,7 @@ async function handleProviderCompleteBooking(request,env){
     if(!/^FV-[A-F0-9]{12}$/.test(bookingId))return json({error:"Invalid booking ID"},400);
     const booking=await env.DB.prepare("SELECT booking_id,provider_ref,status,payment_status,booking_date,booking_time,customer_language FROM bookings WHERE booking_id=? AND provider_ref=? LIMIT 1").bind(bookingId,providerRef).first();
     if(!booking)return json({error:"Booking not found for this provider"},404);
-    if(String(booking.payment_status||"")!=="paid"||!["confirmed","completed"].includes(String(booking.status||"")))return json({error:"Only paid, confirmed bookings can be completed."},409);
+    if(!["paid","partially_refunded"].includes(String(booking.payment_status||""))||!["confirmed","completed"].includes(String(booking.status||"")))return json({error:"Only paid, confirmed bookings can be completed."},409);
     const scheduled=parseBookingDateTime(booking.booking_date,booking.booking_time,booking.customer_language);
     if(!scheduled||scheduled.getTime()>Date.now())return json({error:"Die Aktivität kann erst nach dem gebuchten Termin als durchgeführt bestätigt werden."},409);
     await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_completion_events (
