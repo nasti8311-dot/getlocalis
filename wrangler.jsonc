@@ -5,7 +5,8 @@
   "compatibility_date": "2026-09-14",
   "triggers": {
     "crons": [
-      "*/15 * * * *"
+      "*/15 * * * *",
+      "0 5 1 * *"
     ]
   },
   "assets": {
