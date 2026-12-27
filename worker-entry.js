@@ -3998,6 +3998,13 @@ async function handleProviderConnectStatus(request,env){
   const providerRef=await providerRefFromSession(request,env);
   if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS connect_recipients (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,
+      stripe_account_id TEXT UNIQUE,business_type TEXT,onboarding_status TEXT NOT NULL DEFAULT 'not_started',
+      charges_enabled INTEGER NOT NULL DEFAULT 0,payouts_enabled INTEGER NOT NULL DEFAULT 0,
+      details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(recipient_kind,recipient_ref))`).run();
     const provider=await env.DB.prepare("SELECT provider_ref,connect_account_id FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
     const accountId=String(provider?.connect_account_id||"").trim();
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started"},200);
