@@ -364,15 +364,7 @@ if (url.pathname === "/api/offers") {
         const businessType=String(body.businessType||"").trim().toLowerCase();
         if(!["individual","company"].includes(businessType))return json({error:"Alege dacă parteneriatul este pe persoană fizică sau pe firmă."},400,corsHeaders);
         await ensurePartnersTable(env);
-        await env.DB.prepare(`CREATE TABLE IF NOT EXISTS connect_recipients (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,
-          stripe_account_id TEXT UNIQUE,business_type TEXT,onboarding_status TEXT NOT NULL DEFAULT 'not_started',
-          charges_enabled INTEGER NOT NULL DEFAULT 0,payouts_enabled INTEGER NOT NULL DEFAULT 0,
-          details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
-          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          UNIQUE(recipient_kind,recipient_ref))`).run();
-        const cols=await env.DB.prepare("PRAGMA table_info(connect_recipients)").all();
-        if(!(cols.results||[]).some(row=>row.name==="business_type"))await env.DB.prepare("ALTER TABLE connect_recipients ADD COLUMN business_type TEXT").run();
+
         const partner=await env.DB.prepare("SELECT partner_ref,name,contact_email,active FROM partners WHERE partner_ref=? LIMIT 1").bind(partnerRef).first();
         if(!partner||Number(partner.active)!==1)return json({error:"Partner not found."},404,corsHeaders);
         let recipient=await env.DB.prepare("SELECT stripe_account_id,business_type FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1").bind(partnerRef).first();
@@ -411,13 +403,7 @@ if (url.pathname === "/api/offers") {
       try{
         const partnerRef=await authenticatePartner(request,env);
         if(!partnerRef)return json({error:"Unauthorized"},401,corsHeaders);
-        await env.DB.prepare(`CREATE TABLE IF NOT EXISTS connect_recipients (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,
-          stripe_account_id TEXT UNIQUE,business_type TEXT,onboarding_status TEXT NOT NULL DEFAULT 'not_started',
-          charges_enabled INTEGER NOT NULL DEFAULT 0,payouts_enabled INTEGER NOT NULL DEFAULT 0,
-          details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
-          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          UNIQUE(recipient_kind,recipient_ref))`).run();
+
         const cols=await env.DB.prepare("PRAGMA table_info(connect_recipients)").all();
         if(!(cols.results||[]).some(row=>row.name==="business_type"))await env.DB.prepare("ALTER TABLE connect_recipients ADD COLUMN business_type TEXT").run();
         const recipient=await env.DB.prepare("SELECT stripe_account_id,business_type FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1").bind(partnerRef).first();
