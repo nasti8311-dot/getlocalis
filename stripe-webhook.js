@@ -413,8 +413,13 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
       await env.DB.prepare(`INSERT OR IGNORE INTO marketplace_payout_items
         (batch_id,allocation_id,recipient_kind,recipient_ref,destination_account_id,amount_cents,currency,idempotency_key,status)
         VALUES(?,?,?,?,?,?,?,?, 'pending')`).bind(batch.id,allocation.id,recipient.kind,recipient.ref,accountId,amount,String(allocation.currency||"eur"),idempotencyKey).run();
-      const item=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE allocation_id=? AND recipient_kind=? LIMIT 1").bind(allocation.id,recipient.kind).first();
+      let item=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE allocation_id=? AND recipient_kind=? LIMIT 1").bind(allocation.id,recipient.kind).first();
       if(["transferred","reversed"].includes(String(item?.status||""))){allocationTransferred++;continue;}
+      if(item){
+        await env.DB.prepare("UPDATE marketplace_payout_items SET batch_id=?,destination_account_id=?,amount_cents=?,currency=?,status='pending',error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind(batch.id,accountId,amount,String(allocation.currency||"eur"),item.id).run();
+        item=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE id=? LIMIT 1").bind(item.id).first();
+      }
       if(!allocation.charge_id){failed++;allocationPending++;continue;}
       processed++;
       try{
@@ -448,6 +453,8 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
       .bind(complete?"transferred":partial?"partially_transferred":"eligible",allocation.id).run();
   }
   const status=(failed>0||skipped>0)?"partially_failed":"completed";
+  const batchTotalRow=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents-COALESCE(reversed_amount_cents,0)),0) AS total FROM marketplace_payout_items WHERE batch_id=? AND status IN ('transferred','reversed')").bind(batch.id).first();
+  total=Number(batchTotalRow?.total||0);
   await env.DB.prepare("UPDATE marketplace_payout_batches SET status=?,total_amount_cents=?,processed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
     .bind(status,total,batch.id).run();
   return {period_start:dateOnly(periodStart),period_end:dateOnly(periodEnd),processed,transferred,failed,skipped,total_amount_cents:total};
