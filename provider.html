@@ -367,6 +367,18 @@ document.getElementById('providerConnectStart')?.addEventListener('click',async(
 });
 document.getElementById('providerConnectRefresh')?.addEventListener('click',loadProviderConnectStatus);
 
+function canConfirmActivity(booking){
+ try{
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Bucharest',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+  const today=values.year+'-'+values.month+'-'+values.day;
+  const timeParts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Bucharest',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+  const timeValues=Object.fromEntries(timeParts.map(part=>[part.type,part.value]));
+  const now=timeValues.hour+':'+timeValues.minute;
+  const date=String(booking.booking_date||''),time=String(booking.booking_time||'');
+  return date<today||(date===today&&time<=now);
+ }catch(_){return false;}
+}
 async function completeProviderBooking(bookingId){
  if(!confirm('Confirmi că activitatea a avut loc? Această confirmare face comisionul partenerului eligibil și permite includerea plății furnizorului în următorul ciclu lunar.'))return;
  try{
@@ -393,7 +405,7 @@ async function loadProviderOverview(){
     const upcoming=d.upcomingBookings||[];
     const paymentMethods=b=>[Number(b.pay_on_site_cash)===1?'Numerar':null,Number(b.pay_on_site_card)===1?'Card':null].filter(Boolean).join(' / ')||'Nespecificat';
     document.getElementById('providerUpcoming').innerHTML=upcoming.length
-      ? upcoming.map(b=>'<div class="card" style="margin:8px 0"><strong>'+esc(b.experience_name||'Rezervare')+'</strong><div>'+esc((b.booking_date||'')+' '+(b.booking_time||''))+' · '+esc(String(b.guests||1))+' pers. · Total '+money(b.total_amount_cents||b.amount_cents||0,b.currency)+'</div><div>'+esc(b.customer_name||'')+' · '+esc(b.customer_email||'')+'</div>'+(b.payment_model==='fiiviu_fee_20_direct_80'?'<div>Avans online (20 %): <strong>'+money(b.fiiviu_fee_cents||b.amount_cents||0,b.currency)+'</strong></div><div>Rest de plată la fața locului (80%): <strong>'+money(b.provider_due_cents||0,b.currency)+'</strong> · Metode de plată: '+esc(paymentMethods(b))+'</div>':'<div>Plătit online: '+money(b.amount_cents||0,b.currency)+'</div>')+(['fiiviu_fee_20_direct_80','connect_separate_charges_transfers_v1'].includes(b.payment_model)&&b.status==='confirmed'?'<button class="secondary" style="margin-top:8px" onclick="cancelProviderBooking(&quot;'+esc(b.booking_id)+'&quot;)">'+(b.payment_model==='connect_separate_charges_transfers_v1'?'Anulează și rambursează plata integrală':'Anulează și rambursează avansul de 20%')+'</button>':'')+'</div>').join('')
+      ? upcoming.map(b=>'<div class="card" style="margin:8px 0"><strong>'+esc(b.experience_name||'Rezervare')+'</strong><div>'+esc((b.booking_date||'')+' '+(b.booking_time||''))+' · '+esc(String(b.guests||1))+' pers. · Total '+money(b.total_amount_cents||b.amount_cents||0,b.currency)+'</div><div>'+esc(b.customer_name||'')+' · '+esc(b.customer_email||'')+'</div>'+(b.payment_model==='fiiviu_fee_20_direct_80'?'<div>Avans online (20 %): <strong>'+money(b.fiiviu_fee_cents||b.amount_cents||0,b.currency)+'</strong></div><div>Rest de plată la fața locului (80%): <strong>'+money(b.provider_due_cents||0,b.currency)+'</strong> · Metode de plată: '+esc(paymentMethods(b))+'</div>':'<div>Plătit online: '+money(b.amount_cents||0,b.currency)+'</div>')+(['fiiviu_fee_20_direct_80','connect_separate_charges_transfers_v1'].includes(b.payment_model)&&b.status==='confirmed'?'<button class="secondary" style="margin-top:8px" onclick="cancelProviderBooking(&quot;'+esc(b.booking_id)+'&quot;)">'+(b.payment_model==='connect_separate_charges_transfers_v1'?'Anulează și rambursează plata integrală':'Anulează și rambursează avansul de 20%')+'</button>':'')+(b.payment_model==='connect_separate_charges_transfers_v1'&&b.status==='confirmed'&&canConfirmActivity(b)?'<button class="secondary" style="margin-top:8px" onclick="completeProviderBooking(&quot;'+esc(b.booking_id)+'&quot;)">Confirmă activitatea</button>':'')+'</div>').join('')
       : 'Nu există rezervări viitoare.';
     const past=d.pastBookings||[];
     document.getElementById('providerRecentRows').innerHTML=past.length
