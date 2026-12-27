@@ -3970,6 +3970,8 @@ async function handleProviderConnectOnboarding(request,env){
       details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(recipient_kind,recipient_ref))`).run();
+    const recipientColumns=await env.DB.prepare("PRAGMA table_info(connect_recipients)").all();
+    if(!(recipientColumns.results||[]).some(row=>row.name==="business_type"))await env.DB.prepare("ALTER TABLE connect_recipients ADD COLUMN business_type TEXT").run();
     await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status)
       VALUES('provider',?,?,'company','pending')
       ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET stripe_account_id=excluded.stripe_account_id,business_type='company',updated_at=CURRENT_TIMESTAMP`).bind(providerRef,accountId).run();
@@ -4005,6 +4007,8 @@ async function handleProviderConnectStatus(request,env){
       details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(recipient_kind,recipient_ref))`).run();
+    const statusColumns=await env.DB.prepare("PRAGMA table_info(connect_recipients)").all();
+    if(!(statusColumns.results||[]).some(row=>row.name==="business_type"))await env.DB.prepare("ALTER TABLE connect_recipients ADD COLUMN business_type TEXT").run();
     const provider=await env.DB.prepare("SELECT provider_ref,connect_account_id FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
     const accountId=String(provider?.connect_account_id||"").trim();
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started"},200);
