@@ -10,7 +10,7 @@
 - Stripe processing fees remain FiiViu's cost and are recorded separately; they are not deducted from provider or partner shares.
 - Provider onboarding uses a Romanian company Express connected account.
 - QR partner onboarding supports `individual` and `company` connected-account business types.
-- Provider confirms the activity after its scheduled date/time. Only completed, undisputed allocations enter monthly payout processing.
+- Provider confirms the activity after its scheduled date/time. Only completed, undisputed allocations enter monthly payout processing. This is currently a provider self-confirmation; customer confirmation, attendance QR scanning, evidence upload and an admin dispute workflow are not yet implemented.
 - Monthly payout runner creates idempotent transfers from the original charge. Missing/unverified recipients remain unpaid and are retried in later monthly runs.
 - Partial refunds are allocated proportionally to provider, partner and FiiViu shares. If a recipient has already been paid, the corresponding transfer is reversed proportionally.
 - Disputes hold future payouts. A won dispute can restore payout eligibility; a lost dispute remains held and the platform bears the Stripe dispute debit.
@@ -34,7 +34,9 @@
 6. Test dispute creation, won and lost outcomes; verify the platform balance impact in Stripe test mode.
 7. Update and version the customer terms, provider agreement, affiliate agreement, cancellation/refund policy and privacy disclosures. Existing legal pages still describe the legacy 20/80 checkout and the 14-day affiliate hold.
 8. Obtain Romanian legal/accounting review for PSD2/commercial-agent structure, consumer disclosures, DAC7, VAT, supplier invoicing and RO e-Factura. Do not treat this implementation as a legal opinion.
-9. Review all production D1 and Stripe settings, reconcile legacy bookings, then explicitly authorize any production migration and deployment.
+9. Build and test customer/provider invoice generation, credit notes, VAT handling, RO e-Factura and DAC7 reporting; none of these are implemented by this branch.
+10. Add an admin reconciliation interface for payout batches, transfer failures, refunds, reversals, disputes and missing recipient onboarding.
+11. Review all production D1 and Stripe settings, reconcile legacy bookings, then explicitly authorize any production migration and deployment.
 
 ## Known product-policy point requiring written confirmation
 
