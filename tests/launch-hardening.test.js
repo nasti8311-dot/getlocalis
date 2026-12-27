@@ -1392,3 +1392,18 @@ test("provider content edits require admin approval while calendar-only changes 
   assert.ok(provider.includes("Calendarul a fost actualizat imediat"));
   assert.ok(migration.includes("ALTER TABLE offers ADD COLUMN pending_changes TEXT"));
 });
+
+
+test("Connect payouts require the verified account ID to match the allocation snapshot", () => {
+  const source = read("stripe-webhook.js");
+  assert.match(source, /const storedAccountId=recipient\.account/);
+  assert.match(source, /const accountId=String\(verified\?\.stripe_account_id\|\|""\)\.trim\(\)/);
+  assert.match(source, /storedAccountId&&storedAccountId!==accountId/);
+  assert.match(source, /Connect payout held because allocation and verified recipient account IDs differ/);
+});
+
+test("provider payout dashboard reports transfers net of reversals", () => {
+  const source = read("worker-entry.js");
+  assert.match(source, /SUM\(amount_cents-COALESCE\(reversed_amount_cents,0\)\)/);
+  assert.match(source, /status IN \('transferred','reversed'\)/);
+});
