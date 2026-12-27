@@ -141,6 +141,7 @@ export default {
     if (url.pathname.startsWith("/media/provider/") && request.method === "GET") return handleProviderImageRead(request, env);
     if (url.pathname === "/api/provider/experiences") return handleProviderExperiences(request, env);
     if (url.pathname === "/api/provider/overview") return handleProviderOverview(request, env);
+    if (url.pathname === "/api/provider/complete-booking") return handleProviderCompleteBooking(request, env);
     if (url.pathname === "/api/provider/connect-status") return handleProviderConnectStatus(request, env);
     if (url.pathname === "/api/provider/connect-onboarding") return handleProviderConnectOnboarding(request, env);
 
@@ -4064,6 +4065,39 @@ async function handleProviderConnectStatus(request,env){
   }catch(error){
     console.error("FiiViu provider Connect status failed",error);
     return json({error:error?.message||"Connect status lookup failed."},500);
+  }
+}
+
+async function handleProviderCompleteBooking(request,env){
+  if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
+  if(!env.DB)return json({error:"D1 database not configured"},500);
+  const providerRef=await providerRefFromSession(request,env);
+  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
+  try{
+    const body=await request.json().catch(()=>({}));
+    const bookingId=String(body.bookingId||body.booking_id||"").trim();
+    if(!/^FV-[A-F0-9]{12}$/.test(bookingId))return json({error:"Invalid booking ID"},400);
+    const booking=await env.DB.prepare("SELECT booking_id,provider_ref,status,payment_status,booking_date,booking_time,customer_language FROM bookings WHERE booking_id=? AND provider_ref=? LIMIT 1").bind(bookingId,providerRef).first();
+    if(!booking)return json({error:"Booking not found for this provider"},404);
+    if(String(booking.payment_status||"")!=="paid"||!["confirmed","completed"].includes(String(booking.status||"")))return json({error:"Only paid, confirmed bookings can be completed."},409);
+    const scheduled=parseBookingDateTime(booking.booking_date,booking.booking_time,booking.customer_language);
+    if(!scheduled||scheduled.getTime()>Date.now())return json({error:"Die Aktivität kann erst nach dem gebuchten Termin als durchgeführt bestätigt werden."},409);
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_completion_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,booking_id TEXT NOT NULL,event_key TEXT NOT NULL UNIQUE,
+      actor_type TEXT NOT NULL,actor_ref TEXT,outcome TEXT NOT NULL,evidence_ref TEXT,notes TEXT,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+    const allocation=await env.DB.prepare("SELECT id,refund_amount_cents,gross_amount_cents,payout_status FROM marketplace_payment_allocations WHERE booking_id=? LIMIT 1").bind(bookingId).first();
+    if(!allocation)return json({error:"Connect payment allocation is not available for this booking."},409);
+    await env.DB.prepare("INSERT OR IGNORE INTO marketplace_completion_events(booking_id,event_key,actor_type,actor_ref,outcome,notes) VALUES(?,?,'provider',?,'completed',?)")
+      .bind(bookingId,"provider-complete:"+bookingId,providerRef,String(body.notes||"").slice(0,500)).run();
+    await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='completed',completed_at=COALESCE(completed_at,CURRENT_TIMESTAMP),payout_status=CASE WHEN refund_amount_cents>=gross_amount_cents THEN 'refunded' ELSE 'eligible' END,updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND dispute_status='none'")
+      .bind(bookingId).run();
+    await env.DB.prepare("UPDATE bookings SET status='completed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed'").bind(bookingId).run();
+    const updated=await env.DB.prepare("SELECT completion_status,payout_status,completed_at FROM marketplace_payment_allocations WHERE booking_id=? LIMIT 1").bind(bookingId).first();
+    return json({success:true,booking_id:bookingId,allocation:updated},200);
+  }catch(error){
+    console.error("FiiViu provider activity completion failed",error);
+    return json({error:error?.message||"Activity completion could not be saved."},500);
   }
 }
 
