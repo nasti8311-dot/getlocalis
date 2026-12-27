@@ -1929,8 +1929,8 @@ export async function finalizePaidBooking(
         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
         ON CONFLICT(payment_intent_id) DO UPDATE SET
           booking_id=excluded.booking_id,
-          status='confirmed',
-          payment_status='paid',
+          status=CASE WHEN bookings.status IN ('cancelled','canceled','completed') THEN bookings.status ELSE 'confirmed' END,
+          payment_status=CASE WHEN bookings.payment_status IN ('refunded','partially_refunded','disputed') THEN bookings.payment_status ELSE 'paid' END,
           customer_name=excluded.customer_name,
           customer_email=excluded.customer_email,
           customer_phone=excluded.customer_phone,
