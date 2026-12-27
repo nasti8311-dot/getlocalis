@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "getlocalis-connect-preview",
+  "name": "getlocalis-preview",
   "main": "./secure-entry.js",
   "compatibility_date": "2026-09-14",
   "workers_dev": true,
@@ -27,6 +27,6 @@
   "vars": {
     "UNDER_CONSTRUCTION": "false",
     "STRIPE_MODE": "test",
-    "PUBLIC_APP_URL": "https://getlocalis-connect-preview.nasti8311.workers.dev"
+    "PUBLIC_APP_URL": "https://getlocalis-preview.nasti8311.workers.dev"
   }
 }
