@@ -1,4 +1,5 @@
 import { finalizePaidBooking } from "./worker-entry.js";
+import { allocateProportionalRefund } from "./marketplace-financials.js";
 const DEFAULT_TOLERANCE_SECONDS = 300;
 export { calculateSettlementReleaseAt, parseBookingDateTime };
 const PROVIDER_SHARE_PERCENT = 82.5;
@@ -151,19 +152,14 @@ async function applyRefundToMarketplaceAllocation(env,paymentIntentId){
   const gross=Number(allocation.gross_amount_cents||0);
   const refunded=Math.min(gross,Math.max(0,Number(refundRow?.refunded_cents||0)));
   if(!Number.isSafeInteger(gross)||gross<=0||!Number.isSafeInteger(refunded))throw new Error("Invalid refund amount for Connect allocation");
-  const shares=[
-    {key:"provider",amount:Number(allocation.provider_amount_cents||0)},
-    {key:"partner",amount:Number(allocation.partner_amount_cents||0)},
-    {key:"fiiviu",amount:Number(allocation.fiiviu_amount_cents||0)}
-  ];
-  const pieces=shares.map(part=>({key:part.key,amount:Math.floor(part.amount*refunded/gross),fraction:(part.amount*refunded/gross)%1}));
-  let centsLeft=refunded-pieces.reduce((sum,part)=>sum+part.amount,0);
-  pieces.sort((a,b)=>b.fraction-a.fraction);
-  for(let i=0;i<pieces.length&&centsLeft>0;i++,centsLeft--)pieces[i].amount++;
-  const refundMap=Object.fromEntries(pieces.map(part=>[part.key,part.amount]));
-  const providerRefund=refundMap.provider||0;
-  const partnerRefund=refundMap.partner||0;
-  const fiiviuRefund=refundMap.fiiviu||0;
+  const refundMap=allocateProportionalRefund({
+    provider:Number(allocation.provider_amount_cents||0),
+    partner:Number(allocation.partner_amount_cents||0),
+    fiiviu:Number(allocation.fiiviu_amount_cents||0)
+  },refunded);
+  const providerRefund=refundMap.provider;
+  const partnerRefund=refundMap.partner;
+  const fiiviuRefund=refundMap.fiiviu;
   await env.DB.prepare(`UPDATE marketplace_payment_allocations SET refund_amount_cents=?,
     provider_refund_cents=?,partner_refund_cents=?,fiiviu_refund_cents=?,
     payout_status=CASE WHEN ?>=gross_amount_cents THEN 'refunded' WHEN completion_status='completed' AND dispute_status IN ('none','won') THEN 'eligible' ELSE 'held' END,
