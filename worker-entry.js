@@ -317,11 +317,9 @@ export default {
           return json({error:"FiiViu checkout is currently restricted to Stripe test mode."},503);
         }
 
-        // This worker is called internally by marketplace-entry.js, which has
-        // already loaded the active experience/provider from D1 and calculated
-        // the exact total, 20% fee and 80% on-site balance. Validate that trusted
-        // server-to-server handoff; never accept a legacy/client-priced checkout.
-        if (String(data.paymentModel || "") !== "fiiviu_fee_20_direct_80") {
+        // This internal route accepts only the new full-value Connect checkout.
+        // The platform is the charge owner; provider/partner transfers happen later.
+        if (String(data.paymentModel || "") !== "connect_separate_charges_transfers_v1") {
           return json({error:"Unsupported payment model"},400);
         }
         const amount = Number(data.amount);
@@ -329,16 +327,18 @@ export default {
         const totalAmountCents = Number(data.totalAmountCents);
         const fiiviuFeeCents = Number(data.fiiviuFeeCents);
         const providerDueCents = Number(data.providerDueCents);
+        const partnerDueCents = Number(data.partnerDueCents || 0);
         const guests = Number(data.guests || 1);
         if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(totalAmountCents) ||
             !Number.isSafeInteger(fiiviuFeeCents) || !Number.isSafeInteger(providerDueCents) ||
-            amount < 50 || totalAmountCents < 250 || amount !== fiiviuFeeCents ||
-            totalAmountCents !== fiiviuFeeCents + providerDueCents ||
+            !Number.isSafeInteger(partnerDueCents) || amount !== totalAmountCents ||
+            amount < 50 || totalAmountCents !== fiiviuFeeCents + providerDueCents + partnerDueCents ||
             !Number.isSafeInteger(guests) || guests < 1 || guests > 50 ||
             !["eur","ron","usd","gbp"].includes(currency) ||
             !/^FV-[A-F0-9]{12}$/.test(String(data.bookingId || "")) ||
             !String(data.providerRef || "").trim() ||
-            !String(data.experienceId || "").trim()) {
+            !String(data.experienceId || "").trim() ||
+            !/^acct_[A-Za-z0-9]+$/.test(String(data.providerConnectAccountId || ""))) {
           return json({error:"Invalid server-calculated marketplace payment"},400);
         }
         if (!Number.isInteger(amount) || amount < 50) {
@@ -349,10 +349,11 @@ export default {
         params.set("amount",String(amount));
         params.set("currency",currency);
         params.set("metadata[fiiviu_checkout]","1");
-        params.set("metadata[payment_model]","fiiviu_fee_20_direct_80");
+        params.set("metadata[payment_model]","connect_separate_charges_transfers_v1");
         params.set("metadata[total_amount_cents]",String(totalAmountCents));
         params.set("metadata[fiiviu_fee_cents]",String(fiiviuFeeCents));
         params.set("metadata[provider_due_cents]",String(providerDueCents));
+        params.set("metadata[partner_due_cents]",String(partnerDueCents));
         params.set("metadata[provider_ref]",String(data.providerRef||""));
         params.set("metadata[booking_id]",String(data.bookingId||""));
         params.set("metadata[tour_name]",String(data.tourName||data.experienceName||""));
