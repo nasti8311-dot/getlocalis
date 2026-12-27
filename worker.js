@@ -353,6 +353,79 @@ if (url.pathname === "/api/offers") {
       return new Response(JSON.stringify({success:true}),{status:200,headers:{"Content-Type":"application/json",...corsHeaders,"Set-Cookie":partnerSessionCookie("",0)}});
     }
 
+    if (url.pathname === "/api/partner/connect-onboarding") {
+      if(request.method!=="POST")return json({error:"Method Not Allowed"},405,corsHeaders);
+      if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503,corsHeaders);
+      if(!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_"))return json({error:"Connect onboarding is restricted to Stripe test mode."},503,corsHeaders);
+      try{
+        const partnerRef=await authenticatePartner(request,env);
+        if(!partnerRef)return json({error:"Unauthorized"},401,corsHeaders);
+        const body=await request.json().catch(()=>({}));
+        const businessType=String(body.businessType||"").trim().toLowerCase();
+        if(!["individual","company"].includes(businessType))return json({error:"Alege dacă parteneriatul este pe persoană fizică sau pe firmă."},400,corsHeaders);
+        await ensurePartnersTable(env);
+        await env.DB.prepare(`CREATE TABLE IF NOT EXISTS connect_recipients (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,
+          stripe_account_id TEXT UNIQUE,business_type TEXT,onboarding_status TEXT NOT NULL DEFAULT 'not_started',
+          charges_enabled INTEGER NOT NULL DEFAULT 0,payouts_enabled INTEGER NOT NULL DEFAULT 0,
+          details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
+          created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(recipient_kind,recipient_ref))`).run();
+        const cols=await env.DB.prepare("PRAGMA table_info(connect_recipients)").all();
+        if(!(cols.results||[]).some(row=>row.name==="business_type"))await env.DB.prepare("ALTER TABLE connect_recipients ADD COLUMN business_type TEXT").run();
+        const partner=await env.DB.prepare("SELECT partner_ref,name,contact_email,active FROM partners WHERE partner_ref=? LIMIT 1").bind(partnerRef).first();
+        if(!partner||Number(partner.active)!==1)return json({error:"Partner not found."},404,corsHeaders);
+        let recipient=await env.DB.prepare("SELECT stripe_account_id,business_type FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1").bind(partnerRef).first();
+        let accountId=String(recipient?.stripe_account_id||"").trim();
+        if(accountId&&String(recipient?.business_type||"")!==businessType)return json({error:"Pentru schimbarea tipului juridic este necesară verificarea manuală FiiViu."},409,corsHeaders);
+        if(!/^acct_[A-Za-z0-9]+$/.test(accountId)){
+          const params=new URLSearchParams();
+          params.set("type","express");params.set("country","RO");params.set("business_type",businessType);
+          params.set("email",String(partner.contact_email||"").trim());
+          params.set("capabilities[transfers][requested]","true");
+          params.set("business_profile[product_description]","QR referral partner for local leisure experiences");
+          params.set("metadata[fiiviu_partner_ref]",partnerRef);params.set("metadata[fiiviu_platform]","fiiviu");
+          const response=await fetch("https://api.stripe.com/v1/accounts",{method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"fiiviu-connect-partner-"+partnerRef},body:params});
+          const account=await response.json();if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account creation failed.");
+          accountId=String(account.id||"");if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe did not return a valid connected account ID.");
+        }
+        await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status)
+          VALUES('partner',?,?,?,'pending')
+          ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET stripe_account_id=excluded.stripe_account_id,
+          business_type=excluded.business_type,updated_at=CURRENT_TIMESTAMP`).bind(partnerRef,accountId,businessType).run();
+        const base=String(env.PUBLIC_APP_URL||"https://fiiviu.ro").replace(/\/$/,"");
+        const params=new URLSearchParams();params.set("account",accountId);
+        params.set("refresh_url",base+"/partner.html?connect=refresh");
+        params.set("return_url",base+"/partner.html?connect=return");params.set("type","account_onboarding");
+        const response=await fetch("https://api.stripe.com/v1/account_links",{method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded"},body:params});
+        const link=await response.json();if(!response.ok)throw new Error(link?.error?.message||"Stripe onboarding link could not be created.");
+        return json({success:true,url:link.url,account_id:accountId},200,corsHeaders);
+      }catch(error){return json({error:error?.message||"Connect onboarding failed."},500,corsHeaders)}
+    }
+
+    if (url.pathname === "/api/partner/connect-status") {
+      if(request.method!=="GET")return json({error:"Method Not Allowed"},405,corsHeaders);
+      if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503,corsHeaders);
+      if(!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_"))return json({error:"Connect status is restricted to Stripe test mode."},503,corsHeaders);
+      try{
+        const partnerRef=await authenticatePartner(request,env);
+        if(!partnerRef)return json({error:"Unauthorized"},401,corsHeaders);
+        const recipient=await env.DB.prepare("SELECT stripe_account_id,business_type FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1").bind(partnerRef).first();
+        const accountId=String(recipient?.stripe_account_id||"").trim();
+        if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started"},200,corsHeaders);
+        const response=await fetch("https://api.stripe.com/v1/accounts/"+encodeURIComponent(accountId),{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});
+        const account=await response.json();if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account lookup failed.");
+        const status=account.payouts_enabled?"verified":(account.details_submitted?"pending":"restricted");
+        await env.DB.prepare(`UPDATE connect_recipients SET onboarding_status=?,charges_enabled=?,payouts_enabled=?,
+          details_submitted=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
+          WHERE recipient_kind='partner' AND recipient_ref=?`).bind(status,account.charges_enabled?1:0,account.payouts_enabled?1:0,
+          account.details_submitted?1:0,JSON.stringify(account.requirements||{}),partnerRef).run();
+        return json({connected:true,business_type:recipient.business_type,account_id:accountId,onboarding_status:status,
+          charges_enabled:!!account.charges_enabled,payouts_enabled:!!account.payouts_enabled,
+          details_submitted:!!account.details_submitted,requirements:account.requirements||{}},200,corsHeaders);
+      }catch(error){return json({error:error?.message||"Connect status lookup failed."},500,corsHeaders)}
+    }
+
     if (url.pathname === "/api/partner-stats") {
       if(request.method!=="GET")return json({error:"Method Not Allowed"},405,corsHeaders);
       try{
