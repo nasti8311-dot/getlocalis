@@ -392,6 +392,22 @@ test("legacy direct 20/80 bookings retain their historical model", () => {
   assert.match(webhook, /directProviderPayment/);
 });
 
+test("Connect payouts remain test-only, completion-gated, and monthly", () => {
+  const provider = read("worker-entry.js");
+  const partner = read("worker.js");
+  const webhook = read("stripe-webhook.js");
+  const secure = read("secure-entry.js");
+  const wrangler = read("wrangler.jsonc");
+  assert.match(provider, /Connect onboarding is restricted to Stripe test mode/);
+  assert.match(partner, /Connect onboarding is restricted to Stripe test mode/);
+  assert.match(webhook, /Connect payout runner is restricted to Stripe test mode/);
+  assert.match(webhook, /completion_status='completed'/);
+  assert.match(webhook, /dispute_status IN \('none','won'\)/);
+  assert.match(secure, /runMonthlyConnectPayouts\(env\)/);
+  assert.match(wrangler, /0 5 1 \* \*/);
+  assert.match(provider, /provider-complete:/);
+});
+
 test("direct provider payment migration preserves legacy amount semantics", () => {
   const migration = read("migrations/012_fiiviu_direct_provider_payment.sql");
   for (const column of ["total_amount_cents","fiiviu_fee_cents","provider_due_cents","payment_model","cancellation_reason","provider_ref"]) {
