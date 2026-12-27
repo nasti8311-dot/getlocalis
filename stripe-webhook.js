@@ -117,7 +117,11 @@ async function recordMarketplaceDisputeEvent(env,event){
       : "held";
     await env.DB.prepare("UPDATE marketplace_payment_allocations SET dispute_status=?,payout_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .bind(status,payoutStatus,allocation.id).run();
-    await env.DB.prepare("UPDATE bookings SET payment_status='disputed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND payment_status='paid'").bind(allocation.booking_id).run();
+    if(status==="open"){
+      await env.DB.prepare("UPDATE bookings SET payment_status='disputed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND payment_status='paid'").bind(allocation.booking_id).run();
+    }else if(status==="won"){
+      await env.DB.prepare("UPDATE bookings SET payment_status='paid',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND payment_status='disputed'").bind(allocation.booking_id).run();
+    }
   }
 }
 
