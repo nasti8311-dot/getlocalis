@@ -26,16 +26,13 @@
 
 ## Isolated preview deployment
 
-A manual-only deployment workflow is available at `.github/workflows/deploy-connect-preview.yml`. It deploys only the dedicated Worker profile `getlocalis-connect-preview` to its `workers.dev` hostname; it does not configure a custom route and does not deploy the production Worker.
+The manual-only workflow `.github/workflows/deploy-connect-preview.yml` reuses the repository's existing `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets. It does not require new GitHub secrets.
 
-Before running it, add these repository Actions secrets using a dedicated Cloudflare API token scoped to Worker deployment and a separate Stripe test-mode webhook endpoint:
+To avoid creating another Stripe secret, the workflow reuses the existing `STRIPE_SECRET_KEY` secret binding on the already deployed `getlocalis-preview` Worker. It confirms only that the binding exists; it never reads or prints the value. The deployment repoints that preview Worker to the isolated Connect D1 database and preview R2 bucket. Its previous D1 database remains untouched. No `fiiviu.ro` route, production D1/R2 binding, production email binding, or cron trigger is configured.
 
-- `CLOUDFLARE_CONNECT_PREVIEW_API_TOKEN`
-- `CLOUDFLARE_CONNECT_PREVIEW_ACCOUNT_ID`
-- `FIIVIU_CONNECT_PREVIEW_STRIPE_SECRET_KEY` (must start with `sk_test_`)
-- `FIIVIU_CONNECT_PREVIEW_STRIPE_WEBHOOK_SECRET` (must start with `whsec_`)
+The existing preview Worker currently has no `STRIPE_WEBHOOK_SECRET` binding. Therefore the preview deployment can be prepared, but end-to-end webhook verification is not complete until a dedicated Stripe test webhook endpoint is created and its signing secret is added directly as a Cloudflare Worker secret. Do not copy production secrets or paste secret values into GitHub issues, commits, or chat.
 
-The workflow fails closed if any secret is missing or the Stripe key/webhook secret has the wrong prefix. It deploys the isolated D1/R2 bindings from `wrangler.connect-preview.jsonc`; it does not add the production `fiiviu.ro` route, production D1/R2 bindings, production email binding, or scheduled payout cron. The test Worker remains isolated from production. Configure the Stripe test webhook destination to `https://getlocalis-connect-preview.nasti8311.workers.dev/api/stripe/webhook` and subscribe only to the event types handled by this implementation.
+Preview hostname: `https://getlocalis-preview.nasti8311.workers.dev`
 
 ## Required before any production rollout
 
