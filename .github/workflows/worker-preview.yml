@@ -44,6 +44,9 @@ jobs:
       - name: Validate Wrangler Worker bundle (dry run only)
         run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-preview-dry-run
 
+      - name: Validate isolated Connect preview Worker bundle (dry run only)
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.connect-preview.jsonc --outdir=.wrangler-connect-preview-dry-run
+
       - name: Confirm this workflow cannot deploy
         shell: bash
         run: |
