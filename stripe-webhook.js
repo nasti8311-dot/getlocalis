@@ -145,7 +145,7 @@ async function recordRefundEvent(env,event){
 }
 async function syncChargeRefunds(env,chargeId){let startingAfter="",paymentIntentId="",pages=0;while(pages<20){const params=new URLSearchParams({charge:chargeId,limit:"100"});if(startingAfter)params.set("starting_after",startingAfter);const response=await fetch(`https://api.stripe.com/v1/refunds?${params.toString()}`,{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});const data=await response.json();if(!response.ok)throw new Error(data?.error?.message||"Stripe refund reconciliation failed");for(const refund of data.data||[]){const refundPaymentIntentId=String(refund.payment_intent||"").trim();if(refundPaymentIntentId)paymentIntentId=refundPaymentIntentId;if(!refund.id||!refundPaymentIntentId||!Number.isInteger(Number(refund.amount))||Number(refund.amount)<=0)continue;await env.DB.prepare(`INSERT INTO stripe_refund_events (refund_id,payment_intent_id,charge_id,amount,status,event_type,created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(refund_id) DO UPDATE SET payment_intent_id=excluded.payment_intent_id,charge_id=excluded.charge_id,amount=excluded.amount,status=excluded.status,event_type=excluded.event_type`).bind(String(refund.id),refundPaymentIntentId,chargeId,Number(refund.amount),String(refund.status||"").trim(),"refund.reconciled").run();}if(!data.has_more||!data.data?.length)break;startingAfter=String(data.data[data.data.length-1].id||"");if(!startingAfter)break;pages++;}if(paymentIntentId){await applyRefundToSettlement(env,paymentIntentId);await applyRefundToMarketplaceAllocation(env,paymentIntentId);}}
 async function applyRefundToMarketplaceAllocation(env,paymentIntentId){
-  const allocation=await env.DB.prepare("SELECT id,gross_amount_cents,provider_amount_cents,partner_amount_cents,fiiviu_amount_cents,payout_status FROM marketplace_payment_allocations WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first();
+  const allocation=await env.DB.prepare("SELECT id,gross_amount_cents,provider_amount_cents,partner_amount_cents,fiiviu_amount_cents,payout_status,completion_status,dispute_status FROM marketplace_payment_allocations WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first();
   if(!allocation)return;
   const refundRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS refunded_cents FROM stripe_refund_events WHERE payment_intent_id=? AND status='succeeded'").bind(paymentIntentId).first();
   const gross=Number(allocation.gross_amount_cents||0);
@@ -166,7 +166,7 @@ async function applyRefundToMarketplaceAllocation(env,paymentIntentId){
   const fiiviuRefund=refundMap.fiiviu||0;
   await env.DB.prepare(`UPDATE marketplace_payment_allocations SET refund_amount_cents=?,
     provider_refund_cents=?,partner_refund_cents=?,fiiviu_refund_cents=?,
-    payout_status=CASE WHEN ?>=gross_amount_cents THEN 'refunded' ELSE 'held' END,
+    payout_status=CASE WHEN ?>=gross_amount_cents THEN 'refunded' WHEN completion_status='completed' AND dispute_status IN ('none','won') THEN 'eligible' ELSE 'held' END,
     updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(refunded,providerRefund,partnerRefund,fiiviuRefund,refunded,allocation.id).run();
   await env.DB.prepare("UPDATE bookings SET payment_status=CASE WHEN ?>=total_amount_cents THEN 'refunded' WHEN ?>0 THEN 'partially_refunded' ELSE 'paid' END,updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?")
     .bind(refunded,refunded,paymentIntentId).run();
@@ -393,7 +393,7 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
     VALUES(?,?,?,'mixed','processing')`).bind(batchKey,dateOnly(periodStart),dateOnly(periodEnd)).run();
   const batch=await env.DB.prepare("SELECT id FROM marketplace_payout_batches WHERE batch_key=? LIMIT 1").bind(batchKey).first();
   const rows=await env.DB.prepare(`SELECT * FROM marketplace_payment_allocations
-    WHERE completion_status='completed' AND dispute_status='none'
+    WHERE completion_status='completed' AND dispute_status IN ('none','won')
       AND payout_status IN ('eligible','partially_transferred')
       AND booking_date IS NOT NULL AND booking_date<=?
       AND refund_amount_cents<gross_amount_cents
@@ -418,7 +418,7 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
         (batch_id,allocation_id,recipient_kind,recipient_ref,destination_account_id,amount_cents,currency,idempotency_key,status)
         VALUES(?,?,?,?,?,?,?,?, 'pending')`).bind(batch.id,allocation.id,recipient.kind,recipient.ref,accountId,amount,String(allocation.currency||"eur"),idempotencyKey).run();
       const item=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE allocation_id=? AND recipient_kind=? LIMIT 1").bind(allocation.id,recipient.kind).first();
-      if(String(item?.status)==="transferred"){allocationTransferred++;continue;}
+      if(["transferred","reversed"].includes(String(item?.status||""))){allocationTransferred++;continue;}
       if(!allocation.charge_id){failed++;allocationPending++;continue;}
       processed++;
       try{
@@ -451,7 +451,7 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
     await env.DB.prepare("UPDATE marketplace_payment_allocations SET payout_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .bind(complete?"transferred":partial?"partially_transferred":"eligible",allocation.id).run();
   }
-  const status=failed>0?"partially_failed":"completed";
+  const status=(failed>0||skipped>0)?"partially_failed":"completed";
   await env.DB.prepare("UPDATE marketplace_payout_batches SET status=?,total_amount_cents=?,processed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
     .bind(status,total,batch.id).run();
   return {period_start:dateOnly(periodStart),period_end:dateOnly(periodEnd),processed,transferred,failed,skipped,total_amount_cents:total};
