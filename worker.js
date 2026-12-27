@@ -415,13 +415,14 @@ if (url.pathname === "/api/offers") {
         if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started"},200,corsHeaders);
         const response=await fetch("https://api.stripe.com/v1/accounts/"+encodeURIComponent(accountId),{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});
         const account=await response.json();if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account lookup failed.");
-        const status=account.payouts_enabled?"verified":(account.details_submitted?"pending":"restricted");
+        const transfersActive=String(account.capabilities?.transfers||"")==="active";
+        const status=account.payouts_enabled&&transfersActive?"verified":(account.details_submitted?"pending":"restricted");
         await env.DB.prepare(`UPDATE connect_recipients SET onboarding_status=?,charges_enabled=?,payouts_enabled=?,
           details_submitted=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
           WHERE recipient_kind='partner' AND recipient_ref=?`).bind(status,account.charges_enabled?1:0,account.payouts_enabled?1:0,
           account.details_submitted?1:0,JSON.stringify(account.requirements||{}),partnerRef).run();
         return json({connected:true,business_type:recipient.business_type,account_id:accountId,onboarding_status:status,
-          charges_enabled:!!account.charges_enabled,payouts_enabled:!!account.payouts_enabled,
+          charges_enabled:!!account.charges_enabled,payouts_enabled:!!account.payouts_enabled,transfers_enabled:transfersActive,
           details_submitted:!!account.details_submitted,requirements:account.requirements||{}},200,corsHeaders);
       }catch(error){return json({error:error?.message||"Connect status lookup failed."},500,corsHeaders)}
     }
