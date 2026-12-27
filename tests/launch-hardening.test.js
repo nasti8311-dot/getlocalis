@@ -1423,3 +1423,11 @@ test("Connect allocation reconciles refunds even when Stripe webhooks arrive out
   assert.match(block, /const chargeId=String\(paymentIntent\?\.latest_charge\|\|""\)\.trim\(\)/);
   assert.match(block, /if\(chargeId\)await syncChargeRefunds\(env,chargeId\)/);
 });
+
+
+test("marketplace checkout requires the provider Connect account to match the verified recipient", () => {
+  const source = read("marketplace-entry.js");
+  assert.match(source, /SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients/);
+  assert.match(source, /const verifiedProviderAccount=String\(connectRecipient\?\.stripe_account_id\|\|""\)\.trim\(\)/);
+  assert.match(source, /verifiedProviderAccount!==validProviderAccount/);
+});
