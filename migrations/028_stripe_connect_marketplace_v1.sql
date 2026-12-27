@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS marketplace_payout_items (
   amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
   currency TEXT NOT NULL,
   transfer_id TEXT UNIQUE,
+  reversed_amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (reversed_amount_cents >= 0),
   idempotency_key TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending','processing','transferred','failed','reversed')),
