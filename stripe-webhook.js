@@ -299,6 +299,100 @@ export async function releaseDueProviderSettlements(env){
   }
   return {processed,transferred,tested};
 }
+export async function runMonthlyConnectPayouts(env,now=new Date()){
+  if(!env.DB||!env.STRIPE_SECRET_KEY)return {processed:0,transferred:0,failed:0,skipped:0};
+  if(!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_"))throw new Error("Connect payout runner is restricted to Stripe test mode.");
+  const periodEnd=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),0));
+  const periodStart=new Date(Date.UTC(periodEnd.getUTCFullYear(),periodEnd.getUTCMonth(),1));
+  const dateOnly=value=>value.toISOString().slice(0,10);
+  const batchKey="connect-monthly-"+dateOnly(periodEnd).slice(0,7);
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS connect_recipients (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,
+    stripe_account_id TEXT UNIQUE,onboarding_status TEXT NOT NULL DEFAULT 'not_started',
+    charges_enabled INTEGER NOT NULL DEFAULT 0,payouts_enabled INTEGER NOT NULL DEFAULT 0,
+    details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(recipient_kind,recipient_ref))`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_payout_batches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,batch_key TEXT NOT NULL UNIQUE,period_start TEXT NOT NULL,
+    period_end TEXT NOT NULL,currency TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',
+    total_amount_cents INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    processed_at TEXT,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_payout_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,batch_id INTEGER NOT NULL,allocation_id INTEGER NOT NULL,
+    recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,destination_account_id TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL,currency TEXT NOT NULL,transfer_id TEXT UNIQUE,
+    idempotency_key TEXT NOT NULL UNIQUE,status TEXT NOT NULL DEFAULT 'pending',
+    error_message TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(allocation_id,recipient_kind))`).run();
+  await env.DB.prepare(`INSERT OR IGNORE INTO marketplace_payout_batches(batch_key,period_start,period_end,currency,status)
+    VALUES(?,?,?,'mixed','processing')`).bind(batchKey,dateOnly(periodStart),dateOnly(periodEnd)).run();
+  const batch=await env.DB.prepare("SELECT id FROM marketplace_payout_batches WHERE batch_key=? LIMIT 1").bind(batchKey).first();
+  const rows=await env.DB.prepare(`SELECT * FROM marketplace_payment_allocations
+    WHERE completion_status='completed' AND dispute_status='none'
+      AND payout_status IN ('eligible','partially_transferred')
+      AND booking_date IS NOT NULL AND booking_date<=?
+      AND refund_amount_cents<gross_amount_cents
+    ORDER BY booking_date ASC,id ASC LIMIT 500`).bind(dateOnly(periodEnd)).all();
+  let processed=0,transferred=0,failed=0,skipped=0,total=0;
+  for(const allocation of rows.results||[]){
+    const recipients=[
+      {kind:"provider",ref:String(allocation.provider_ref||""),account:String(allocation.provider_connect_account_id||""),gross:Number(allocation.provider_amount_cents||0),refund:Number(allocation.provider_refund_cents||0)},
+      {kind:"partner",ref:String(allocation.partner_ref||""),account:String(allocation.partner_connect_account_id||""),gross:Number(allocation.partner_amount_cents||0),refund:Number(allocation.partner_refund_cents||0)}
+    ].filter(r=>r.ref&&r.gross>r.refund);
+    let allocationTransferred=0,allocationPending=0;
+    for(const recipient of recipients){
+      const amount=recipient.gross-recipient.refund;
+      let accountId=recipient.account;
+      const verified=await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
+      if(!/^acct_[A-Za-z0-9]+$/.test(accountId))accountId=String(verified?.stripe_account_id||"");
+      if(!/^acct_[A-Za-z0-9]+$/.test(accountId)||Number(verified?.payouts_enabled)!==1||String(verified?.onboarding_status)!=="verified"){
+        skipped++;allocationPending++;continue;
+      }
+      const idempotencyKey="fiiviu-connect-"+recipient.kind+"-"+String(allocation.payment_intent_id);
+      await env.DB.prepare(`INSERT OR IGNORE INTO marketplace_payout_items
+        (batch_id,allocation_id,recipient_kind,recipient_ref,destination_account_id,amount_cents,currency,idempotency_key,status)
+        VALUES(?,?,?,?,?,?,?,?, 'pending')`).bind(batch.id,allocation.id,recipient.kind,recipient.ref,accountId,amount,String(allocation.currency||"eur"),idempotencyKey).run();
+      const item=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE allocation_id=? AND recipient_kind=? LIMIT 1").bind(allocation.id,recipient.kind).first();
+      if(String(item?.status)==="transferred"){allocationTransferred++;continue;}
+      if(!allocation.charge_id){failed++;allocationPending++;continue;}
+      processed++;
+      try{
+        const params=new URLSearchParams();
+        params.set("amount",String(amount));
+        params.set("currency",String(allocation.currency||"eur").toLowerCase());
+        params.set("destination",accountId);
+        params.set("source_transaction",String(allocation.charge_id));
+        params.set("metadata[booking_id]",String(allocation.booking_id));
+        params.set("metadata[payment_intent_id]",String(allocation.payment_intent_id));
+        params.set("metadata[recipient_kind]",recipient.kind);
+        params.set("metadata[recipient_ref]",recipient.ref);
+        params.set("metadata[payment_model]","connect_separate_charges_transfers_v1");
+        const response=await fetch("https://api.stripe.com/v1/transfers",{
+          method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":idempotencyKey},body:params
+        });
+        const result=await response.json();
+        if(!response.ok)throw new Error(result?.error?.message||"Stripe transfer failed");
+        await env.DB.prepare("UPDATE marketplace_payout_items SET transfer_id=?,status='transferred',error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(String(result.id),item.id).run();
+        allocationTransferred++;transferred++;total+=amount;
+      }catch(error){
+        failed++;allocationPending++;
+        await env.DB.prepare("UPDATE marketplace_payout_items SET status='failed',error_message=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(String(error?.message||error).slice(0,1000),item.id).run();
+        console.error("FiiViu Connect monthly transfer failed",allocation.booking_id,recipient.kind,error);
+      }
+    }
+    const requiredRecipients=recipients.length;
+    const complete=requiredRecipients>0&&allocationTransferred===requiredRecipients&&allocationPending===0;
+    const partial=allocationTransferred>0&&!complete;
+    await env.DB.prepare("UPDATE marketplace_payment_allocations SET payout_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(complete?"transferred":partial?"partially_transferred":"eligible",allocation.id).run();
+  }
+  const status=failed>0?"partially_failed":"completed";
+  await env.DB.prepare("UPDATE marketplace_payout_batches SET status=?,total_amount_cents=?,processed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+    .bind(status,total,batch.id).run();
+  return {period_start:dateOnly(periodStart),period_end:dateOnly(periodEnd),processed,transferred,failed,skipped,total_amount_cents:total};
+}
+
 async function stripeGetPaymentIntent(env,id){const response=await fetch("https://api.stripe.com/v1/payment_intents/"+encodeURIComponent(id),{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});const data=await response.json();if(!response.ok)throw new Error(data?.error?.message||"PaymentIntent lookup failed");return data;}
 function calculateSettlementReleaseAt(dateValue,timeValue){const start=parseBookingDateTime(dateValue,timeValue);if(!start)return null;return start.toISOString().replace("T"," ").replace("Z","");}
 function parseBookingDateTime(dateValue,timeValue){let date=String(dateValue||"").trim(),time=String(timeValue||"").trim();if(/^\d{2}\.\d{2}\.\d{4}$/.test(date)){const p=date.split(".");date=p[2]+"-"+p[1]+"-"+p[0];}if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{1,2}:\d{2}$/.test(time))return null;const [h,m]=time.padStart(5,"0").split(":").map(Number);const guess=Date.UTC(Number(date.slice(0,4)),Number(date.slice(5,7))-1,Number(date.slice(8,10)),h,m);const parts=new Intl.DateTimeFormat("en-US",{timeZone:BOOKING_TIME_ZONE,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date(guess));const v=Object.fromEntries(parts.map(p=>[p.type,p.value]));const offset=Date.UTC(Number(v.year),Number(v.month)-1,Number(v.day),Number(v.hour),Number(v.minute),Number(v.second))-guess;return new Date(guess-offset);}
