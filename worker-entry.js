@@ -4107,7 +4107,7 @@ async function handleProviderOverview(request,env){
       .reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
     const pendingCents=allocations.filter(r=>r.completion_status!=="completed"&&r.payout_status!=="refunded")
       .reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
-    const payoutRows=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM marketplace_payout_items WHERE recipient_kind='provider' AND recipient_ref=? AND status='transferred'").bind(providerRef).first().catch(()=>null);
+    const payoutRows=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents-COALESCE(reversed_amount_cents,0)),0) AS total FROM marketplace_payout_items WHERE recipient_kind='provider' AND recipient_ref=? AND status IN ('transferred','reversed')").bind(providerRef).first().catch(()=>null);
     const paidOutCents=Number(payoutRows?.total||0);
     const today=new Date().toISOString().slice(0,10);
     const upcoming=all.filter(r=>String(r.booking_date||"")>=today&&r.status==="confirmed");
