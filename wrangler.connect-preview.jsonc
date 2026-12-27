@@ -24,6 +24,9 @@
       "bucket_name": "fiiviu-provider-images-preview"
     }
   ],
+  "secrets": {
+    "required": ["STRIPE_SECRET_KEY"]
+  },
   "vars": {
     "UNDER_CONSTRUCTION": "false",
     "STRIPE_MODE": "test",
