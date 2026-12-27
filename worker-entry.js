@@ -4049,7 +4049,8 @@ async function handleProviderConnectStatus(request,env){
     const response=await fetch("https://api.stripe.com/v1/accounts/"+encodeURIComponent(accountId),{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});
     const account=await response.json();
     if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account lookup failed.");
-    const status=account.payouts_enabled?"verified":(account.details_submitted?"pending":"restricted");
+    const transfersActive=String(account.capabilities?.transfers||"")==="active";
+    const status=account.payouts_enabled&&transfersActive?"verified":(account.details_submitted?"pending":"restricted");
     await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,onboarding_status,
       charges_enabled,payouts_enabled,details_submitted,requirements_json,last_synced_at)
       VALUES('provider',?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
@@ -4060,7 +4061,7 @@ async function handleProviderConnectStatus(request,env){
       .bind(providerRef,accountId,status,account.charges_enabled?1:0,account.payouts_enabled?1:0,
         account.details_submitted?1:0,JSON.stringify(account.requirements||{})).run();
     return json({connected:true,account_id:accountId,onboarding_status:status,
-      charges_enabled:!!account.charges_enabled,payouts_enabled:!!account.payouts_enabled,
+      charges_enabled:!!account.charges_enabled,payouts_enabled:!!account.payouts_enabled,transfers_enabled:transfersActive,
       details_submitted:!!account.details_submitted,requirements:account.requirements||{}},200);
   }catch(error){
     console.error("FiiViu provider Connect status failed",error);
