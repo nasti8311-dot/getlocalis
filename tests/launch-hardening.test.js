@@ -35,7 +35,7 @@ test("settlement creation keeps existing rows pending and release-dated", () => 
 test("booking cancellation is race-protected and idempotent", () => {
   const source = read("worker-entry.js");
   assert.match(source, /status\s*=\s*['"]cancellation_processing['"]/);
-  assert.match(source, /status\s*=\s*['"]confirmed['"]\s+AND\s+payment_status\s*=\s*['"]paid['"]/);
+  assert.match(source, /status\s*=\s*['"]confirmed['"]\s+AND\s+payment_status\s+IN\s*\(['"]paid['"],\s*['"]partially_refunded['"]\)/);
   assert.match(source, /fiiviu-cancel-/);
   assert.match(source, /status\s*=\s*['"]cancelled['"],\s*payment_status\s*=\s*['"]refunded['"]/);
   assert.match(source, /status\s*=\s*['"]confirmed['"]/);
@@ -101,18 +101,19 @@ test("launch paths do not mutate D1 schema at request time", () => {
 });
 
 
-test("20/80 checkout prices the experience in the marketplace layer and validates the handoff", () => {
+test("full-value Connect checkout prices the experience in the marketplace layer and validates the handoff", () => {
   const marketplace = read("marketplace-entry.js");
   const worker = read("worker-entry.js");
   assert.match(marketplace, /const totalAmount=unitPrice\*guests/);
-  assert.match(marketplace, /const fiiviuFeeAmount=Math\.round\(totalAmount\*0\.20\)/);
-  assert.match(marketplace, /body\.amount=fiiviuFeeAmount/);
+  assert.match(marketplace, /calculateMarketplaceShares\(totalAmount,!!partnerRef\)/);
+  assert.match(marketplace, /body\.amount=totalAmount/);
   assert.match(marketplace, /body\.totalAmountCents=totalAmount/);
-  assert.match(marketplace, /body\.paymentModel="fiiviu_fee_20_direct_80"/);
+  assert.match(marketplace, /body\.paymentModel="connect_separate_charges_transfers_v1"/);
   assert.match(worker, /Unsupported payment model/);
-  assert.match(worker, /amount !== fiiviuFeeCents/);
-  assert.match(worker, /totalAmountCents !== fiiviuFeeCents \+ providerDueCents/);
+  assert.match(worker, /amount !== totalAmountCents/);
+  assert.match(worker, /totalAmountCents !== fiiviuFeeCents \+ providerDueCents \+ partnerDueCents/);
   assert.match(worker, /\["eur","ron","usd","gbp"\]\.includes\(currency\)/);
+  assert.match(worker, /connect_separate_charges_transfers_v1/);
   assert.doesNotMatch(worker, /SELECT o\.id,o\.provider_ref,o\.title,o\.price_cents,o\.currency/);
   assert.match(marketplace, /Ein gültiges Buchungsdatum und eine gültige Uhrzeit sind erforderlich/);
 });
@@ -789,7 +790,7 @@ test("marketplace checkout derives the payable amount from the server catalog", 
   const source = read("marketplace-entry.js");
   assert.match(source, /const unitPrice=Number\(experience\.price_cents\)/);
   assert.match(source, /const totalAmount=unitPrice\*guests/);
-  assert.match(source, /body\.amount=fiiviuFeeAmount/);
+  assert.match(source, /body\.amount=totalAmount/);
   assert.doesNotMatch(source, /body\.amount=Number\(body\.amount/);
 });
 
