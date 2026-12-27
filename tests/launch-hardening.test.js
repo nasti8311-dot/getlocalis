@@ -32,6 +32,12 @@ test("settlement creation keeps existing rows pending and release-dated", () => 
   );
 });
 
+test("duplicate payment finalization never resurrects cancelled or refunded bookings", () => {
+  const source = read("worker-entry.js");
+  assert.match(source, /status=CASE WHEN bookings\.status IN \('cancelled','canceled','completed'\) THEN bookings\.status ELSE 'confirmed' END/);
+  assert.match(source, /payment_status=CASE WHEN bookings\.payment_status IN \('refunded','partially_refunded','disputed'\) THEN bookings\.payment_status ELSE 'paid' END/);
+});
+
 test("booking cancellation is race-protected and idempotent", () => {
   const source = read("worker-entry.js");
   assert.match(source, /status\s*=\s*['"]cancellation_processing['"]/);
