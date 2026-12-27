@@ -1,7 +1,7 @@
 // Trigger production deployment for the public catalog cleanup.
 import marketplaceWorker from "./marketplace-entry.js";
 import adminWorker from "./worker-entry.js";
-import { handleStripeWebhook, releaseDueProviderSettlements } from "./stripe-webhook.js";
+import { handleStripeWebhook, releaseDueProviderSettlements, runMonthlyConnectPayouts } from "./stripe-webhook.js";
 
 function getAdminCors(request, env) {
   const origin = String(request.headers.get("Origin") || "").trim();
@@ -199,7 +199,10 @@ function applyApiSecurityHeaders(response, request, env, restrictCors = false) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    try { await releaseDueProviderSettlements(env); } catch (error) { console.error("FiiViu settlement cron failed", error); }
+    try { await releaseDueProviderSettlements(env); } catch (error) { console.error("FiiViu legacy settlement cron failed", error); }
+    if (String(controller?.cron || "") === "0 5 1 * *") {
+      try { await runMonthlyConnectPayouts(env); } catch (error) { console.error("FiiViu monthly Connect payout cron failed", error); }
+    }
   },
 
   async fetch(request, env, ctx) {
