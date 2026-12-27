@@ -1407,3 +1407,13 @@ test("provider payout dashboard reports transfers net of reversals", () => {
   assert.match(source, /SUM\(amount_cents-COALESCE\(reversed_amount_cents,0\)\)/);
   assert.match(source, /status IN \('transferred','reversed'\)/);
 });
+
+
+test("Connect allocation reconciles refunds even when Stripe webhooks arrive out of order", () => {
+  const source = read("stripe-webhook.js");
+  const start = source.indexOf("async function createMarketplacePaymentAllocation");
+  const end = source.indexOf("async function ensureStripeWebhookEventsTable", start);
+  const block = source.slice(start, end);
+  assert.match(block, /const chargeId=String\(paymentIntent\?\.latest_charge\|\|""\)\.trim\(\)/);
+  assert.match(block, /if\(chargeId\)await syncChargeRefunds\(env,chargeId\)/);
+});
