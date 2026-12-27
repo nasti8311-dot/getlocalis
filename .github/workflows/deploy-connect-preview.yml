@@ -1,6 +1,9 @@
 name: Deploy isolated FiiViu Connect preview
 
 on:
+  push:
+    branches:
+      - feat/stripe-connect-marketplace-test
   workflow_dispatch:
 
 permissions:
