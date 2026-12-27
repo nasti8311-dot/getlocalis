@@ -1240,8 +1240,12 @@ async function handleCancellation(request, env) {
           refunded: Boolean(refund),
           refund_id: refund?.id || null,
           message: refund
-            ? "Deine Buchung wurde storniert. Die Rückerstattung der Onlinegebühr wurde bei Stripe angestoßen."
-            : "Deine Buchung wurde storniert. Da die Stornierung weniger als 24 Stunden vor Beginn erfolgt, bleibt die Onlinegebühr bei FiiViu.",
+            ? (paymentModel==="connect_separate_charges_transfers_v1"
+              ? "Deine Buchung wurde storniert. Die Rückerstattung des vollständig online bezahlten Betrags wurde bei Stripe angestoßen."
+              : "Deine Buchung wurde storniert. Die Rückerstattung der Onlinegebühr wurde bei Stripe angestoßen.")
+            : (paymentModel==="connect_separate_charges_transfers_v1"
+              ? "Deine Buchung wurde storniert. Da die Stornierung weniger als 24 Stunden vor Beginn erfolgt, wird der online bezahlte Gesamtbetrag nicht automatisch erstattet."
+              : "Deine Buchung wurde storniert. Da die Stornierung weniger als 24 Stunden vor Beginn erfolgt, bleibt die Onlinegebühr bei FiiViu."),
           notifications: notificationStatus
         },
         200,
@@ -1309,7 +1313,7 @@ async function handleProviderCancellation(request, env) {
       if(String(booking.payment_model||"")==="connect_separate_charges_transfers_v1")await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(bookingId).run();
       const cancelledBooking = await env.DB.prepare("SELECT * FROM bookings WHERE booking_id=? LIMIT 1").bind(bookingId).first();
       const notifications = await sendCancellationNotifications(env, cancelledBooking || { ...booking, status: "cancelled", payment_status: "refunded", cancellation_refund_id: refund.id });
-      return json({ success: true, status: "cancelled", refunded: true, refund_id: refund.id, message: "Anbieter-Stornierung: Die Onlinegebühr wurde vollständig zur Rückerstattung angewiesen.", notifications });
+      return json({ success: true, status: "cancelled", refunded: true, refund_id: refund.id, message: String(booking.payment_model||"")==="connect_separate_charges_transfers_v1" ? "Anbieter-Stornierung: Der vollständige online bezahlte Betrag wurde zur Rückerstattung angewiesen." : "Anbieter-Stornierung: Die Onlinegebühr wurde vollständig zur Rückerstattung angewiesen.", notifications });
     } catch (error) {
       await env.DB.prepare("UPDATE bookings SET status='confirmed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(bookingId).run();
       throw error;
