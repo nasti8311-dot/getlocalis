@@ -403,12 +403,12 @@ export default {
         },200);
 
         return response;
-      } catch (_) {
-        return legacyWorker.fetch(
-          new Request(request, { body }),
-          env,
-          ctx
-        );
+      } catch (error) {
+        // Never fall back to the legacy 20/80 checkout after a Connect checkout
+        // error. A fallback could create a second PaymentIntent under a different
+        // payment model when the original Stripe request timed out ambiguously.
+        console.error("FiiViu Connect PaymentIntent creation failed", error);
+        return json({error:"Stripe payment could not be created. Please retry checkout."},502);
       }
     }
 
