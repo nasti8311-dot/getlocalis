@@ -4015,9 +4015,9 @@ async function handleProviderConnectOnboarding(request,env){
       details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(recipient_kind,recipient_ref))`).run();
-    await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,onboarding_status)
-      VALUES('provider',?,?,'pending')
-      ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET stripe_account_id=excluded.stripe_account_id,updated_at=CURRENT_TIMESTAMP`).bind(providerRef,accountId).run();
+    await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status)
+      VALUES('provider',?,?,'company','pending')
+      ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET stripe_account_id=excluded.stripe_account_id,business_type='company',updated_at=CURRENT_TIMESTAMP`).bind(providerRef,accountId).run();
     const base=String(env.PUBLIC_APP_URL||"https://fiiviu.ro").replace(/\/$/,"");
     const params=new URLSearchParams();
     params.set("account",accountId);
@@ -4051,9 +4051,9 @@ async function handleProviderConnectStatus(request,env){
     if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account lookup failed.");
     const transfersActive=String(account.capabilities?.transfers||"")==="active";
     const status=account.payouts_enabled&&transfersActive?"verified":(account.details_submitted?"pending":"restricted");
-    await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,onboarding_status,
+    await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status,
       charges_enabled,payouts_enabled,details_submitted,requirements_json,last_synced_at)
-      VALUES('provider',?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
+      VALUES('provider',? ,?,'company',?,?,?,?,?,?,CURRENT_TIMESTAMP)
       ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET stripe_account_id=excluded.stripe_account_id,
       onboarding_status=excluded.onboarding_status,charges_enabled=excluded.charges_enabled,
       payouts_enabled=excluded.payouts_enabled,details_submitted=excluded.details_submitted,
