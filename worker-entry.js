@@ -3978,15 +3978,7 @@ async function handleProviderConnectOnboarding(request,env){
       if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe did not return a valid connected account ID.");
       await env.DB.prepare("UPDATE providers SET connect_account_id=? WHERE provider_ref=?").bind(accountId,providerRef).run();
     }
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS connect_recipients (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,
-      stripe_account_id TEXT UNIQUE,business_type TEXT,onboarding_status TEXT NOT NULL DEFAULT 'not_started',
-      charges_enabled INTEGER NOT NULL DEFAULT 0,payouts_enabled INTEGER NOT NULL DEFAULT 0,
-      details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(recipient_kind,recipient_ref))`).run();
-    const recipientColumns=await env.DB.prepare("PRAGMA table_info(connect_recipients)").all();
-    if(!(recipientColumns.results||[]).some(row=>row.name==="business_type"))await env.DB.prepare("ALTER TABLE connect_recipients ADD COLUMN business_type TEXT").run();
+
     await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status)
       VALUES('provider',?,?,'company','pending')
       ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET stripe_account_id=excluded.stripe_account_id,business_type='company',updated_at=CURRENT_TIMESTAMP`).bind(providerRef,accountId).run();
@@ -4015,15 +4007,7 @@ async function handleProviderConnectStatus(request,env){
   const providerRef=await providerRefFromSession(request,env);
   if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS connect_recipients (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,recipient_kind TEXT NOT NULL,recipient_ref TEXT NOT NULL,
-      stripe_account_id TEXT UNIQUE,business_type TEXT,onboarding_status TEXT NOT NULL DEFAULT 'not_started',
-      charges_enabled INTEGER NOT NULL DEFAULT 0,payouts_enabled INTEGER NOT NULL DEFAULT 0,
-      details_submitted INTEGER NOT NULL DEFAULT 0,requirements_json TEXT,last_synced_at TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(recipient_kind,recipient_ref))`).run();
-    const statusColumns=await env.DB.prepare("PRAGMA table_info(connect_recipients)").all();
-    if(!(statusColumns.results||[]).some(row=>row.name==="business_type"))await env.DB.prepare("ALTER TABLE connect_recipients ADD COLUMN business_type TEXT").run();
+
     const provider=await env.DB.prepare("SELECT provider_ref,connect_account_id FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
     const accountId=String(provider?.connect_account_id||"").trim();
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started"},200);
@@ -4064,10 +4048,7 @@ async function handleProviderCompleteBooking(request,env){
     if(!["paid","partially_refunded"].includes(String(booking.payment_status||""))||!["confirmed","completed"].includes(String(booking.status||"")))return json({error:"Only paid, confirmed bookings can be completed."},409);
     const scheduled=parseBookingDateTime(booking.booking_date,booking.booking_time,booking.customer_language);
     if(!scheduled||scheduled.getTime()>Date.now())return json({error:"Die Aktivität kann erst nach dem gebuchten Termin als durchgeführt bestätigt werden."},409);
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_completion_events (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,booking_id TEXT NOT NULL,event_key TEXT NOT NULL UNIQUE,
-      actor_type TEXT NOT NULL,actor_ref TEXT,outcome TEXT NOT NULL,evidence_ref TEXT,notes TEXT,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`).run();
+
     const allocation=await env.DB.prepare("SELECT id,refund_amount_cents,gross_amount_cents,payout_status FROM marketplace_payment_allocations WHERE booking_id=? LIMIT 1").bind(bookingId).first();
     if(!allocation)return json({error:"Connect payment allocation is not available for this booking."},409);
     await env.DB.prepare("INSERT OR IGNORE INTO marketplace_completion_events(booking_id,event_key,actor_type,actor_ref,outcome,notes) VALUES(?,?,'provider',?,'completed',?)")
