@@ -254,9 +254,9 @@ async function createMarketplacePaymentIntent(request,env,ctx){
 
     const providerAccount=String(experience.provider_connect_account_id||"").trim();
 
-    // The 20/80 checkout collects only FiiViu's fee. The provider receives the
-    // remaining amount directly from the customer, so a Stripe Connect account
-    // is not a prerequisite for taking a booking.
+    // New Connect checkout: the platform charges the full booking amount and
+    // retains responsibility for disputes. Provider transfers are created later,
+    // only after confirmed completion and in the monthly payout run.
     let activeProvider=null;
     if(/^acct_[A-Za-z0-9]+$/.test(providerAccount)){
       activeProvider=await env.DB.prepare(
@@ -328,10 +328,12 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     if(!Number.isInteger(unitPrice)||unitPrice<50)return json({error:"Experience has no valid server-side price"},409);
 
     const totalAmount=unitPrice*guests;
-    if(!Number.isSafeInteger(totalAmount)||totalAmount<250)return json({error:"Der Gesamtpreis muss mindestens 2,50 betragen, damit die 20-%-Onlinegebühr über Stripe bezahlt werden kann."},409);
-    const fiiviuFeeAmount=Math.round(totalAmount*0.20);
-    const providerDueAmount=totalAmount-fiiviuFeeAmount;
-    if(!Number.isSafeInteger(fiiviuFeeAmount)||fiiviuFeeAmount<50||!Number.isSafeInteger(providerDueAmount)||providerDueAmount<0)return json({error:"Invalid calculated payment split"},409);
+    if(!Number.isSafeInteger(totalAmount)||totalAmount<50)return json({error:"Der Gesamtpreis muss mindestens 0,50 betragen."},409);
+    const partnerDueAmount=partnerRef?Math.round(totalAmount*0.05):0;
+    const providerDueAmount=Math.round(totalAmount*0.80);
+    const fiiviuFeeAmount=totalAmount-providerDueAmount-partnerDueAmount;
+    if(!Number.isSafeInteger(fiiviuFeeAmount)||fiiviuFeeAmount<0||!Number.isSafeInteger(providerDueAmount)||providerDueAmount<0||!Number.isSafeInteger(partnerDueAmount)||partnerDueAmount<0)return json({error:"Invalid calculated payment split"},409);
+    if(!/^acct_[A-Za-z0-9]+$/.test(validProviderAccount))return json({error:"Der Anbieter muss zuerst sein Stripe-Connect-Konto verifizieren, bevor Onlinebuchungen aktiviert werden."},409);
 
     // Never trust a client-supplied booking ID: it is persisted as a unique
     // booking identifier after payment succeeds. Generate it server-side so a
@@ -343,12 +345,14 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     body.providerRef=String(activeProvider.provider_ref||"");
     body.providerName=String(bodyProviderName||experience.provider_name||"");
     body.experienceName=experience.title||body.tourName||"";
-    // Collect only FiiViu's 20% fee online; the remaining 80% is paid directly to the provider.
-    body.amount=fiiviuFeeAmount;
+    // Charge 100% to the platform. Connect transfers are deliberately deferred
+    // until completion and the monthly payout batch.
+    body.amount=totalAmount;
     body.totalAmountCents=totalAmount;
     body.fiiviuFeeCents=fiiviuFeeAmount;
     body.providerDueCents=providerDueAmount;
-    body.paymentModel="fiiviu_fee_20_direct_80";
+    body.partnerDueCents=partnerDueAmount;
+    body.paymentModel="connect_separate_charges_transfers_v1";
     body.currency=String(experience.currency||"eur").toLowerCase();
     body.guests=guests;
     body.meetingPointName=String(experience.meeting_point_name||"");
