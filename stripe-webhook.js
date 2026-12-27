@@ -267,6 +267,10 @@ async function createMarketplacePaymentAllocation(env,paymentIntent){
     .bind(bookingId,paymentIntentId,String(paymentIntent?.latest_charge||"")||null,currency,gross,providerRef,
       providerAccount,providerCents,partnerRef||null,partnerAccount,partnerCents,fiiviuCents,stripeFee,
       String(metadata.booking_date||"")||null,String(metadata.booking_time||"")||null).run();
+  // Stripe does not guarantee webhook delivery order. Reconcile any refund that
+  // may have arrived before this successful-payment event created the allocation.
+  const chargeId=String(paymentIntent?.latest_charge||"").trim();
+  if(chargeId)await syncChargeRefunds(env,chargeId);
 }
 
 async function ensureStripeWebhookEventsTable(env){await requireTableColumns(env,"stripe_webhook_events",["event_id","event_type","created_at"]);}
