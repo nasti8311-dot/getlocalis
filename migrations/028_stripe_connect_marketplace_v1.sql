@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS connect_recipients (
   recipient_kind TEXT NOT NULL CHECK (recipient_kind IN ('provider','partner')),
   recipient_ref TEXT NOT NULL,
   stripe_account_id TEXT UNIQUE,
+  business_type TEXT CHECK (business_type IN ('individual','company')),
   onboarding_status TEXT NOT NULL DEFAULT 'not_started'
     CHECK (onboarding_status IN ('not_started','pending','restricted','verified','rejected')),
   charges_enabled INTEGER NOT NULL DEFAULT 0 CHECK (charges_enabled IN (0,1)),
