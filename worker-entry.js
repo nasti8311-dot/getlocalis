@@ -2262,6 +2262,7 @@ async function sendProviderBookingNotification(env, booking) {
   const meetingPoint = String(romanianOffer?.meetingPoint || booking.meeting_point_name || "").trim();
   const instructions = String(romanianOffer?.instructions || booking.meeting_instructions || "").trim();
   const directPayment = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
+  const fullValueConnectPayment = String(booking.payment_model || "") === "connect_separate_charges_transfers_v1";
   const subject = "Neue Buchung erhalten! – " + experience;
   const html = renderFiiViuBookingEmail({
     eyebrow: "Notificare pentru organizator",
@@ -2778,21 +2779,24 @@ async function sendResendConfirmation(env, booking) {
   const copy = language === "de" ? {
     eyebrow:"Dein FiiViu-Erlebnis",title:"Deine Buchung ist bestätigt",greeting:"Hallo " + String(booking.customer_name || "") + ",",
     intro:"Vielen Dank für deine Buchung. Wir freuen uns, dass du dabei bist!",
-    date:"Datum",time:"Beginn",guests:"Personen",total:"Gesamtpreis",paymentSummary:"Deine Zahlung im Überblick",online:"Online bezahlt (20%)",due:"Vor Ort an Anbieter (80%)",
+    date:"Datum",time:"Beginn",guests:"Personen",total:"Gesamtpreis",paymentSummary:"Deine Zahlung im Überblick",online:"Online bezahlt (20%)",due:"Vor Ort an Anbieter (80%)",paidInFull:"Vollständig online bezahlt",
+    fullOnlinePolicy:"Du hast den Gesamtbetrag online bezahlt. Bei einer Stornierung mindestens " + cancellationHours + " Stunden vor Beginn wird der Gesamtbetrag erstattet. Bei einer späteren Stornierung erfolgt keine automatische Erstattung. Bei einer Stornierung durch den Anbieter wird der Gesamtbetrag vollständig erstattet.",
     paymentMethods:"Vor Ort möglich",id:"Buchungsnummer",provider:"Veranstalter",meeting:"Treffpunkt",address:"Adresse · Google Maps",
     cancel:"Buchung stornieren",policy:"Die Onlinegebühr wird bei einer Stornierung mindestens " + cancellationHours + " Stunden vor Beginn erstattet. Bei einer Stornierung durch den Anbieter wird sie vollständig erstattet.",
     note:"Die restlichen 80 % bezahlst du direkt beim Erlebnisanbieter vor Ort. Zahlungsmöglichkeiten: " + onSitePaymentMethods + "."
   } : language === "ro" ? {
     eyebrow:"Experiența ta FiiViu",title:"Rezervarea ta este confirmată",greeting:"Bună " + String(booking.customer_name || "") + ",",
     intro:"Îți mulțumim pentru rezervare. Ne bucurăm că vei participa!",
-    date:"Data",time:"Ora",guests:"Persoane",total:"Preț total",paymentSummary:"Detaliile plății",online:"Plătit online (20%)",due:"De plătit direct operatorului (80%)",
+    date:"Data",time:"Ora",guests:"Persoane",total:"Preț total",paymentSummary:"Detaliile plății",online:"Plătit online (20%)",due:"De plătit direct operatorului (80%)",paidInFull:"Plătit integral online",
+    fullOnlinePolicy:"Ai plătit integral online. Dacă anulezi cu cel puțin " + cancellationHours + " ore înainte, suma integrală va fi rambursată. Pentru anulările mai târzii nu se acordă automat rambursare. Dacă operatorul anulează, suma integrală va fi rambursată.",
     paymentMethods:"Metode de plată la fața locului",id:"Cod rezervare",provider:"Organizator",meeting:"Punct de întâlnire",address:"Adresă · Google Maps",
     cancel:"Anulează rezervarea",policy:"Taxa online se rambursează la anularea cu cel puțin " + cancellationHours + " ore înainte. În cazul anulării de către operator, aceasta se rambursează integral.",
     note:"Restul de 80% se achită direct organizatorului, la fața locului. Metode disponibile: " + onSitePaymentMethods + "."
   } : {
     eyebrow:"Your FiiViu experience",title:"Your booking is confirmed",greeting:"Hello " + String(booking.customer_name || "") + ",",
     intro:"Thank you for booking with us. We’re looking forward to having you!",
-    date:"Date",time:"Start time",guests:"Guests",total:"Total price",paymentSummary:"Your payment breakdown",online:"Paid online (20%)",due:"Pay the provider in person (80%)",
+    date:"Date",time:"Start time",guests:"Guests",total:"Total price",paymentSummary:"Your payment breakdown",online:"Paid online (20%)",due:"Pay the provider in person (80%)",paidInFull:"Paid online in full",
+    fullOnlinePolicy:"You paid the full amount online. If you cancel at least " + cancellationHours + " hours before the start, the full amount is refunded. Later cancellations are not automatically refunded. If the provider cancels, the full amount is refunded.",
     paymentMethods:"Payment methods on site",id:"Booking reference",provider:"Provider",meeting:"Meeting point",address:"Address · Google Maps",
     cancel:"Cancel booking",policy:"The online fee is refunded if you cancel at least " + cancellationHours + " hours before the start. If the provider cancels, it is refunded in full.",
     note:"The remaining 80% is paid directly to the experience provider in person. Available payment methods: " + onSitePaymentMethods + "."
@@ -2805,24 +2809,26 @@ async function sendResendConfirmation(env, booking) {
           {label:copy.online,value:onlineFee},
           {label:copy.due,value:providerDue,detail:copy.paymentMethods+": "+onSitePaymentMethods}
         ]}
-      : {label:copy.total,value:total},
+      : fullValueConnectPayment
+        ? {label:copy.paymentSummary,items:[{label:copy.paidInFull,value:total}]}
+        : {label:copy.total,value:total},
     rows:[
       {label:copy.total,value:total},{label:copy.date,value:bookingDate},{label:copy.time,value:bookingTime},
       {label:copy.guests,value:guests},{label:copy.id,value:bookingId},{label:copy.provider,value:provider},
       {label:copy.meeting,value:meetingPoint},{label:copy.address,value:address,url:mapLink}
     ],
-    note:(directPayment?copy.note+" ":"")+copy.policy,
+    note:(directPayment?copy.note+" ":fullValueConnectPayment?copy.paidInFull+". ":"")+(fullValueConnectPayment?copy.fullOnlinePolicy:copy.policy),
     actionUrl:cancellationUrl,actionLabel:copy.cancel,
     footer:"FiiViu – experiențe autentice. Această confirmare nu înlocuiește documentele fiscale emise de organizator."
   });
   const text = [
     copy.greeting,copy.title,experience,copy.total+": "+total,
-    ...(directPayment?[copy.online+": "+onlineFee,copy.due+": "+providerDue,copy.paymentMethods+": "+onSitePaymentMethods]:[]),
+    ...(directPayment?[copy.online+": "+onlineFee,copy.due+": "+providerDue,copy.paymentMethods+": "+onSitePaymentMethods]:fullValueConnectPayment?[copy.paidInFull+": "+total]:[]),
     copy.date+": "+bookingDate,copy.time+": "+bookingTime,copy.guests+": "+guests,
     copy.id+": "+bookingId,copy.provider+": "+provider,copy.meeting+": "+meetingPoint,
     copy.address+": "+address,mapLink?"Google Maps: "+mapLink:"",
     cancellationUrl?copy.cancel+": "+cancellationUrl:"",
-    directPayment?copy.note:"",copy.policy,"FiiViu"
+    directPayment?copy.note:"",fullValueConnectPayment?copy.fullOnlinePolicy:copy.policy,"FiiViu"
   ].filter(Boolean).join("\n");
 
   await sendResendEmailWithRetry(env,{
