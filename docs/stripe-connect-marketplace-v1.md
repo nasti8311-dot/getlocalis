@@ -21,7 +21,7 @@
 - New checkout, onboarding, status-sync and payout code rejects non-`sk_test_` Stripe keys.
 - Monthly payout cron: `0 5 1 * *`; legacy settlement cron remains separate.
 - No production migration was applied and no production deployment was run in this branch.
-- The Workers Build command is `npx wrangler preview`, not `wrangler deploy`. The preview currently has no active URL and no DB/R2/Email bindings.
+- A dedicated Connect preview profile now points to the isolated D1 database and preview R2 bucket. It intentionally has no production route, email binding or payout cron.
 - Production deploy workflow now performs read-only checks for migration 028 tables and blocks deployment while legacy 20/80 and 14-day legal wording remains.
 
 ## Isolated preview deployment
@@ -30,15 +30,15 @@ The manual-only workflow `.github/workflows/deploy-connect-preview.yml` reuses t
 
 To avoid creating another Stripe secret, the workflow reuses the existing `STRIPE_SECRET_KEY` secret binding on the already deployed `getlocalis-preview` Worker. It confirms only that the binding exists; it never reads or prints the value. The deployment repoints that preview Worker to the isolated Connect D1 database and preview R2 bucket. Its previous D1 database remains untouched. No `fiiviu.ro` route, production D1/R2 binding, production email binding, or cron trigger is configured.
 
-The existing preview Worker currently has no `STRIPE_WEBHOOK_SECRET` binding. Therefore the preview deployment can be prepared, but end-to-end webhook verification is not complete until a dedicated Stripe test webhook endpoint is created and its signing secret is added directly as a Cloudflare Worker secret. Do not copy production secrets or paste secret values into GitHub issues, commits, or chat.
+The existing preview Worker currently has no `STRIPE_WEBHOOK_SECRET` binding. Therefore checkout preparation can proceed, but end-to-end webhook verification is not complete until a dedicated Stripe test webhook endpoint is created and its signing secret is added directly as a Cloudflare Worker secret. The existing `STRIPE_SECRET_KEY` value is not readable through the Cloudflare connection; the code fails closed unless it is a test-mode key. Do not copy production secrets or paste secret values into GitHub issues, commits, or chat.
 
 Preview hostname: `https://getlocalis-preview.nasti8311.workers.dev`
 
 ## Required before any production rollout
 
-1. Apply migration `028_stripe_connect_marketplace_v1.sql` to a dedicated preview database first; verify the exact production D1 schema before applying it to production.
-2. Configure a separate preview D1 binding and preview-only R2 bucket. Do not bind preview to production D1 or production R2.
-3. Configure the preview Stripe secret using the Freekick Sandbox test key through Cloudflare secrets; never commit a Stripe key into this repository.
+1. Verify migration `028_stripe_connect_marketplace_v1.sql` and the isolated preview D1 schema; production D1 must remain untouched until separately authorized.
+2. Confirm the preview Worker uses only the dedicated preview D1 and preview-only R2 bucket. Do not bind preview to production D1 or production R2.
+3. Verify that the retained preview `STRIPE_SECRET_KEY` is a Stripe test-mode key. Add the test webhook signing secret directly as a Cloudflare Worker secret; never commit Stripe keys into this repository.
 4. Run end-to-end test payments for both 80/20 and 80/5/15 allocations; verify webhook retries, duplicate events, failed transfers, monthly reruns and reconciliation.
 5. Test full and partial refunds both before and after transfers, including transfer reversals and rounding to the cent.
 6. Test dispute creation, won and lost outcomes; verify the platform balance impact in Stripe test mode.
