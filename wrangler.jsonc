@@ -44,5 +44,22 @@
   "vars": {
     "UNDER_CONSTRUCTION": "false"
   },
-  "previews": {}
+  "previews": {
+    "vars": {
+      "UNDER_CONSTRUCTION": "false"
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "getlocalis-connect-preview",
+        "database_id": "52aa2de4-6587-4ad5-a598-b4d8a6a1d5f0"
+      }
+    ],
+    "r2_buckets": [
+      {
+        "binding": "PROVIDER_IMAGES",
+        "bucket_name": "fiiviu-provider-images-preview"
+      }
+    ]
+  }
 }
