@@ -133,7 +133,10 @@ async function recordRefundEvent(env,event){
     ? Number(o.amount_refunded||0)>0 || o.refunded===true
     : ["charge.refund.updated","refund.created","refund.updated"].includes(event.type) && String(o.status||"").toLowerCase()==="succeeded";
   if(refundSucceeded&&paymentIntentId){
-    await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='paid'").bind(paymentIntentId).run();
+    const booking=await env.DB.prepare("SELECT payment_model FROM bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first();
+    if(String(booking?.payment_model||"")!=="connect_separate_charges_transfers_v1"){
+      await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='paid'").bind(paymentIntentId).run();
+    }
   }
   if(!env.STRIPE_SECRET_KEY)return;
   const chargeId=["charge.refunded","charge.refund.updated"].includes(event.type)?String(o.id||"").trim():String(o.charge||"").trim();
@@ -165,6 +168,8 @@ async function applyRefundToMarketplaceAllocation(env,paymentIntentId){
     provider_refund_cents=?,partner_refund_cents=?,fiiviu_refund_cents=?,
     payout_status=CASE WHEN ?>=gross_amount_cents THEN 'refunded' ELSE 'held' END,
     updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(refunded,providerRefund,partnerRefund,fiiviuRefund,refunded,allocation.id).run();
+  await env.DB.prepare("UPDATE bookings SET payment_status=CASE WHEN ?>=total_amount_cents THEN 'refunded' WHEN ?>0 THEN 'partially_refunded' ELSE 'paid' END,updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?")
+    .bind(refunded,refunded,paymentIntentId).run();
 }
 
 async function applyRefundToSettlement(env,paymentIntentId){const refundRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS refunded_cents FROM stripe_refund_events WHERE payment_intent_id = ? AND status = 'succeeded'").bind(paymentIntentId).first();const refundedCents=Number(refundRow?.refunded_cents||0);const settlement=await env.DB.prepare("SELECT id,total_amount_cents,provider_amount_cents,provider_transfer_amount_cents,provider_transfer_id,partner_amount_cents,partner_ref,settlement_status FROM booking_settlements WHERE payment_intent_id = ? LIMIT 1").bind(paymentIntentId).first();if(!settlement)return;const totalCents=Number(settlement.total_amount_cents||0),providerTransferAmountCents=Number(settlement.provider_transfer_amount_cents||settlement.provider_amount_cents||0);if(totalCents<=0)return;const partnerAmountCents=Number(settlement.partner_amount_cents||0);if(partnerAmountCents>0){const targetPartnerReversal=Math.min(partnerAmountCents,Math.round(partnerAmountCents*Math.min(refundedCents,totalCents)/totalCents));const reversedPartnerRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS reversed_cents FROM stripe_partner_reversal_events WHERE payment_intent_id = ? AND status = 'succeeded'").bind(paymentIntentId).first();const reversedPartner=Number(reversedPartnerRow?.reversed_cents||0);const partnerDelta=targetPartnerReversal-reversedPartner;if(partnerDelta>0)await recordPartnerReversal(env,paymentIntentId,settlement.partner_ref,partnerDelta);await env.DB.prepare("UPDATE booking_settlements SET partner_reversal_amount_cents=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.min(partnerAmountCents,reversedPartner+Math.max(partnerDelta,0)),settlement.id).run();}
