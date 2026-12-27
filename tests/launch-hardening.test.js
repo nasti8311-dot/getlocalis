@@ -349,33 +349,47 @@ test("marketplace entrypoint stays wired to the current worker implementation", 
 test("marketplace checkout recalculates price and owns booking identity", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /const totalAmount=unitPrice\*guests/);
-  assert.match(source, /body\.amount=fiiviuFeeAmount/);
+  assert.match(source, /body\.amount=totalAmount/);
   assert.match(source, /body\.bookingId\s*=\s*"FV-"/);
   assert.match(source, /crypto\.randomUUID\(\)/);
   assert.match(source, /provider_connect_account_id/);
 });
 
 
-test("marketplace webhook accepts valid direct 20/80 payments without Connect", () => {
+test("marketplace webhook accepts only legacy direct deposits or the explicit full-value Connect model", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /directPaymentModel=String\(metadata\.payment_model\|\|""\)==="fiiviu_fee_20_direct_80"/);
-  assert.match(source, /directPaymentModel\|\|validProviderConnectAccount/);
+  assert.match(source, /fullValueConnectPayment=String\(metadata\.payment_model\|\|""\)==="connect_separate_charges_transfers_v1"/);
+  assert.match(source, /directPaymentModel\|\|\(fullValueConnectPayment&&validProviderConnectAccount\)/);
   assert.match(source, /Payment succeeded without a valid FiiViu marketplace checkout/);
-  assert.match(source, /if\(\/\^acct_/);
 });
 
-test("20/80 marketplace checkout collects only the FiiViu fee and avoids Connect settlements", () => {
+test("new marketplace checkout charges 100 percent and snapshots 80/5/15 or 80/0/20 shares", () => {
   const marketplace = read("marketplace-entry.js");
   const worker = read("worker-entry.js");
   const webhook = read("stripe-webhook.js");
-  assert.match(marketplace, /Math\.round\(totalAmount\*0\.20\)/);
+  const financials = read("marketplace-financials.js");
+  assert.match(marketplace, /calculateMarketplaceShares\(totalAmount,!!partnerRef\)/);
+  assert.match(marketplace, /body\.amount=totalAmount/);
   assert.match(marketplace, /body\.providerDueCents=providerDueAmount/);
-  assert.match(marketplace, /body\.paymentModel="fiiviu_fee_20_direct_80"/);
-  assert.match(worker, /metadata\[payment_model\]/);
-  assert.match(worker, /total_amount_cents/);
-  assert.match(worker, /booking\.payment_model.*fiiviu_fee_20_direct_80/);
+  assert.match(marketplace, /body\.partnerDueCents=partnerDueAmount/);
+  assert.match(marketplace, /body\.paymentModel="connect_separate_charges_transfers_v1"/);
+  assert.match(marketplace, /connectRecipient\.onboarding_status/);
+  assert.match(worker, /amount !== totalAmountCents/);
+  assert.match(worker, /metadata\[partner_due_cents\]/);
+  assert.match(worker, /connect_separate_charges_transfers_v1/);
+  assert.match(webhook, /createMarketplacePaymentAllocation/);
+  assert.match(webhook, /runMonthlyConnectPayouts/);
+  assert.match(financials, /Math\.round\(total\*0\.80\)/);
+  assert.match(financials, /Math\.round\(total\*0\.05\)/);
+  assert.match(financials, /allocateProportionalRefund/);
+});
+
+test("legacy direct 20/80 bookings retain their historical model", () => {
+  const worker = read("worker-entry.js");
+  const webhook = read("stripe-webhook.js");
+  assert.match(worker, /paymentModel === "fiiviu_fee_20_direct_80"/);
   assert.match(webhook, /directProviderPayment/);
-  assert.match(webhook, /Stripe Connect settlement skipped/);
 });
 
 test("direct provider payment migration preserves legacy amount semantics", () => {
