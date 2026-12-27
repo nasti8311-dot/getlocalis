@@ -44,7 +44,7 @@ export async function handleStripeWebhook(request, env) {
         paymentIntent?.id &&
         String(metadata.fiiviu_checkout || "") === "1" &&
         String(metadata.booking_id || "").startsWith("FV-") &&
-        String(metadata.payment_model || "") === "fiiviu_fee_20_direct_80"
+        ["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1"].includes(String(metadata.payment_model || ""))
       ) {
         try {
           await finalizePaidBooking(env, paymentIntent);
@@ -61,16 +61,21 @@ export async function handleStripeWebhook(request, env) {
       await recordPaymentIntentEvent(env,event);
       const paymentIntent = event.data?.object;
       const metadata = paymentIntent?.metadata || {};
-      const directProviderPayment = String(metadata.payment_model || "") === "fiiviu_fee_20_direct_80";
+      const paymentModel = String(metadata.payment_model || "");
+      const legacyConnectPayment = paymentModel === "legacy_connect";
+      const directProviderPayment = paymentModel === "fiiviu_fee_20_direct_80";
+      const fullValueConnectPayment = paymentModel === "connect_separate_charges_transfers_v1";
       const isFiiViuCheckout =
         String(metadata.fiiviu_checkout || "") === "1" &&
         String(metadata.booking_id || "").startsWith("FV-") &&
-        (directProviderPayment || /^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || "")));
-      if (isFiiViuCheckout && !directProviderPayment) {
+        (directProviderPayment || fullValueConnectPayment || /^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || "")));
+      if (isFiiViuCheckout && fullValueConnectPayment) {
+        await finalizePaidBooking(env, paymentIntent);
+        await createMarketplacePaymentAllocation(env, paymentIntent);
+      } else if (isFiiViuCheckout && !directProviderPayment) {
         await createBookingSettlement(env,event);
       } else if (directProviderPayment) {
-        // Stripe Connect settlement skipped: the customer pays the FiiViu fee
-        // directly, but the paid booking must still be finalized in D1.
+        // Historical 20/80 booking: preserve its original deposit semantics.
         await finalizePaidBooking(env, paymentIntent);
       } else {
         console.warn("FiiViu Stripe payment intent is not a recognized checkout; settlement skipped");
