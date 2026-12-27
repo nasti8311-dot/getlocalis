@@ -4131,20 +4131,27 @@ async function handleProviderOverview(request,env){
     const all=rows.results||[];
 
     const directBookings=all.filter(r=>r.payment_model==="fiiviu_fee_20_direct_80");
-    const grossRevenueCents=directBookings.reduce((sum,r)=>sum+Number(r.total_amount_cents||r.amount_cents||0),0);
-    const providerDueCents=directBookings.reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0);
-    // This is money the provider collects from the customer at the venue,
-    // not a FiiViu balance and not a Stripe payout.
-    const paidOutCents=0;
+    const connectRows=await env.DB.prepare("SELECT * FROM marketplace_payment_allocations WHERE provider_ref=? ORDER BY booking_date DESC,id DESC").bind(providerRef).all().catch(()=>({results:[]}));
+    const allocations=connectRows.results||[];
+    const legacyGross=directBookings.reduce((sum,r)=>sum+Number(r.total_amount_cents||r.amount_cents||0),0);
+    const legacyProvider=directBookings.reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0);
+    const connectGross=allocations.reduce((sum,r)=>sum+Number(r.gross_amount_cents||0),0);
+    const connectProvider=allocations.reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
+    const grossRevenueCents=legacyGross+connectGross;
+    const providerDueCents=legacyProvider+connectProvider;
     const availableCents=directBookings.filter(r=>r.status==="confirmed"&&r.payment_status==="paid")
-      .reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0);
-    const pendingCents=0;
+      .reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0)+allocations.filter(r=>r.completion_status==="completed"&&["eligible","partially_transferred"].includes(String(r.payout_status||"")))
+      .reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
+    const pendingCents=allocations.filter(r=>r.completion_status!=="completed"&&r.payout_status!=="refunded")
+      .reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
+    const payoutRows=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS total FROM marketplace_payout_items WHERE recipient_kind='provider' AND recipient_ref=? AND status='transferred'").bind(providerRef).first().catch(()=>null);
+    const paidOutCents=Number(payoutRows?.total||0);
     const today=new Date().toISOString().slice(0,10);
     const upcoming=all.filter(r=>String(r.booking_date||"")>=today&&r.status==="confirmed");
     const past=all.filter(r=>String(r.booking_date||"")<today||["cancelled","completed","refunded"].includes(String(r.status||"").toLowerCase()));
     return json({
       provider,
-      stripeConnectConfigured:false,
+      stripeConnectConfigured:allocations.length>0 || /^acct_[A-Za-z0-9]+$/.test(String(provider.connect_account_id||"")),
       stats:{bookings:all.length,grossRevenueCents,providerRevenueCents:providerDueCents,availableCents,pendingCents,paidOutCents},
       upcomingBookings:upcoming,
       pastBookings:past
