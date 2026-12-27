@@ -1178,7 +1178,8 @@ async function handleCancellation(request, env) {
 
     const cancellation = getCancellationState(booking);
 
-    const directPaymentModel = String(booking.payment_model || "legacy_connect") === "fiiviu_fee_20_direct_80";
+    const paymentModel=String(booking.payment_model||"legacy_connect");
+    const directPaymentModel=["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1"].includes(paymentModel);
     if (!cancellation.canCancel || (!cancellation.allowed && !directPaymentModel)) {
       return json(
         {
@@ -1192,7 +1193,7 @@ async function handleCancellation(request, env) {
 
     const lock = await env.DB
       .prepare(
-        "UPDATE bookings SET status='cancellation_processing', updated_at=CURRENT_TIMESTAMP WHERE cancellation_token=? AND status='confirmed' AND payment_status='paid'"
+        "UPDATE bookings SET status='cancellation_processing', updated_at=CURRENT_TIMESTAMP WHERE cancellation_token=? AND status='confirmed' AND payment_status IN ('paid','partially_refunded')"
       )
       .bind(token)
       .run();
@@ -1216,9 +1217,12 @@ async function handleCancellation(request, env) {
         .prepare(
           "UPDATE bookings SET status='cancelled', payment_status=?, cancelled_at=CURRENT_TIMESTAMP, cancellation_refund_id=?, cancellation_reason='customer', updated_at=CURRENT_TIMESTAMP WHERE cancellation_token=? AND status='cancellation_processing'"
         )
-        .bind(refund ? "refunded" : "paid", refund?.id || null, token)
+        .bind(refund ? "refunded" : (String(booking.payment_status||"")==="partially_refunded"?"partially_refunded":"paid"), refund?.id || null, token)
         .run();
 
+      if(paymentModel==="connect_separate_charges_transfers_v1"){
+        await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(booking.booking_id).run();
+      }
       const cancelledBooking = await env.DB
         .prepare("SELECT * FROM bookings WHERE cancellation_token=? LIMIT 1")
         .bind(token)
@@ -1294,14 +1298,15 @@ async function handleProviderCancellation(request, env) {
     if (String(booking.status || "") === "cancelled" && String(booking.cancellation_reason || "") === "provider") {
       return json({ success: true, status: "cancelled", refunded: true, refund_id: booking.cancellation_refund_id || null });
     }
-    if (String(booking.status || "") !== "confirmed" || String(booking.payment_status || "") !== "paid") {
+    if (String(booking.status || "") !== "confirmed" || !["paid","partially_refunded"].includes(String(booking.payment_status || ""))) {
       return json({ error: "Diese Buchung kann nicht mehr storniert werden." }, 409);
     }
-    const lock = await env.DB.prepare("UPDATE bookings SET status='cancellation_processing',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed' AND payment_status='paid'").bind(bookingId).run();
+    const lock = await env.DB.prepare("UPDATE bookings SET status='cancellation_processing',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed' AND payment_status IN ('paid','partially_refunded')").bind(bookingId).run();
     if (Number(lock.meta?.changes || 0) !== 1) return json({ error: "Die Stornierung wird bereits bearbeitet." }, 409);
     try {
       const refund = await stripeRefundPaymentIntent(env, booking.payment_intent_id, "provider-cancel-" + booking.booking_id);
       await env.DB.prepare("UPDATE bookings SET status='cancelled',payment_status='refunded',cancelled_at=CURRENT_TIMESTAMP,cancellation_refund_id=?,cancellation_reason='provider',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(refund.id, bookingId).run();
+      if(String(booking.payment_model||"")==="connect_separate_charges_transfers_v1")await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(bookingId).run();
       const cancelledBooking = await env.DB.prepare("SELECT * FROM bookings WHERE booking_id=? LIMIT 1").bind(bookingId).first();
       const notifications = await sendCancellationNotifications(env, cancelledBooking || { ...booking, status: "cancelled", payment_status: "refunded", cancellation_refund_id: refund.id });
       return json({ success: true, status: "cancelled", refunded: true, refund_id: refund.id, message: "Anbieter-Stornierung: Die Onlinegebühr wurde vollständig zur Rückerstattung angewiesen.", notifications });
@@ -1317,16 +1322,25 @@ async function handleProviderCancellation(request, env) {
 
 function buildCancellationView(booking) {
   const cancellation = getCancellationState(booking);
-  const directPaymentModel = String(booking.payment_model || "legacy_connect") === "fiiviu_fee_20_direct_80";
-  const policyText = directPaymentModel
+  const paymentModel=String(booking.payment_model||"legacy_connect");
+  const directPaymentModel=paymentModel==="fiiviu_fee_20_direct_80";
+  const fullValueConnectPayment=paymentModel==="connect_separate_charges_transfers_v1";
+  const fullOnlinePaymentModel=directPaymentModel||fullValueConnectPayment;
+  const policyText = fullValueConnectPayment
     ? cancellation.allowed
-      ? "Wenn du mindestens 24 Stunden vor Beginn stornierst, wird die online bezahlte Gebühr von 20 % vollständig erstattet. Bei späterer Stornierung bleibt sie bei FiiViu."
+      ? "Wenn du mindestens 24 Stunden vor Beginn stornierst, wird der online bezahlte Gesamtbetrag vollständig erstattet. Bei späterer Stornierung erfolgt keine automatische Erstattung."
       : cancellation.canCancel
-        ? "Du kannst noch stornieren, aber bei weniger als 24 Stunden vor Beginn wird die online bezahlte Gebühr von 20 % nicht erstattet."
+        ? "Du kannst noch stornieren, aber bei weniger als 24 Stunden vor Beginn erfolgt keine automatische Erstattung des online bezahlten Gesamtbetrags."
         : "Das Erlebnis hat bereits begonnen; eine Online-Stornierung ist nicht mehr möglich."
-    : cancellation.allowed
-      ? "Kostenlose Stornierung bis " + CANCELLATION_HOURS + " Stunden vor Beginn."
-      : "Die kostenlose Stornierungsfrist ist abgelaufen.";
+    : directPaymentModel
+      ? cancellation.allowed
+        ? "Wenn du mindestens 24 Stunden vor Beginn stornierst, wird die online bezahlte Gebühr von 20 % vollständig erstattet. Bei späterer Stornierung bleibt sie bei FiiViu."
+        : cancellation.canCancel
+          ? "Du kannst noch stornieren, aber bei weniger als 24 Stunden vor Beginn wird die online bezahlte Gebühr von 20 % nicht erstattet."
+          : "Das Erlebnis hat bereits begonnen; eine Online-Stornierung ist nicht mehr möglich."
+      : cancellation.allowed
+        ? "Kostenlose Stornierung bis " + CANCELLATION_HOURS + " Stunden vor Beginn."
+        : "Die kostenlose Stornierungsfrist ist abgelaufen.";
 
   return {
     booking_id: booking.booking_id,
@@ -1336,12 +1350,12 @@ function buildCancellationView(booking) {
     booking_time: booking.booking_time || "",
     guests: Number(booking.guests || 1),
     total_price: Number(booking.total_amount_cents || booking.amount_cents || 0) / 100 + " " + String(booking.currency || "eur").toUpperCase(),
-    paid_online: Number(booking.fiiviu_fee_cents || booking.amount_cents || 0) / 100 + " " + String(booking.currency || "eur").toUpperCase(),
-    due_to_provider: Number(booking.provider_due_cents || 0) / 100 + " " + String(booking.currency || "eur").toUpperCase(),
+    paid_online: Number(fullValueConnectPayment ? booking.amount_cents : (booking.fiiviu_fee_cents || booking.amount_cents || 0)) / 100 + " " + String(booking.currency || "eur").toUpperCase(),
+    due_to_provider: Number(fullValueConnectPayment ? 0 : (booking.provider_due_cents || 0)) / 100 + " " + String(booking.currency || "eur").toUpperCase(),
     payment_model: String(booking.payment_model || "legacy_connect"),
     status: booking.status,
     allowed: cancellation.allowed,
-    can_cancel: directPaymentModel ? cancellation.canCancel : cancellation.allowed,
+    can_cancel: fullOnlinePaymentModel ? cancellation.canCancel : cancellation.allowed,
     cancellation_deadline: cancellation.deadline,
     cancellation_hours: CANCELLATION_HOURS,
     policy_text: policyText
