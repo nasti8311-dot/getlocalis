@@ -19,35 +19,45 @@
 ## Safety controls
 
 - New checkout, onboarding, status-sync and payout code rejects non-`sk_test_` Stripe keys.
-- Monthly payout cron: `0 5 1 * *`; legacy settlement cron remains separate.
-- No production migration was applied and no production deployment was run in this branch.
-- A dedicated Connect preview profile now points to the isolated D1 database and preview R2 bucket. It intentionally has no production route, email binding or payout cron.
-- Production deploy workflow now performs read-only checks for migration 028 tables and blocks deployment while legacy 20/80 and 14-day legal wording remains.
+- Monthly Connect payout cron: `0 5 1 * *`; legacy settlement cron remains separate.
+- No production migration was applied and no production deployment was run for this branch.
+- The dedicated Connect preview profile points only to the isolated D1 database and preview R2 bucket. It has no production route, production email binding or payout cron.
+- Production deploy workflow performs read-only checks for migration 028 tables and blocks deployment while legacy 20/80 and 14-day legal wording remains.
 
-## Isolated preview deployment
-
-The manual-only workflow `.github/workflows/deploy-connect-preview.yml` reuses the repository's existing `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets. It does not require new GitHub secrets.
-
-To avoid creating another Stripe secret, the workflow reuses the existing `STRIPE_SECRET_KEY` secret binding on the already deployed `getlocalis-preview` Worker. It confirms only that the binding exists; it never reads or prints the value. The deployment repoints that preview Worker to the isolated Connect D1 database and preview R2 bucket. Its previous D1 database remains untouched. No `fiiviu.ro` route, production D1/R2 binding, production email binding, or cron trigger is configured.
-
-The existing preview Worker currently has no `STRIPE_WEBHOOK_SECRET` binding. Therefore checkout preparation can proceed, but end-to-end webhook verification is not complete until a dedicated Stripe test webhook endpoint is created and its signing secret is added directly as a Cloudflare Worker secret. The existing `STRIPE_SECRET_KEY` value is not readable through the Cloudflare connection; the code fails closed unless it is a test-mode key. Do not copy production secrets or paste secret values into GitHub issues, commits, or chat.
+## Isolated preview deployment and webhook
 
 Preview hostname: `https://getlocalis-preview.nasti8311.workers.dev`
 
+- Worker: `getlocalis-preview`.
+- D1: `getlocalis-connect-preview` (isolated; migration 028 applied).
+- R2: `fiiviu-provider-images-preview` (EU jurisdiction).
+- `STRIPE_MODE=test`, `UNDER_CONSTRUCTION=false`, and the preview public URL are configured.
+- `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are present as encrypted Cloudflare Worker secrets. Their values are intentionally never read or exposed.
+- A dedicated active Stripe Sandbox webhook endpoint targets `/api/stripe/webhook` on this preview hostname and subscribes to the payment, refund and dispute events used by the handler. A duplicate endpoint created during setup is disabled.
+- The Stripe signing secret was entered directly in Cloudflare; it was not copied into GitHub, source code or chat.
+
+Configuration is confirmed, but webhook delivery is **not yet end-to-end verified**. The isolated D1 currently contains zero processed webhook events, payment events, Connect recipients, marketplace allocations and payout batches. The Stripe Sandbox dashboard currently has no confirmed delivery test for the selected endpoint. Do not treat the presence of the encrypted secret as proof of successful event processing.
+
+No `fiiviu.ro` route, production D1/R2 binding, production email binding, production secret, production cron or production booking data was changed for this setup. The prior preview D1 remains untouched.
+
 ## Required before any production rollout
 
-1. Verify migration `028_stripe_connect_marketplace_v1.sql` and the isolated preview D1 schema; production D1 must remain untouched until separately authorized.
-2. Confirm the preview Worker uses only the dedicated preview D1 and preview-only R2 bucket. Do not bind preview to production D1 or production R2.
-3. Verify that the retained preview `STRIPE_SECRET_KEY` is a Stripe test-mode key. Add the test webhook signing secret directly as a Cloudflare Worker secret; never commit Stripe keys into this repository.
-4. Run end-to-end test payments for both 80/20 and 80/5/15 allocations; verify webhook retries, duplicate events, failed transfers, monthly reruns and reconciliation.
-5. Test full and partial refunds both before and after transfers, including transfer reversals and rounding to the cent.
-6. Test dispute creation, won and lost outcomes; verify the platform balance impact in Stripe test mode.
-7. Update and version the customer terms, provider agreement, affiliate agreement, cancellation/refund policy and privacy disclosures. Existing legal pages still describe the legacy 20/80 checkout and the 14-day affiliate hold.
-8. Obtain Romanian legal/accounting review for PSD2/commercial-agent structure, consumer disclosures, DAC7, VAT, supplier invoicing and RO e-Factura. Do not treat this implementation as a legal opinion.
+1. Confirm the preview Stripe secret is a test-mode key through a safe mode check; never reveal the key value.
+2. Create synthetic provider and QR-partner Connect test accounts in Stripe Sandbox and link them only to synthetic records in the isolated preview D1.
+3. Run successful and failed test payments for both 80/20 and 80/5/15 allocations; verify webhook signatures, retries, duplicate-event idempotency and D1 persistence.
+4. Test monthly payout reruns, recipient onboarding failures, idempotency, and transfer reconciliation in Stripe test mode.
+5. Test full and partial refunds before and after transfers, including transfer reversals and exact-cent rounding.
+6. Test dispute creation, won and lost outcomes; verify payout holds and platform balance effects in Stripe test mode.
+7. Update and version customer terms, provider agreement, affiliate agreement, cancellation/refund policy and privacy disclosures. Existing legal pages still describe the legacy 20/80 checkout and the 14-day affiliate hold.
+8. Obtain Romanian legal/accounting review for PSD2/commercial-agent structure, consumer disclosures, DAC7, VAT, supplier invoicing and RO e-Factura. This implementation is not a legal opinion.
 9. Build and test customer/provider invoice generation, credit notes, VAT handling, RO e-Factura and DAC7 reporting; none of these are implemented by this branch.
 10. Add an admin reconciliation interface for payout batches, transfer failures, refunds, reversals, disputes and missing recipient onboarding.
-11. Review all production D1 and Stripe settings, reconcile legacy bookings, then explicitly authorize any production migration and deployment.
+11. Define the commercial treatment of cancellations less than 24 hours before the activity. Current code does not automatically refund the full-value charge and holds the allocation; the contracts must explicitly define who receives any late-cancellation proceeds.
+12. Review production D1 and Stripe settings, reconcile legacy bookings, then separately authorize any production migration and deployment.
 
-## Known product-policy point requiring written confirmation
+## Known launch limitations
 
-For a customer cancellation less than 24 hours before the activity, the current code does not automatically refund the full-value charge and marks the allocation cancelled/held (so neither provider nor QR partner is paid automatically). This avoids releasing funds for a cancelled activity, but the commercial allocation of late-cancellation proceeds must be expressly defined in the customer and provider contracts before launch.
+- Activity completion currently relies on provider self-confirmation. Customer confirmation, attendance QR scanning, evidence upload and an admin dispute workflow are not implemented.
+- The admin reconciliation interface and invoice/e-Factura/DAC7 workflows are not implemented.
+- Romanian legal and accounting review is still required.
+- The production deploy gate intentionally blocks rollout until the schema and legal copy are ready.
