@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy isolated Stripe test Worker
+    name: Deploy Connect code to existing isolated preview
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -25,20 +25,6 @@ jobs:
             exit 1
           fi
 
-      - name: Require dedicated preview credentials
-        env:
-          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_CONNECT_PREVIEW_API_TOKEN }}
-          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_CONNECT_PREVIEW_ACCOUNT_ID }}
-          STRIPE_TEST_KEY: ${{ secrets.FIIVIU_CONNECT_PREVIEW_STRIPE_SECRET_KEY }}
-          STRIPE_TEST_WEBHOOK: ${{ secrets.FIIVIU_CONNECT_PREVIEW_STRIPE_WEBHOOK_SECRET }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ -n "$CF_API_TOKEN" ]] || { echo "Missing CLOUDFLARE_CONNECT_PREVIEW_API_TOKEN"; exit 1; }
-          [[ -n "$CF_ACCOUNT_ID" ]] || { echo "Missing CLOUDFLARE_CONNECT_PREVIEW_ACCOUNT_ID"; exit 1; }
-          [[ "$STRIPE_TEST_KEY" == sk_test_* ]] || { echo "Preview Stripe key must start with sk_test_"; exit 1; }
-          [[ "$STRIPE_TEST_WEBHOOK" == whsec_* ]] || { echo "Preview webhook secret must start with whsec_"; exit 1; }
-
       - name: Checkout
         uses: actions/checkout@v6
         with:
@@ -49,25 +35,42 @@ jobs:
         with:
           node-version: 22
 
-      - name: Deploy the isolated Worker
+      - name: Confirm existing preview Stripe secret is present
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONNECT_PREVIEW_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_CONNECT_PREVIEW_ACCOUNT_ID }}
-        run: npx --yes wrangler@4 deploy --config wrangler.connect-preview.jsonc
-
-      - name: Set dedicated Stripe test secrets
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONNECT_PREVIEW_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_CONNECT_PREVIEW_ACCOUNT_ID }}
-          STRIPE_TEST_KEY: ${{ secrets.FIIVIU_CONNECT_PREVIEW_STRIPE_SECRET_KEY }}
-          STRIPE_TEST_WEBHOOK: ${{ secrets.FIIVIU_CONNECT_PREVIEW_STRIPE_WEBHOOK_SECRET }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s' "$STRIPE_TEST_KEY" | npx --yes wrangler@4 secret put STRIPE_SECRET_KEY --config wrangler.connect-preview.jsonc
-          printf '%s' "$STRIPE_TEST_WEBHOOK" | npx --yes wrangler@4 secret put STRIPE_WEBHOOK_SECRET --config wrangler.connect-preview.jsonc
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] || { echo "Existing CLOUDFLARE_API_TOKEN repository secret is missing"; exit 1; }
+          [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] || { echo "Existing CLOUDFLARE_ACCOUNT_ID repository secret is missing"; exit 1; }
+          response="$(curl --silent --show-error --fail-with-body \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/getlocalis-preview/secrets")"
+          printf '%s' "$response" | jq -e '.success == true and any(.result[]; .name == "STRIPE_SECRET_KEY" and .type == "secret_text")' >/dev/null
+          echo "Existing STRIPE_SECRET_KEY binding is present. Its value is never read or printed."
 
-      - name: Confirm deployed preview URL
+      - name: Validate isolated Worker bundle
+        run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-connect-preview --config wrangler.connect-preview.jsonc
+
+      - name: Deploy to the existing isolated preview Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.connect-preview.jsonc
+
+      - name: Verify preview endpoint
+        shell: bash
         run: |
-          echo "Isolated preview Worker: https://getlocalis-connect-preview.nasti8311.workers.dev"
-          echo "No fiiviu.ro route is configured by this workflow."
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            status="$(curl --silent --show-error --max-time 20 -o /tmp/offers.json -w '%{http_code}' -H 'Accept: application/json' https://getlocalis-preview.nasti8311.workers.dev/api/offers || true)"
+            if [ "$status" = "200" ]; then
+              node -e 'const d=require("/tmp/offers.json"); if(!Array.isArray(d.offers)) throw new Error("Preview offers response is invalid");'
+              echo "Isolated Connect preview is responding."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Preview endpoint did not return a valid offers response (last HTTP status: $status)."
+          exit 1
