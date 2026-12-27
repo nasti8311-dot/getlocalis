@@ -174,9 +174,13 @@ async function applyRefundToMarketplaceAllocation(env,paymentIntentId){
 }
 
 async function reverseConnectTransfersForRefund(env,allocationId,paymentIntentId,providerRefund,partnerRefund){
+  const allocation=await env.DB.prepare("SELECT provider_amount_cents,partner_amount_cents FROM marketplace_payment_allocations WHERE id=? LIMIT 1").bind(allocationId).first();
   const items=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE allocation_id=? AND status IN ('transferred','reversed') AND transfer_id IS NOT NULL").bind(allocationId).all();
   for(const item of items.results||[]){
-    const target=item.recipient_kind==="provider"?providerRefund:(item.recipient_kind==="partner"?partnerRefund:0);
+    const originalShare=item.recipient_kind==="provider"?Number(allocation?.provider_amount_cents||0):(item.recipient_kind==="partner"?Number(allocation?.partner_amount_cents||0):0);
+    const cumulativeRefund=item.recipient_kind==="provider"?providerRefund:(item.recipient_kind==="partner"?partnerRefund:0);
+    const refundAlreadyAccountedAtPayout=Math.max(0,originalShare-Number(item.amount_cents||0));
+    const target=Math.min(Number(item.amount_cents||0),Math.max(0,cumulativeRefund-refundAlreadyAccountedAtPayout));
     const already=Number(item.reversed_amount_cents||0);
     const delta=target-already;
     if(delta<=0)continue;
