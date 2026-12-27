@@ -381,7 +381,8 @@ if (url.pathname === "/api/offers") {
         if(!/^acct_[A-Za-z0-9]+$/.test(accountId)){
           const params=new URLSearchParams();
           params.set("type","express");params.set("country","RO");params.set("business_type",businessType);
-          params.set("email",String(partner.contact_email||"").trim());
+          const partnerEmail=String(partner.contact_email||"").trim();
+          if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(partnerEmail))params.set("email",partnerEmail);
           params.set("capabilities[transfers][requested]","true");
           params.set("business_profile[product_description]","QR referral partner for local leisure experiences");
           params.set("metadata[fiiviu_partner_ref]",partnerRef);params.set("metadata[fiiviu_platform]","fiiviu");
