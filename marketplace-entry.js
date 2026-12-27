@@ -275,6 +275,11 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     }
 
     const validProviderAccount=String(activeProvider.connect_account_id||"").trim();
+    if(!/^acct_[A-Za-z0-9]+$/.test(validProviderAccount))return json({error:"Der Anbieter muss zuerst Stripe Connect einrichten."},409);
+    const connectRecipient=await env.DB.prepare("SELECT onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(String(activeProvider.provider_ref||"")).first().catch(()=>null);
+    if(!connectRecipient||String(connectRecipient.onboarding_status)!=="verified"||Number(connectRecipient.payouts_enabled)!==1){
+      return json({error:"Der Anbieter muss die Stripe-Identitätsprüfung abschließen, bevor Onlinebuchungen möglich sind."},409);
+    }
     const bodyProviderName=String(activeProvider.name||experience.provider_name||"").trim();
 
     // Partner attribution is client-supplied for first-touch tracking, but the
