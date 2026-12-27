@@ -2924,12 +2924,15 @@ async function sendEmailJsConfirmation(
 
   const mapLink = makeMeetingMapLink(booking);
   const directPaymentModel = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
+  const fullValueConnectPayment = String(booking.payment_model || "") === "connect_separate_charges_transfers_v1";
   const onSitePaymentMethods = directPaymentModel
     ? await getCustomerOnSitePaymentMethods(env, booking, language) : "";
   const bookingTotal = (Number(booking.total_amount_cents || booking.amount_cents || 0) / 100).toFixed(2) + " " + String(booking.currency || "eur").toUpperCase();
   const onlineFee = (Number(booking.fiiviu_fee_cents || booking.amount_cents || 0) / 100).toFixed(2) + " " + String(booking.currency || "eur").toUpperCase();
   const providerDue = (Number(booking.provider_due_cents || 0) / 100).toFixed(2) + " " + String(booking.currency || "eur").toUpperCase();
-  const totalPriceDisplay = !directPaymentModel ? bookingTotal : language === "de"
+  const totalPriceDisplay = fullValueConnectPayment
+    ? bookingTotal + (language === "de" ? " (vollständig online bezahlt)" : language === "ro" ? " (plătit integral online)" : " (paid online in full)")
+    : !directPaymentModel ? bookingTotal : language === "de"
     ? bookingTotal + " (davon " + onlineFee + " online an FiiViu; " + providerDue + " vor Ort an den Anbieter)"
     : language === "ro"
       ? bookingTotal + " (din care " + onlineFee + " avans achitat online; " + providerDue + " rest de plată direct operatorului)"
@@ -2945,12 +2948,14 @@ async function sendEmailJsConfirmation(
     booking_time: bookingTime,
     guests: String(booking.guests || 1),
     total_price: totalPriceDisplay,
-    online_fee_price: `${(Number(booking.fiiviu_fee_cents || booking.amount_cents || 0) / 100).toFixed(2)} ${String(booking.currency || "eur").toUpperCase()}`,
-    provider_due_price: `${(Number(booking.provider_due_cents || 0) / 100).toFixed(2)} ${String(booking.currency || "eur").toUpperCase()}`,
-    mail_online_fee_label: language === "de" ? "Online geleistete Anzahlung (20 %)" : language === "ro" ? "Avans plătit online (20%)" : "Deposit paid online (20%)",
-    mail_provider_due_label: language === "de" ? "Vor Ort an Anbieter (80 %)" : language === "ro" ? "De plătit la operator (80%)" : "Due to provider in person (80%)",
-    mail_payment_note: language === "de" ? "Die restlichen 80 % werden direkt vor Ort an den Anbieter bezahlt. Zahlungsmöglichkeiten: " + onSitePaymentMethods + "." : language === "ro" ? "Restul de 80% se plătește direct operatorului, la fața locului. Metode disponibile: " + onSitePaymentMethods + "." : "The remaining 80% is paid directly to the provider in person. Available payment methods: " + onSitePaymentMethods + ".",
-    mail_payment_methods_label: language === "de" ? "Vor Ort möglich" : language === "ro" ? "Metode de plată la fața locului" : "Payment methods on site",
+    online_fee_price: `${(Number(fullValueConnectPayment ? booking.amount_cents : (booking.fiiviu_fee_cents || booking.amount_cents || 0)) / 100).toFixed(2)} ${String(booking.currency || "eur").toUpperCase()}`,
+    provider_due_price: `${(Number(fullValueConnectPayment ? 0 : (booking.provider_due_cents || 0)) / 100).toFixed(2)} ${String(booking.currency || "eur").toUpperCase()}`,
+    mail_online_fee_label: fullValueConnectPayment ? (language === "de" ? "Vollständig online bezahlt" : language === "ro" ? "Plătit integral online" : "Paid online in full") : language === "de" ? "Online geleistete Anzahlung (20 %)" : language === "ro" ? "Avans plătit online (20%)" : "Deposit paid online (20%)",
+    mail_provider_due_label: fullValueConnectPayment ? (language === "de" ? "Keine Zahlung vor Ort" : language === "ro" ? "Nicio plată la fața locului" : "No payment due at venue") : language === "de" ? "Vor Ort an Anbieter (80 %)" : language === "ro" ? "De plătit la operator (80%)" : "Due to provider in person (80%)",
+    mail_payment_note: fullValueConnectPayment
+      ? (language === "de" ? "Der Gesamtbetrag wurde vollständig online bezahlt. Vor Ort ist keine weitere Zahlung erforderlich." : language === "ro" ? "Suma integrală a fost plătită online. Nu este necesară nicio plată la fața locului." : "The full amount was paid online. No additional payment is due at the venue.")
+      : language === "de" ? "Die restlichen 80 % werden direkt vor Ort an den Anbieter bezahlt. Zahlungsmöglichkeiten: " + onSitePaymentMethods + "." : language === "ro" ? "Restul de 80% se plătește direct operatorului, la fața locului. Metode disponibile: " + onSitePaymentMethods + "." : "The remaining 80% is paid directly to the provider in person. Available payment methods: " + onSitePaymentMethods + ".",
+    mail_payment_methods_label: fullValueConnectPayment ? (language === "de" ? "Zahlung" : language === "ro" ? "Plată" : "Payment") : language === "de" ? "Vor Ort möglich" : language === "ro" ? "Metode de plată la fața locului" : "Payment methods on site",
     mail_payment_methods: onSitePaymentMethods,
     booking_id: booking.booking_id,
     booking_url: booking.booking_access_token
