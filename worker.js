@@ -955,7 +955,7 @@ async function getPartnerStats(env,partnerRef){
     const refunded=Math.min(gross,Number(allocation.refund_amount_cents||0));
     const net=Math.max(0,gross-refunded);
     const commission=Math.max(0,Number(allocation.partner_amount_cents||0)-Number(allocation.partner_refund_cents||0));
-    const available=String(allocation.completion_status)==="completed"&&String(allocation.dispute_status)==="none"&&String(allocation.payout_status)!=="refunded";
+    const available=String(allocation.completion_status)==="completed"&&["none","won"].includes(String(allocation.dispute_status))&&String(allocation.payout_status)!=="refunded";
     revenueCents+=net;commissionCents+=commission;
     if(available)availableCommissionCents+=commission;else pendingCommissionCents+=commission;
     bookingDetails.push({paymentIntentId:allocation.payment_intent_id,bookingId:allocation.booking_id,
