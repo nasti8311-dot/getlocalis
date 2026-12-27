@@ -1490,8 +1490,8 @@
                     </label>
 
                     <div class="mb-4 rounded-2xl border-2 border-fii-orange/30 bg-orange-50 p-4 sm:p-5">
-                        <p class="text-sm font-black text-fii-black" data-i18n="payment_split_title">Wichtig: Du zahlst jetzt nur 20 %.</p>
-                        <p class="mt-2 text-sm leading-relaxed text-gray-800" data-i18n="payment_split_body">Bei der Buchung werden 20 % des Gesamtpreises online bezahlt. Die übrigen 80 % bezahlst du später direkt vor Ort beim Erlebnisanbieter – nicht jetzt online.</p>
+                        <p class="text-sm font-black text-fii-black" data-i18n="payment_split_title">Wichtig: Der Gesamtbetrag wird online bezahlt.</p>
+                        <p class="mt-2 text-sm leading-relaxed text-gray-800" data-i18n="payment_split_body">Bei der Buchung bezahlst du den vollständigen Gesamtpreis online. Vor Ort beim Erlebnisanbieter ist keine weitere Zahlung erforderlich.</p>
                     </div>
 
                     <div id="payment-element"></div>
@@ -1598,11 +1598,11 @@
                 <div class="mt-3 rounded-2xl border border-white/15 bg-white/10 p-4 space-y-3">
                     <p class="text-xs font-black uppercase tracking-wide text-white" data-i18n="payment_split_title">So teilt sich die Zahlung auf</p>
                     <div class="flex justify-between gap-3 text-sm text-white">
-                        <span class="font-semibold" data-i18n="online_payment_label">Jetzt online an FiiViu (20 %)</span>
+                        <span class="font-semibold" data-i18n="online_payment_label">Gesamtbetrag jetzt online an FiiViu</span>
                         <strong id="online-fee-price" class="text-fii-orange">0 €</strong>
                     </div>
                     <div class="flex justify-between gap-3 text-sm text-white">
-                        <span class="font-semibold" data-i18n="provider_payment_label">Später vor Ort beim Anbieter (80 %)</span>
+                        <span class="font-semibold" data-i18n="provider_payment_label">Kein Restbetrag vor Ort – vollständig online bezahlt</span>
                         <strong id="provider-due-price" class="text-white">0 €</strong>
                     </div>
                 </div>
@@ -2212,7 +2212,7 @@ const translations = {
         pay_book: "Vollständig bezahlen & verbindlich buchen",
         legal_acceptance: 'Ich akzeptiere die <a href="/legal/termeni-si-conditii.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">AGB &amp; Buchungsbedingungen</a> und die für dieses Erlebnis geltenden Storno- und Rückerstattungsbedingungen. Ich habe die <a href="/legal/politica-de-confidentialitate.html" target="_blank" rel="noopener" class="underline hover:text-fii-orange">Datenschutzerklärung</a> gelesen.',
         provider_notice: "Die Leistung wird vom jeweiligen Erlebnisanbieter erbracht. FiiViu vermittelt die Buchung.",
-        cancellation_notice: "Bei Stornierung mindestens 24 Stunden vorher wird die Onlinegebühr von 20 % erstattet. Bei späterer Stornierung bleibt sie bei FiiViu. Wenn der Anbieter storniert, erhältst du die 20 % vollständig zurück.",
+        cancellation_notice: "Bei einer Stornierung mindestens 24 Stunden vor Beginn wird der vollständige online bezahlte Betrag erstattet. Spätere Stornierungen werden nicht automatisch erstattet. Wenn der Anbieter storniert, erhältst du den Gesamtbetrag vollständig zurück.",
         terms_link: "AGB & Buchungsbedingungen",
         refund_link: "Storno & Rückerstattung",
         privacy_link: "Datenschutz",
