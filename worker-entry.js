@@ -4053,7 +4053,7 @@ async function handleProviderConnectStatus(request,env){
     const status=account.payouts_enabled&&transfersActive?"verified":(account.details_submitted?"pending":"restricted");
     await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status,
       charges_enabled,payouts_enabled,details_submitted,requirements_json,last_synced_at)
-      VALUES('provider',? ,?,'company',?,?,?,?,?,?,CURRENT_TIMESTAMP)
+      VALUES('provider',? ,?,'company',?,?,?,?,?,CURRENT_TIMESTAMP)
       ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET stripe_account_id=excluded.stripe_account_id,
       onboarding_status=excluded.onboarding_status,charges_enabled=excluded.charges_enabled,
       payouts_enabled=excluded.payouts_enabled,details_submitted=excluded.details_submitted,
