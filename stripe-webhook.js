@@ -48,6 +48,9 @@ export async function handleStripeWebhook(request, env) {
       ) {
         try {
           await finalizePaidBooking(env, paymentIntent);
+          if (String(metadata.payment_model || "") === "connect_separate_charges_transfers_v1") {
+            await createMarketplacePaymentAllocation(env, paymentIntent);
+          }
         } catch (error) {
           console.error("FiiViu duplicate payment event finalization failed", error);
           return webhookError(error?.message || "Booking finalization failed", 500);
@@ -128,6 +131,82 @@ async function requireTableColumns(env,table,required){
   const missing=required.filter(name=>!existing.has(name));
   if(missing.length)throw new Error("D1 table schema is incomplete: "+table+" missing "+missing.join(", "));
 }
+async function createMarketplacePaymentAllocation(env,paymentIntent){
+  if(!env.DB)throw new Error("D1 database is not configured for Connect allocations");
+  const metadata=paymentIntent?.metadata||{};
+  const bookingId=String(metadata.booking_id||"").trim();
+  const paymentIntentId=String(paymentIntent?.id||"").trim();
+  const currency=String(paymentIntent?.currency||"eur").toLowerCase();
+  const gross=Number(paymentIntent?.amount_received||paymentIntent?.amount||0);
+  const providerRef=String(metadata.provider_ref||"").trim();
+  const providerAccount=String(metadata.provider_connect_account_id||"").trim();
+  const providerCents=Number(metadata.provider_due_cents);
+  const partnerRef=String(metadata.partner_ref||"").trim().toUpperCase();
+  const partnerCents=Number(metadata.partner_due_cents||0);
+  const fiiviuCents=Number(metadata.fiiviu_fee_cents);
+  if(!/^FV-[A-F0-9]{12}$/.test(bookingId)||!paymentIntentId||!/^acct_[A-Za-z0-9]+$/.test(providerAccount)||
+     !providerRef||!Number.isSafeInteger(gross)||gross<=0||
+     !Number.isSafeInteger(providerCents)||!Number.isSafeInteger(partnerCents)||
+     !Number.isSafeInteger(fiiviuCents)||providerCents+partnerCents+fiiviuCents!==gross||
+     !["eur","ron","usd","gbp"].includes(currency)){
+    throw new Error("Invalid Connect marketplace allocation metadata");
+  }
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS connect_recipients (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, recipient_kind TEXT NOT NULL,
+    recipient_ref TEXT NOT NULL, stripe_account_id TEXT UNIQUE,
+    onboarding_status TEXT NOT NULL DEFAULT 'not_started',
+    charges_enabled INTEGER NOT NULL DEFAULT 0, payouts_enabled INTEGER NOT NULL DEFAULT 0,
+    details_submitted INTEGER NOT NULL DEFAULT 0, requirements_json TEXT,
+    last_synced_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(recipient_kind,recipient_ref)
+  )`).run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_payment_allocations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id TEXT NOT NULL UNIQUE,
+    payment_intent_id TEXT NOT NULL UNIQUE, charge_id TEXT, currency TEXT NOT NULL,
+    gross_amount_cents INTEGER NOT NULL, provider_ref TEXT NOT NULL,
+    provider_connect_account_id TEXT, provider_amount_cents INTEGER NOT NULL,
+    partner_ref TEXT, partner_connect_account_id TEXT, partner_amount_cents INTEGER NOT NULL DEFAULT 0,
+    fiiviu_amount_cents INTEGER NOT NULL, stripe_fee_cents INTEGER NOT NULL DEFAULT 0,
+    refund_amount_cents INTEGER NOT NULL DEFAULT 0,
+    payment_model TEXT NOT NULL DEFAULT 'connect_separate_charges_transfers_v1',
+    completion_status TEXT NOT NULL DEFAULT 'pending',
+    payout_status TEXT NOT NULL DEFAULT 'held', dispute_status TEXT NOT NULL DEFAULT 'none',
+    booking_date TEXT, booking_time TEXT, completed_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+  let partnerAccount=null;
+  if(partnerRef){
+    const partner=await env.DB.prepare("SELECT stripe_account_id FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1").bind(partnerRef).first();
+    partnerAccount=String(partner?.stripe_account_id||"").trim()||null;
+  }
+  let stripeFee=0;
+  try{
+    const charge=String(paymentIntent?.latest_charge||"").trim();
+    if(charge){
+      const balance=await getChargeBalanceTransaction(env,charge);
+      const candidate=Number(balance?.fee||0);
+      if(Number.isSafeInteger(candidate)&&candidate>=0)stripeFee=candidate;
+    }
+  }catch(error){console.warn("Connect allocation fee lookup deferred",error?.message||error);}
+  await env.DB.prepare(`INSERT INTO marketplace_payment_allocations
+    (booking_id,payment_intent_id,charge_id,currency,gross_amount_cents,provider_ref,provider_connect_account_id,
+     provider_amount_cents,partner_ref,partner_connect_account_id,partner_amount_cents,fiiviu_amount_cents,
+     stripe_fee_cents,payment_model,completion_status,payout_status,dispute_status,booking_date,booking_time)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'connect_separate_charges_transfers_v1','pending','held','none',?,?)
+    ON CONFLICT(booking_id) DO UPDATE SET
+      payment_intent_id=excluded.payment_intent_id,charge_id=excluded.charge_id,
+      currency=excluded.currency,gross_amount_cents=excluded.gross_amount_cents,
+      provider_ref=excluded.provider_ref,provider_connect_account_id=excluded.provider_connect_account_id,
+      provider_amount_cents=excluded.provider_amount_cents,partner_ref=excluded.partner_ref,
+      partner_connect_account_id=excluded.partner_connect_account_id,
+      partner_amount_cents=excluded.partner_amount_cents,fiiviu_amount_cents=excluded.fiiviu_amount_cents,
+      stripe_fee_cents=excluded.stripe_fee_cents,updated_at=CURRENT_TIMESTAMP`)
+    .bind(bookingId,paymentIntentId,String(paymentIntent?.latest_charge||"")||null,currency,gross,providerRef,
+      providerAccount,providerCents,partnerRef||null,partnerAccount,partnerCents,fiiviuCents,stripeFee,
+      String(metadata.booking_date||"")||null,String(metadata.booking_time||"")||null).run();
+}
+
 async function ensureStripeWebhookEventsTable(env){await requireTableColumns(env,"stripe_webhook_events",["event_id","event_type","created_at"]);}
 async function ensureStripePaymentEventsTable(env){await requireTableColumns(env,"stripe_payment_events",["event_id","payment_intent_id","event_type","booking_id","partner_ref","amount","currency","payment_status","created_at"]);}
 async function ensureStripeRefundEventsTable(env){await requireTableColumns(env,"stripe_refund_events",["refund_id","payment_intent_id","charge_id","amount","status","event_type","created_at"]);}
