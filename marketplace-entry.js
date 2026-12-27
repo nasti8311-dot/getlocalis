@@ -1,6 +1,7 @@
 import baseWorker from "./worker-entry.js";
 import partnerWorker, { translateOfferFields, translationFieldsNeedRefresh, ensureOffersTable } from "./worker.js";
 import { authenticateProviderSession } from "./provider-auth.js";
+import { calculateMarketplaceShares } from "./marketplace-financials.js";
 
 const CORS={"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","Vary":"Origin"};
 
@@ -334,10 +335,10 @@ async function createMarketplacePaymentIntent(request,env,ctx){
 
     const totalAmount=unitPrice*guests;
     if(!Number.isSafeInteger(totalAmount)||totalAmount<50)return json({error:"Der Gesamtpreis muss mindestens 0,50 betragen."},409);
-    const partnerDueAmount=partnerRef?Math.round(totalAmount*0.05):0;
-    const providerDueAmount=Math.round(totalAmount*0.80);
-    const fiiviuFeeAmount=totalAmount-providerDueAmount-partnerDueAmount;
-    if(!Number.isSafeInteger(fiiviuFeeAmount)||fiiviuFeeAmount<0||!Number.isSafeInteger(providerDueAmount)||providerDueAmount<0||!Number.isSafeInteger(partnerDueAmount)||partnerDueAmount<0)return json({error:"Invalid calculated payment split"},409);
+    const shares=calculateMarketplaceShares(totalAmount,!!partnerRef);
+    const partnerDueAmount=shares.partner;
+    const providerDueAmount=shares.provider;
+    const fiiviuFeeAmount=shares.fiiviu;
     if(!/^acct_[A-Za-z0-9]+$/.test(validProviderAccount))return json({error:"Der Anbieter muss zuerst sein Stripe-Connect-Konto verifizieren, bevor Onlinebuchungen aktiviert werden."},409);
 
     // Never trust a client-supplied booking ID: it is persisted as a unique
