@@ -24,6 +24,19 @@
 - The Workers Build command is `npx wrangler preview`, not `wrangler deploy`. The preview currently has no active URL and no DB/R2/Email bindings.
 - Production deploy workflow now performs read-only checks for migration 028 tables and blocks deployment while legacy 20/80 and 14-day legal wording remains.
 
+## Isolated preview deployment
+
+A manual-only deployment workflow is available at `.github/workflows/deploy-connect-preview.yml`. It deploys only the dedicated Worker profile `getlocalis-connect-preview` to its `workers.dev` hostname; it does not configure a custom route and does not deploy the production Worker.
+
+Before running it, add these repository Actions secrets using a dedicated Cloudflare API token scoped to Worker deployment and a separate Stripe test-mode webhook endpoint:
+
+- `CLOUDFLARE_CONNECT_PREVIEW_API_TOKEN`
+- `CLOUDFLARE_CONNECT_PREVIEW_ACCOUNT_ID`
+- `FIIVIU_CONNECT_PREVIEW_STRIPE_SECRET_KEY` (must start with `sk_test_`)
+- `FIIVIU_CONNECT_PREVIEW_STRIPE_WEBHOOK_SECRET` (must start with `whsec_`)
+
+The workflow fails closed if any secret is missing or the Stripe key/webhook secret has the wrong prefix. It deploys the isolated D1/R2 bindings from `wrangler.connect-preview.jsonc`; it does not add the production `fiiviu.ro` route, production D1/R2 bindings, production email binding, or scheduled payout cron. The test Worker remains isolated from production. Configure the Stripe test webhook destination to `https://getlocalis-connect-preview.nasti8311.workers.dev/api/stripe/webhook` and subscribe only to the event types handled by this implementation.
+
 ## Required before any production rollout
 
 1. Apply migration `028_stripe_connect_marketplace_v1.sql` to a dedicated preview database first; verify the exact production D1 schema before applying it to production.
