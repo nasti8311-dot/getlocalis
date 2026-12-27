@@ -3949,7 +3949,8 @@ async function handleProviderConnectOnboarding(request,env){
       params.set("type","express");
       params.set("country","RO");
       params.set("business_type","company");
-      params.set("email",String(provider.contact_email||"").trim());
+      const providerEmail=String(provider.contact_email||"").trim();
+      if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(providerEmail))params.set("email",providerEmail);
       params.set("capabilities[transfers][requested]","true");
       params.set("business_profile[product_description]","Local leisure and experience services provided in Romania");
       params.set("metadata[fiiviu_provider_ref]",providerRef);
