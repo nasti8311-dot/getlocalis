@@ -421,26 +421,28 @@ if (url.pathname === "/api/offers") {
         const accountId=String(recipient?.stripe_account_id||"").trim();
         if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started"},200,corsHeaders);
         const apiVersion=String(recipient?.stripe_api_version||"v1");
-        let account,transfersActive,status,requirements;
+        let account,transfersActive,payoutsActive,status,requirements,detailsSubmitted;
         if(apiVersion==="v2"){
           account=await retrieveMarketplaceRecipientAccount(env,accountId);
           const state=marketplaceRecipientStatus(account);
-          transfersActive=state.transfersActive;status=state.status;requirements=state.requirements;
+          transfersActive=state.transfersActive;payoutsActive=state.payoutsActive;
+          status=state.status;requirements=state.requirements;detailsSubmitted=status==="verified";
         }else{
           const response=await fetch("https://api.stripe.com/v1/accounts/"+encodeURIComponent(accountId),{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});
           account=await response.json();
           if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account lookup failed.");
           transfersActive=String(account.capabilities?.transfers||"")==="active";
-          status=account.payouts_enabled&&transfersActive?"verified":(account.details_submitted?"pending":"restricted");
-          requirements=account.requirements||{};
+          payoutsActive=Boolean(account.payouts_enabled);
+          status=payoutsActive&&transfersActive?"verified":(account.details_submitted?"pending":"restricted");
+          requirements=account.requirements||{};detailsSubmitted=Boolean(account.details_submitted);
         }
         await env.DB.prepare(`UPDATE connect_recipients SET onboarding_status=?,charges_enabled=?,payouts_enabled=?,
           details_submitted=?,requirements_json=?,stripe_api_version=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
-          WHERE recipient_kind='partner' AND recipient_ref=?`).bind(status,0,transfersActive?1:0,transfersActive?1:0,
+          WHERE recipient_kind='partner' AND recipient_ref=?`).bind(status,0,payoutsActive?1:0,detailsSubmitted?1:0,
           JSON.stringify(requirements||{}),apiVersion,partnerRef).run();
         return json({connected:true,business_type:recipient.business_type,account_id:accountId,onboarding_status:status,
-          charges_enabled:false,payouts_enabled:transfersActive,transfers_enabled:transfersActive,
-          details_submitted:transfersActive,requirements:requirements||{},stripe_api_version:apiVersion},200,corsHeaders);
+          charges_enabled:false,payouts_enabled:payoutsActive,transfers_enabled:transfersActive,
+          details_submitted:detailsSubmitted,requirements:requirements||{},stripe_api_version:apiVersion},200,corsHeaders);
       }catch(error){return json({error:error?.message||"Connect status lookup failed."},500,corsHeaders)}
     }
 
