@@ -143,3 +143,11 @@ export function isConnectPayoutExecutionAllowed(env) {
   return secret.startsWith("sk_test_") ||
     String(env?.STRIPE_CONNECT_PAYOUTS_ENABLED || "").trim().toLowerCase() === "true";
 }
+
+
+export function isStripeCheckoutExecutionAllowed(env) {
+  const secret = String(env?.STRIPE_SECRET_KEY || "").trim();
+  if (!isStripeModeConsistent(env)) return false;
+  return secret.startsWith("sk_test_") ||
+    String(env?.STRIPE_LIVE_CHECKOUT_ENABLED || "").trim().toLowerCase() === "true";
+}
