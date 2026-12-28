@@ -2768,6 +2768,7 @@ async function sendResendConfirmation(env, booking) {
   const onlineFee = (Number(booking.fiiviu_fee_cents || booking.amount_cents || 0) / 100).toFixed(2) + " " + currency;
   const providerDue = (Number(booking.provider_due_cents || 0) / 100).toFixed(2) + " " + currency;
   const directPayment = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
+  const fullValueConnectPayment = String(booking.payment_model || "") === "connect_separate_charges_transfers_v1";
   const bookingId = String(booking.booking_id || "");
   const provider = String(booking.provider_name || "FiiViu");
   const meetingPoint = String(localizedOffer?.meetingPoint || booking.meeting_point_name || "");
