@@ -3994,7 +3994,6 @@ function updateTotal() {
 ============================================================ */
 
 async function createPaymentIntent({
-    bookingId,
     tourName,
     guests,
     customerName,
@@ -4033,7 +4032,6 @@ const response =
             },
 
             body: JSON.stringify({
-                bookingId: bookingId,
                 tourName: tourName,
                 guests: Number(guests),
                 customerName: customerName,
@@ -4180,14 +4178,6 @@ async function processBooking(event) {
     }
 
 
-    const bookingId =
-        "FV-" +
-        Math.floor(
-            100000 +
-            Math.random() * 900000
-        );
-
-
     try {
 
         /* ----------------------------------------------------
@@ -4205,7 +4195,6 @@ async function processBooking(event) {
         if (!pendingPaymentData) {
         const paymentData =
             await createPaymentIntent({
-                bookingId: bookingId,
                 tourName: tourName,
                 guests: guests,
                 customerName: name,
