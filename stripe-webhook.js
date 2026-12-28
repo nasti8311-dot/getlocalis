@@ -219,7 +219,7 @@ async function reverseConnectTransfersForRefund(env,allocationId,paymentIntentId
     const already=Number(item.reversed_amount_cents||0);
     const delta=target-already;
     if(delta<=0)continue;
-    if(!String(env.STRIPE_SECRET_KEY||"").startsWith("sk_test_"))throw new Error("Connect transfer reversals are restricted to Stripe test mode.");
+    if(!isConnectPayoutExecutionAllowed(env))throw new Error("Connect transfer reversals require a matching Stripe mode; live reversals additionally require STRIPE_CONNECT_PAYOUTS_ENABLED=true.");
     const params=new URLSearchParams();
     params.set("amount",String(delta));
     params.set("metadata[payment_intent_id]",paymentIntentId);
