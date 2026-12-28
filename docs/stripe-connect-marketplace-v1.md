@@ -8,8 +8,11 @@
   - QR partner: 5% when a valid partner referral is attributed.
   - FiiViu: 15% with a partner, otherwise 20%.
 - Stripe processing fees remain FiiViu's cost and are recorded separately; they are not deducted from provider or partner shares.
-- Provider onboarding uses a Romanian company Express connected account.
-- QR partner onboarding supports `individual` and `company` connected-account business types.
+- New provider and QR-partner onboarding creates Accounts v2 recipient accounts (`identity.country=RO`, `configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested=true`, `dashboard=express`). Providers are companies; QR partners can be individuals or companies.
+- The platform responsibility defaults are explicitly set to `fees_collector=application` and `losses_collector=application`; the platform therefore bears Stripe fees and connected-account negative-balance liability.
+- Existing Accounts v1 connected-account IDs are not recreated or migrated implicitly. A per-recipient `stripe_api_version` marker routes legacy accounts through v1 retrieval/onboarding and new accounts through v2.
+- New onboarding uses `/v2/core/account_links` with `use_case.type=account_onboarding`. Status checks use the v2 `configuration.recipient.capabilities.stripe_balance.stripe_transfers.status`, not deprecated `payouts_enabled` as the Stripe source of truth.
+- The monthly payout runner re-fetches the v2 recipient capability immediately before creating a transfer and holds payouts if Stripe cannot confirm an active capability.
 - Provider confirms the activity after its scheduled date/time. Only completed, undisputed allocations enter monthly payout processing. This is currently a provider self-confirmation; customer confirmation, attendance QR scanning, evidence upload and an admin dispute workflow are not yet implemented.
 - Monthly payout runner creates idempotent transfers from the original charge. Missing/unverified recipients remain unpaid and are retried in later monthly runs.
 - Partial refunds are allocated proportionally to provider, partner and FiiViu shares. If a recipient has already been paid, the corresponding transfer is reversed proportionally.
@@ -20,6 +23,7 @@
 
 - New checkout, onboarding, status-sync and payout code rejects non-`sk_test_` Stripe keys.
 - Monthly Connect payout cron: `0 5 1 * *`; legacy settlement cron remains separate.
+- Migration 029 adds `connect_recipients.stripe_api_version`; it was applied only to the isolated preview D1. Existing rows default to `v1` so historical connected accounts retain their API path.
 - No production migration was applied and no production deployment was run for this branch.
 - The dedicated Connect preview profile points only to the isolated D1 database and preview R2 bucket. It has no production route, production email binding or payout cron.
 - Production deploy workflow performs read-only checks for migration 028 tables and blocks deployment while legacy 20/80 and 14-day legal wording remains.
@@ -33,7 +37,8 @@ Preview hostname: `https://getlocalis-preview.nasti8311.workers.dev`
 - R2: `fiiviu-provider-images-preview` (EU jurisdiction).
 - `STRIPE_MODE=test`, `UNDER_CONSTRUCTION=false`, and the preview public URL are configured.
 - `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are present as encrypted Cloudflare Worker secrets. Their values are intentionally never read or exposed.
-- A dedicated active Stripe Sandbox webhook endpoint targets `/api/stripe/webhook` on this preview hostname and subscribes to the payment, refund and dispute events used by the handler. A duplicate endpoint created during setup is disabled.
+- A dedicated active Stripe Sandbox snapshot webhook endpoint targets `/api/stripe/webhook` on this preview hostname and subscribes to the payment, refund and dispute events used by the handler. A duplicate endpoint created during setup is disabled.
+- A separate Accounts v2 thin-event destination for `v2.core.account[requirements].updated` and `v2.core.account.configuration.recipient.capability_status_updated` is not yet configured. Until it is configured, onboarding status refreshes on the provider/partner status endpoints and the monthly payout runner performs a fresh capability check before each transfer.
 - The Stripe signing secret was entered directly in Cloudflare; it was not copied into GitHub, source code or chat.
 
 Configuration is confirmed, but webhook delivery is **not yet end-to-end verified**. The isolated D1 currently contains zero processed webhook events, payment events, Connect recipients, marketplace allocations and payout batches. The Stripe Sandbox dashboard currently has no confirmed delivery test for the selected endpoint. Do not treat the presence of the encrypted secret as proof of successful event processing.
@@ -43,8 +48,8 @@ No `fiiviu.ro` route, production D1/R2 binding, production email binding, produc
 ## Required before any production rollout
 
 1. Confirm the preview Stripe secret is a test-mode key through a safe mode check; never reveal the key value.
-2. Create synthetic provider and QR-partner Connect test accounts in Stripe Sandbox and link them only to synthetic records in the isolated preview D1.
-3. Run successful and failed test payments for both 80/20 and 80/5/15 allocations; verify webhook signatures, retries, duplicate-event idempotency and D1 persistence.
+2. Confirm the platform's Accounts v2 eligibility and any required Dashboard acknowledgement/identity-verification steps. Stripe documents `account_creation_liability_unacknowledged` and `account_creation_identity_verification_incomplete` errors for recipient account creation with application-owned losses; Sandbox mode is not documented as bypassing these checks. Then create synthetic provider and QR-partner Accounts v2 test accounts and link them only to synthetic records in the isolated preview D1.
+3. Configure the Accounts v2 thin-event destination and its separate signing secret, then test `v2.core.account[requirements].updated` and `v2.core.account.configuration.recipient.capability_status_updated`. Run successful and failed test payments for both 80/20 and 80/5/15 allocations; verify webhook signatures, retries, duplicate-event idempotency and D1 persistence.
 4. Test monthly payout reruns, recipient onboarding failures, idempotency, and transfer reconciliation in Stripe test mode.
 5. Test full and partial refunds before and after transfers, including transfer reversals and exact-cent rounding.
 6. Test dispute creation, won and lost outcomes; verify payout holds and platform balance effects in Stripe test mode.
