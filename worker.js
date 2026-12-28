@@ -1,5 +1,5 @@
 import { handleStripeWebhook, handleStripeConnectV2Webhook } from "./stripe-webhook.js";
-import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus } from "./stripe-connect-v2.js";
+import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent } from "./stripe-connect-v2.js";
 
 export default {
   async fetch(request, env) {
@@ -360,7 +360,7 @@ if (url.pathname === "/api/offers") {
     if (url.pathname === "/api/partner/connect-onboarding") {
       if(request.method!=="POST")return json({error:"Method Not Allowed"},405,corsHeaders);
       if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503,corsHeaders);
-      if(!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_"))return json({error:"Connect onboarding is restricted to Stripe test mode."},503,corsHeaders);
+      if(!isStripeModeConsistent(env))return json({error:"Connect onboarding Stripe mode does not match STRIPE_MODE."},503,corsHeaders);
       try{
         const partnerRef=await authenticatePartner(request,env);
         if(!partnerRef)return json({error:"Unauthorized"},401,corsHeaders);
@@ -413,7 +413,7 @@ if (url.pathname === "/api/offers") {
     if (url.pathname === "/api/partner/connect-status") {
       if(request.method!=="GET")return json({error:"Method Not Allowed"},405,corsHeaders);
       if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503,corsHeaders);
-      if(!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_"))return json({error:"Connect status is restricted to Stripe test mode."},503,corsHeaders);
+      if(!isStripeModeConsistent(env))return json({error:"Connect status Stripe mode does not match STRIPE_MODE."},503,corsHeaders);
       try{
         const partnerRef=await authenticatePartner(request,env);
         if(!partnerRef)return json({error:"Unauthorized"},401,corsHeaders);
