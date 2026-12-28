@@ -103,6 +103,18 @@ test("Accounts v2 capability status only verifies active stripe_transfers", () =
     }
   });
   assert.equal(restricted.status, "restricted");
+  const rejected = marketplaceRecipientStatus({
+    configuration: {
+      recipient: {
+        capabilities: {
+          stripe_balance: {
+            stripe_transfers: { status: "rejected", status_details: [{ code: "rejected_platform_other" }] }
+          }
+        }
+      }
+    }
+  });
+  assert.equal(rejected.status, "restricted");
   const pending = marketplaceRecipientStatus({
     configuration: {
       recipient: {
