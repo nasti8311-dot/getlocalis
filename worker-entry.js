@@ -16,6 +16,22 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
+    // One-booking email retry utility, restricted to the isolated test preview.
+    if (request.method === "GET" && url.pathname === "/preview-resend.html") {
+      const previewHost = "getlocalis-preview.nasti8311.workers.dev";
+      if (url.hostname !== previewHost || String(env.STRIPE_MODE || "") !== "test") {
+        return new Response("Not found", { status: 404 });
+      }
+      const assetUrl = new URL(url);
+      assetUrl.pathname = "/preview-resend.html";
+      const asset = await env.ASSETS.fetch(new Request(assetUrl.toString(), { headers: request.headers }));
+      return new Response(asset.body, { status: asset.status, headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"
+      }});
+    }
+
     // Serve the affiliate registration page directly from the Pages asset binding.
     // It does not need the marketplace checkout bridge injected into ordinary HTML.
     if (request.method === "GET" && (
