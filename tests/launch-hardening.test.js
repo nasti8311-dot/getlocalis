@@ -115,6 +115,12 @@ test("full-value Connect checkout prices the experience in the marketplace layer
   assert.match(marketplace, /body\.amount=totalAmount/);
   assert.match(marketplace, /body\.totalAmountCents=totalAmount/);
   assert.match(marketplace, /body\.paymentModel="connect_separate_charges_transfers_v1"/);
+  assert.match(marketplace, /SELECT stripe_account_id FROM connect_recipients WHERE recipient_kind='partner'/);
+  assert.match(marketplace, /body\.partnerConnectAccountId=partnerConnectAccountId/);
+  assert.match(worker, /metadata\\[partner_connect_account_id\\]/);
+  const webhook = read("stripe-webhook.js");
+  assert.match(webhook, /metadata\.partner_connect_account_id/);
+  assert.match(webhook, /Invalid snapshotted partner Connect account/);
   assert.match(worker, /Unsupported payment model/);
   assert.match(worker, /amount !== totalAmountCents/);
   assert.match(worker, /totalAmountCents !== fiiviuFeeCents \+ providerDueCents \+ partnerDueCents/);
