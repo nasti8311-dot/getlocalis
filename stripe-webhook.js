@@ -237,8 +237,13 @@ async function createMarketplacePaymentAllocation(env,paymentIntent){
   }
 
 
-  let partnerAccount=null;
-  if(partnerRef){
+  let partnerAccount=String(metadata.partner_connect_account_id||"").trim()||null;
+  if(partnerAccount&&!/^acct_[A-Za-z0-9]+$/.test(partnerAccount)){
+    throw new Error("Invalid snapshotted partner Connect account");
+  }
+  // Older bookings without a snapshot may still be associated with a partner
+  // account created later; new bookings retain the account chosen at checkout.
+  if(partnerRef&&!partnerAccount){
     const partner=await env.DB.prepare("SELECT stripe_account_id FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1").bind(partnerRef).first();
     partnerAccount=String(partner?.stripe_account_id||"").trim()||null;
   }
