@@ -1,0 +1,113 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createMarketplaceRecipientAccount,
+  createMarketplaceRecipientAccountLink,
+  retrieveMarketplaceRecipientAccount,
+  marketplaceRecipientStatus
+} from "../stripe-connect-v2.js";
+
+test("Accounts v2 recipient creation requests Romanian company recipient transfers and platform responsibilities", async () => {
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options, body: JSON.parse(options.body) };
+    return new Response(JSON.stringify({ id: "acct_test_v2" }), { status: 200 });
+  };
+  try {
+    const result = await createMarketplaceRecipientAccount({ STRIPE_SECRET_KEY: "sk_test_example" }, {
+      recipientRef: "provider-1", recipientKind: "provider", displayName: "Provider SRL",
+      email: "provider@example.ro", businessType: "company"
+    });
+    assert.equal(result.id, "acct_test_v2");
+    assert.equal(request.url, "https://api.stripe.com/v2/core/accounts");
+    assert.equal(request.options.headers["Stripe-Version"], "2026-12-16.endive");
+    assert.equal(request.options.headers["Idempotency-Key"], "fiiviu-connect-v2-provider-provider-1");
+    assert.equal(request.body.identity.country, "RO");
+    assert.equal(request.body.identity.entity_type, "company");
+    assert.equal(request.body.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
+    assert.equal(request.body.dashboard, "express");
+    assert.equal(request.body.defaults.responsibilities.fees_collector, "application");
+    assert.equal(request.body.defaults.responsibilities.losses_collector, "application");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Accounts v2 recipient creation supports partner individuals and requires a valid email", async () => {
+  const originalFetch = globalThis.fetch;
+  let body;
+  globalThis.fetch = async (_url, options) => {
+    body = JSON.parse(options.body);
+    return new Response(JSON.stringify({ id: "acct_test_partner" }), { status: 200 });
+  };
+  try {
+    await createMarketplaceRecipientAccount({ STRIPE_SECRET_KEY: "sk_test_example" }, {
+      recipientRef: "partner-1", recipientKind: "partner", displayName: "Partner",
+      email: "partner@example.ro", businessType: "individual"
+    });
+    assert.equal(body.identity.entity_type, "individual");
+    await assert.rejects(
+      createMarketplaceRecipientAccount({ STRIPE_SECRET_KEY: "sk_test_example" }, {
+        recipientRef: "partner-2", recipientKind: "partner", displayName: "Partner",
+        email: "", businessType: "individual"
+      }),
+      error => error.code === "contact_email_required"
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Accounts v2 onboarding links use the v2 account_onboarding use case", async () => {
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, body: JSON.parse(options.body) };
+    return new Response(JSON.stringify({ url: "https://connect.stripe.test/link", expires_at: "2026-12-28T12:00:00Z" }), { status: 200 });
+  };
+  try {
+    const result = await createMarketplaceRecipientAccountLink(
+      { STRIPE_SECRET_KEY: "sk_test_example" }, "acct_test_v2",
+      "https://preview.example/provider.html?connect=refresh",
+      "https://preview.example/provider.html?connect=return"
+    );
+    assert.equal(result.url, "https://connect.stripe.test/link");
+    assert.equal(request.url, "https://api.stripe.com/v2/core/account_links");
+    assert.equal(request.body.account, "acct_test_v2");
+    assert.equal(request.body.use_case.type, "account_onboarding");
+    assert.equal(request.body.use_case.account_onboarding.refresh_url, "https://preview.example/provider.html?connect=refresh");
+    assert.equal(request.body.use_case.account_onboarding.return_url, "https://preview.example/provider.html?connect=return");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Accounts v2 capability status only verifies active stripe_transfers", () => {
+  assert.deepEqual(marketplaceRecipientStatus({
+    configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: "active" } } } } },
+    requirements: { entries: [] }
+  }), { transfersActive: true, status: "verified", requirements: { entries: [] } });
+  assert.equal(marketplaceRecipientStatus({
+    configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: "restricted", status_details: [{ code: "requirements_past_due" }] } } } }
+  }).status, "restricted");
+  assert.equal(marketplaceRecipientStatus({ configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: "pending" } } } } }).status, "pending");
+});
+
+test("Accounts v2 retrieval requests recipient capability and requirements", async () => {
+  const originalFetch = globalThis.fetch;
+  let requestUrl;
+  globalThis.fetch = async (url, options) => {
+    requestUrl = new URL(url);
+    assert.equal(options.headers["Stripe-Version"], "2026-12-16.endive");
+    return new Response(JSON.stringify({ id: "acct_test_v2" }), { status: 200 });
+  };
+  try {
+    await retrieveMarketplaceRecipientAccount({ STRIPE_SECRET_KEY: "sk_test_example" }, "acct_test_v2");
+    assert.equal(requestUrl.pathname, "/v2/core/accounts/acct_test_v2");
+    assert.equal(requestUrl.searchParams.get("include[0]"), "configuration.recipient");
+    assert.equal(requestUrl.searchParams.get("include[1]"), "requirements");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
