@@ -178,3 +178,14 @@ test("Stripe Accounts v2 webhooks can sync live onboarding without enabling live
   assert.equal(isStripeModeConsistent({ STRIPE_SECRET_KEY: "sk_test_example", STRIPE_MODE: "live" }), false);
   assert.equal(isStripeModeConsistent({ STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "test" }), false);
 });
+
+
+test("live FiiViu checkout remains off until its own explicit launch switch is enabled", async () => {
+  const { isStripeCheckoutExecutionAllowed } = await import("../stripe-connect-v2.js");
+  const live = { STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "live" };
+  assert.equal(isStripeCheckoutExecutionAllowed(live), false);
+  assert.equal(isStripeCheckoutExecutionAllowed({ ...live, STRIPE_LIVE_CHECKOUT_ENABLED: "false" }), false);
+  assert.equal(isStripeCheckoutExecutionAllowed({ ...live, STRIPE_LIVE_CHECKOUT_ENABLED: "true" }), true);
+  assert.equal(isStripeCheckoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_test_example", STRIPE_MODE: "test" }), true);
+  assert.equal(isStripeCheckoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "test", STRIPE_LIVE_CHECKOUT_ENABLED: "true" }), false);
+});
