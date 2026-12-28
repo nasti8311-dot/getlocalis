@@ -353,6 +353,17 @@ test("marketplace PaymentIntent creation stays in the authenticated worker path"
   assert.ok(block.includes("automatic_payment_methods[enabled]"));
 });
 
+
+test("checkout confirmation uses only the server-generated booking ID", () => {
+  const worker = read("worker-entry.js");
+  const homepage = read("index.html");
+  assert.match(worker, /bookingId:String\(data\.bookingId\)/);
+  assert.match(homepage, /paymentData\.bookingId/);
+  assert.match(homepage, /finalizedBookingId !== expectedBookingId/);
+  assert.match(homepage, /Die Zahlung ist erfolgt, aber die Buchungsnummer konnte nicht eindeutig abgeglichen werden/);
+  assert.doesNotMatch(homepage, /finalizeData\.booking_id \|\| bookingContext\?\.bookingId \|\| bookingId/);
+});
+
 test("marketplace entrypoint stays wired to the current worker implementation", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /import baseWorker from ["']\.\/worker-entry\.js["']/);
