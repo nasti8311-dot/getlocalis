@@ -185,7 +185,8 @@ test("live FiiViu checkout remains off until its own explicit launch switch is e
   const live = { STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "live" };
   assert.equal(isStripeCheckoutExecutionAllowed(live), false);
   assert.equal(isStripeCheckoutExecutionAllowed({ ...live, STRIPE_LIVE_CHECKOUT_ENABLED: "false" }), false);
-  assert.equal(isStripeCheckoutExecutionAllowed({ ...live, STRIPE_LIVE_CHECKOUT_ENABLED: "true" }), true);
+  assert.equal(isStripeCheckoutExecutionAllowed({ ...live, STRIPE_LIVE_CHECKOUT_ENABLED: "true" }), false);
+  assert.equal(isStripeCheckoutExecutionAllowed({ ...live, STRIPE_LIVE_CHECKOUT_ENABLED: "true", STRIPE_CONNECT_PAYOUTS_ENABLED: "true" }), true);
   assert.equal(isStripeCheckoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_test_example", STRIPE_MODE: "test" }), true);
   assert.equal(isStripeCheckoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "test", STRIPE_LIVE_CHECKOUT_ENABLED: "true" }), false);
 });
