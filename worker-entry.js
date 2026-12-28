@@ -4031,20 +4031,22 @@ async function handleProviderConnectStatus(request,env){
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started"},200);
     const recipient=await env.DB.prepare("SELECT stripe_api_version FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(providerRef).first();
     const apiVersion=String(recipient?.stripe_api_version||"v1");
-    let account,transfersActive,status,requirements;
+    let account,transfersActive,status,requirements,payoutsEnabled=false,detailsSubmitted=false;
     if(apiVersion==="v2"){
       account=await retrieveMarketplaceRecipientAccount(env,accountId);
       const state=marketplaceRecipientStatus(account);
-      transfersActive=state.transfersActive;status=state.status;requirements=state.requirements;
+      transfersActive=state.transfersActive;payoutsEnabled=state.payoutsActive;
+      status=state.status;requirements=state.requirements;detailsSubmitted=status==="verified";
     }else{
       const response=await fetch("https://api.stripe.com/v1/accounts/"+encodeURIComponent(accountId),{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});
       account=await response.json();
       if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account lookup failed.");
       transfersActive=String(account.capabilities?.transfers||"")==="active";
-      status=account.payouts_enabled&&transfersActive?"verified":(account.details_submitted?"pending":"restricted");
+      payoutsEnabled=Boolean(account.payouts_enabled);
+      detailsSubmitted=Boolean(account.details_submitted);
+      status=payoutsEnabled&&transfersActive?"verified":(detailsSubmitted?"pending":"restricted");
       requirements=account.requirements||{};
     }
-    const payoutsEnabled=transfersActive;
     await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status,
       charges_enabled,payouts_enabled,details_submitted,requirements_json,stripe_api_version,last_synced_at)
       VALUES('provider',? ,?,'company',?,?,?,?,?,?,CURRENT_TIMESTAMP)
@@ -4053,10 +4055,10 @@ async function handleProviderConnectStatus(request,env){
       payouts_enabled=excluded.payouts_enabled,details_submitted=excluded.details_submitted,
       requirements_json=excluded.requirements_json,stripe_api_version=excluded.stripe_api_version,
       last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`)
-      .bind(providerRef,accountId,status,0,payoutsEnabled?1:0,transfersActive?1:0,JSON.stringify(requirements||{}),apiVersion).run();
+      .bind(providerRef,accountId,status,0,payoutsEnabled?1:0,detailsSubmitted?1:0,JSON.stringify(requirements||{}),apiVersion).run();
     return json({connected:true,account_id:accountId,onboarding_status:status,
       charges_enabled:false,payouts_enabled:payoutsEnabled,transfers_enabled:transfersActive,
-      details_submitted:transfersActive,requirements:requirements||{},stripe_api_version:apiVersion},200);
+      details_submitted:detailsSubmitted,requirements:requirements||{},stripe_api_version:apiVersion},200);
   }catch(error){
     console.error("FiiViu provider Connect status failed",error);
     return json({error:error?.message||"Connect status lookup failed."},500);
