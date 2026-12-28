@@ -83,17 +83,20 @@ test("Accounts v2 onboarding links use the v2 account_onboarding use case", asyn
   }
 });
 
-test("Accounts v2 capability status only verifies active stripe_transfers", () => {
+test("Accounts v2 payout readiness requires both active transfers and payouts capabilities", () => {
   assert.deepEqual(marketplaceRecipientStatus({
-    configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: "active" } } } } },
+    configuration: { recipient: { capabilities: { stripe_balance: {
+      stripe_transfers: { status: "active" }, payouts: { status: "active" }
+    } } } },
     requirements: { entries: [] }
-  }), { transfersActive: true, status: "verified", requirements: { entries: [] } });
+  }), { transfersActive: true, payoutsActive: true, status: "verified", requirements: { entries: [] } });
   const restricted = marketplaceRecipientStatus({
     configuration: {
       recipient: {
         capabilities: {
           stripe_balance: {
-            stripe_transfers: {
+            stripe_transfers: { status: "active" },
+            payouts: {
               status: "restricted",
               status_details: [{ code: "requirements_past_due" }]
             }
@@ -103,12 +106,15 @@ test("Accounts v2 capability status only verifies active stripe_transfers", () =
     }
   });
   assert.equal(restricted.status, "restricted");
+  assert.equal(restricted.transfersActive, true);
+  assert.equal(restricted.payoutsActive, false);
   const rejected = marketplaceRecipientStatus({
     configuration: {
       recipient: {
         capabilities: {
           stripe_balance: {
-            stripe_transfers: { status: "rejected", status_details: [{ code: "rejected_platform_other" }] }
+            stripe_transfers: { status: "rejected", status_details: [{ code: "rejected_platform_other" }] },
+            payouts: { status: "active" }
           }
         }
       }
@@ -120,13 +126,16 @@ test("Accounts v2 capability status only verifies active stripe_transfers", () =
       recipient: {
         capabilities: {
           stripe_balance: {
-            stripe_transfers: { status: "pending" }
+            stripe_transfers: { status: "active" },
+            payouts: { status: "pending" }
           }
         }
       }
     }
   });
   assert.equal(pending.status, "pending");
+  assert.equal(pending.transfersActive, true);
+  assert.equal(pending.payoutsActive, false);
 });
 
 test("Accounts v2 retrieval requests recipient capability and requirements", async () => {
