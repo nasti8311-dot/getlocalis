@@ -1,4 +1,5 @@
 import legacyWorker from "./worker.js";
+import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus } from "./stripe-connect-v2.js";
 import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
 // FiiViu deployment sync: EmailJS private-key sender
 
@@ -3960,46 +3961,44 @@ async function handleProviderConnectOnboarding(request,env){
     await ensureProvidersTable(env);
     const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,connect_account_id,active FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
     if(!provider)return json({error:"Provider not found."},404);
+    const existingRecipient=await env.DB.prepare("SELECT stripe_account_id,stripe_api_version FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(providerRef).first();
     let accountId=String(provider.connect_account_id||"").trim();
+    let apiVersion=accountId ? String(existingRecipient?.stripe_api_version||"v1") : "v2";
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId)){
-      const params=new URLSearchParams();
-      params.set("type","express");
-      params.set("country","RO");
-      params.set("business_type","company");
-      const providerEmail=String(provider.contact_email||"").trim();
-      if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(providerEmail))params.set("email",providerEmail);
-      params.set("capabilities[transfers][requested]","true");
-      params.set("business_profile[product_description]","Local leisure and experience services provided in Romania");
-      params.set("metadata[fiiviu_provider_ref]",providerRef);
-      params.set("metadata[fiiviu_platform]","fiiviu");
-      const response=await fetch("https://api.stripe.com/v1/accounts",{
-        method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"fiiviu-connect-provider-"+providerRef},body:params
+      const account=await createMarketplaceRecipientAccount(env,{
+        recipientRef:providerRef,recipientKind:"provider",displayName:provider.name,
+        email:provider.contact_email,businessType:"company"
       });
-      const account=await response.json();
-      if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account creation failed.");
       accountId=String(account.id||"");
-      if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe did not return a valid connected account ID.");
+      if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe did not return a valid Accounts v2 recipient ID.");
+      apiVersion="v2";
       await env.DB.prepare("UPDATE providers SET connect_account_id=? WHERE provider_ref=?").bind(accountId,providerRef).run();
     }
-
-    await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status)
-      VALUES('provider',?,?,'company','pending')
-      ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET stripe_account_id=excluded.stripe_account_id,business_type='company',updated_at=CURRENT_TIMESTAMP`).bind(providerRef,accountId).run();
+    await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status,stripe_api_version)
+      VALUES('provider',?,?,'company','pending',?)
+      ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET
+      stripe_account_id=CASE WHEN connect_recipients.stripe_account_id IS NULL OR connect_recipients.stripe_account_id='' THEN excluded.stripe_account_id ELSE connect_recipients.stripe_account_id END,
+      stripe_api_version=CASE WHEN connect_recipients.stripe_account_id=excluded.stripe_account_id THEN excluded.stripe_api_version ELSE connect_recipients.stripe_api_version END,
+      business_type='company',updated_at=CURRENT_TIMESTAMP`).bind(providerRef,accountId,apiVersion).run();
     const base=String(env.PUBLIC_APP_URL||"https://fiiviu.ro").replace(/\/$/,"");
-    const params=new URLSearchParams();
-    params.set("account",accountId);
-    params.set("refresh_url",base+"/provider.html?connect=refresh");
-    params.set("return_url",base+"/provider.html?connect=return");
-    params.set("type","account_onboarding");
-    const linkResponse=await fetch("https://api.stripe.com/v1/account_links",{
-      method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded"},body:params
-    });
-    const link=await linkResponse.json();
-    if(!linkResponse.ok)throw new Error(link?.error?.message||"Stripe onboarding link could not be created.");
+    let link;
+    if(apiVersion==="v2"){
+      link=await createMarketplaceRecipientAccountLink(env,accountId,base+"/provider.html?connect=refresh",base+"/provider.html?connect=return");
+    }else{
+      const params=new URLSearchParams();
+      params.set("account",accountId);
+      params.set("refresh_url",base+"/provider.html?connect=refresh");
+      params.set("return_url",base+"/provider.html?connect=return");
+      params.set("type","account_onboarding");
+      const response=await fetch("https://api.stripe.com/v1/account_links",{method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded"},body:params});
+      link=await response.json();
+      if(!response.ok)throw new Error(link?.error?.message||"Stripe onboarding link could not be created.");
+    }
     return json({success:true,url:link.url,expires_at:link.expires_at,account_id:accountId},200);
   }catch(error){
     console.error("FiiViu provider Connect onboarding failed",error);
-    return json({error:error?.message||"Connect onboarding failed."},500);
+    const status=error?.code==="account_creation_liability_unacknowledged"||error?.code==="account_creation_identity_verification_incomplete"?409:(error?.status===400?400:500);
+    return json({error:error?.message||"Connect onboarding failed.",stripe_error_code:error?.code||undefined},status);
   }
 }
 
@@ -4010,27 +4009,37 @@ async function handleProviderConnectStatus(request,env){
   const providerRef=await providerRefFromSession(request,env);
   if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
-
     const provider=await env.DB.prepare("SELECT provider_ref,connect_account_id FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
     const accountId=String(provider?.connect_account_id||"").trim();
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started"},200);
-    const response=await fetch("https://api.stripe.com/v1/accounts/"+encodeURIComponent(accountId),{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});
-    const account=await response.json();
-    if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account lookup failed.");
-    const transfersActive=String(account.capabilities?.transfers||"")==="active";
-    const status=account.payouts_enabled&&transfersActive?"verified":(account.details_submitted?"pending":"restricted");
+    const recipient=await env.DB.prepare("SELECT stripe_api_version FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(providerRef).first();
+    const apiVersion=String(recipient?.stripe_api_version||"v1");
+    let account,transfersActive,status,requirements;
+    if(apiVersion==="v2"){
+      account=await retrieveMarketplaceRecipientAccount(env,accountId);
+      const state=marketplaceRecipientStatus(account);
+      transfersActive=state.transfersActive;status=state.status;requirements=state.requirements;
+    }else{
+      const response=await fetch("https://api.stripe.com/v1/accounts/"+encodeURIComponent(accountId),{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});
+      account=await response.json();
+      if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account lookup failed.");
+      transfersActive=String(account.capabilities?.transfers||"")==="active";
+      status=account.payouts_enabled&&transfersActive?"verified":(account.details_submitted?"pending":"restricted");
+      requirements=account.requirements||{};
+    }
+    const payoutsEnabled=transfersActive;
     await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status,
-      charges_enabled,payouts_enabled,details_submitted,requirements_json,last_synced_at)
-      VALUES('provider',? ,?,'company',?,?,?,?,?,CURRENT_TIMESTAMP)
+      charges_enabled,payouts_enabled,details_submitted,requirements_json,stripe_api_version,last_synced_at)
+      VALUES('provider',? ,?,'company',?,?,?,?,?,?,CURRENT_TIMESTAMP)
       ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET stripe_account_id=excluded.stripe_account_id,
       onboarding_status=excluded.onboarding_status,charges_enabled=excluded.charges_enabled,
       payouts_enabled=excluded.payouts_enabled,details_submitted=excluded.details_submitted,
-      requirements_json=excluded.requirements_json,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`)
-      .bind(providerRef,accountId,status,account.charges_enabled?1:0,account.payouts_enabled?1:0,
-        account.details_submitted?1:0,JSON.stringify(account.requirements||{})).run();
+      requirements_json=excluded.requirements_json,stripe_api_version=excluded.stripe_api_version,
+      last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`)
+      .bind(providerRef,accountId,status,0,payoutsEnabled?1:0,transfersActive?1:0,JSON.stringify(requirements||{}),apiVersion).run();
     return json({connected:true,account_id:accountId,onboarding_status:status,
-      charges_enabled:!!account.charges_enabled,payouts_enabled:!!account.payouts_enabled,transfers_enabled:transfersActive,
-      details_submitted:!!account.details_submitted,requirements:account.requirements||{}},200);
+      charges_enabled:false,payouts_enabled:payoutsEnabled,transfers_enabled:transfersActive,
+      details_submitted:transfersActive,requirements:requirements||{},stripe_api_version:apiVersion},200);
   }catch(error){
     console.error("FiiViu provider Connect status failed",error);
     return json({error:error?.message||"Connect status lookup failed."},500);
