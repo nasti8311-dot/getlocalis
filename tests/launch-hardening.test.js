@@ -1420,6 +1420,16 @@ test("provider content edits require admin approval while calendar-only changes 
 });
 
 
+test("Connect transfer reversals use the same explicit live-mode gate as payouts", () => {
+  const webhook = read("stripe-webhook.js");
+  const start = webhook.indexOf("async function reverseConnectTransfersForRefund");
+  const end = webhook.indexOf("async function applyRefundToSettlement", start);
+  const block = webhook.slice(start, end);
+  assert.match(block, /isConnectPayoutExecutionAllowed\(env\)/);
+  assert.match(block, /STRIPE_CONNECT_PAYOUTS_ENABLED=true/);
+  assert.doesNotMatch(block, /startsWith\("sk_test_"\)/);
+});
+
 test("partner Connect status keeps transfers and bank-payout capability separate", () => {
   const source = read("worker.js");
   const start = source.indexOf('if (url.pathname === "/api/partner/connect-status")');
