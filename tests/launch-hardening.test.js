@@ -1269,7 +1269,7 @@ test("admin control center health checks are read-only and independent", () => {
   const handler = source.slice(start, end);
   assert.ok(start >= 0 && end > start, "admin control center handler exists");
   assert.ok(!handler.includes("DELETE FROM booking_settlements"), "health check must not delete settlement rows");
-  assert.ok(!handler.includes("const payout = settlements"), "health check must not read an undefined settlements variable");
+  assert.ok(!handler.includes("const payout = settlements"), "health check must not read an   assert.ok(source.includes('String(recipient.onboarding_status||"")!=="verified"')); settlements variable");
   assert.ok(handler.includes("result.system.email = Boolean"));
   assert.ok(handler.includes('stripeGet(env, "/v1/balance")'));
   assert.ok(
