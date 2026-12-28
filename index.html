@@ -4228,6 +4228,10 @@ async function processBooking(event) {
             });
 
 
+        if (!/^FV-[A-F0-9]{12}$/.test(String(paymentData.bookingId || ""))) {
+            throw new Error("Der Zahlungsserver hat keine gültige Buchungsnummer zurückgegeben. Bitte nicht erneut bezahlen; prüfe zuerst den Zahlungsstatus.");
+        }
+
         stripeElements = stripe.elements({ clientSecret: paymentData.clientSecret });
         paymentElement = stripeElements.create('payment', {
             layout: { type: 'tabs', defaultCollapsed: false }
@@ -4235,7 +4239,7 @@ async function processBooking(event) {
         paymentElementMounted = false;
         paymentElementReady = false;
         pendingPaymentData = paymentData;
-        pendingBookingContext = { bookingId, tourName, guests, date, time, email, name };
+        pendingBookingContext = { bookingId: String(paymentData.bookingId), tourName, guests, date, time, email, name };
         mountStripePaymentElement();
         const paymentReady = await waitForStripePaymentElementReady();
         if (!paymentReady) throw new Error("Die Zahlungsmethoden konnten nicht geladen werden. Bitte erneut versuchen.");
@@ -4325,10 +4329,15 @@ async function processBooking(event) {
            SUCCESS
         ---------------------------------------------------- */
 
+        const finalizedBookingId = String(finalizeData.booking_id || "").trim();
+        const expectedBookingId = String(paymentData.bookingId || bookingContext?.bookingId || "").trim();
+        if (!/^FV-[A-F0-9]{12}$/.test(finalizedBookingId) || finalizedBookingId !== expectedBookingId) {
+            throw new Error("Die Zahlung ist erfolgt, aber die Buchungsnummer konnte nicht eindeutig abgeglichen werden. Bitte nicht erneut bezahlen; kontaktiere den FiiViu-Support mit deiner Zahlungsbestätigung.");
+        }
+
         pendingPaymentData = null;
         pendingBookingContext = null;
-        document.getElementById("conf-id").innerText =
-            String(finalizeData.booking_id || bookingContext?.bookingId || bookingId);
+        document.getElementById("conf-id").innerText = finalizedBookingId;
 
         document.getElementById("conf-tour").dataset.rawTourName = tourName;
         document.getElementById("conf-date").dataset.rawDate = date;
