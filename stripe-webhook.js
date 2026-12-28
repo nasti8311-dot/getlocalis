@@ -99,6 +99,44 @@ export async function handleStripeWebhook(request, env) {
   return webhookJson({received:true});
 }
 
+export async function handleStripeConnectV2Webhook(request,env){
+  if(request.method!=="POST")return webhookError("Method Not Allowed",405);
+  if(!env.STRIPE_CONNECT_V2_WEBHOOK_SECRET)return webhookError("Stripe Accounts v2 webhook secret not configured",503);
+  const secretKey=String(env.STRIPE_SECRET_KEY||"").trim();
+  if(!secretKey.startsWith("sk_test_"))return webhookError("Accounts v2 webhook is restricted to Stripe test mode",503);
+  const signature=request.headers.get("Stripe-Signature");
+  if(!signature)return webhookError("Missing Stripe-Signature",400);
+  const rawBody=await request.text();
+  if(!await verifyStripeSignature(rawBody,signature,env.STRIPE_CONNECT_V2_WEBHOOK_SECRET,DEFAULT_TOLERANCE_SECONDS))return webhookError("Invalid Stripe signature",400);
+  let event;
+  try{event=JSON.parse(rawBody)}catch{return webhookError("Invalid JSON payload",400)}
+  if(!event?.id||!event?.type||event.livemode!==false)return webhookError("Invalid or non-test Accounts v2 event",400);
+  const supported=new Set([
+    "v2.core.account[requirements].updated",
+    "v2.core.account.configuration.recipient.capability_status_updated"
+  ]);
+  if(!supported.has(String(event.type)))return webhookJson({received:true,ignored:true});
+  if(!env.DB)return webhookError("D1 database not configured",503);
+  const accountId=String(event.related_object?.id||event.data?.related_object?.id||"").trim();
+  if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return webhookError("Accounts v2 event is missing a valid related account",400);
+  try{
+    await ensureStripeWebhookEventsTable(env);
+    const claim=await env.DB.prepare("INSERT OR IGNORE INTO stripe_webhook_events (event_id,event_type,created_at) VALUES (?,?,CURRENT_TIMESTAMP)").bind(event.id,event.type).run();
+    if(Number(claim.meta?.changes||0)!==1)return webhookJson({received:true,duplicate:true});
+    const recipient=await env.DB.prepare("SELECT recipient_kind,recipient_ref FROM connect_recipients WHERE stripe_account_id=? AND stripe_api_version='v2' LIMIT 1").bind(accountId).first();
+    if(!recipient)return webhookJson({received:true,unmatched:true});
+    const account=await retrieveMarketplaceRecipientAccount(env,accountId);
+    const state=marketplaceRecipientStatus(account);
+    await env.DB.prepare("UPDATE connect_recipients SET onboarding_status=?,charges_enabled=0,payouts_enabled=?,details_submitted=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE recipient_kind=? AND recipient_ref=? AND stripe_account_id=?")
+      .bind(state.status,state.transfersActive?1:0,state.transfersActive?1:0,JSON.stringify(state.requirements||{}),recipient.recipient_kind,recipient.recipient_ref,accountId).run();
+    return webhookJson({received:true,updated:true});
+  }catch(error){
+    try{await env.DB.prepare("DELETE FROM stripe_webhook_events WHERE event_id=?").bind(event.id).run()}catch(_){}
+    console.error("Stripe Accounts v2 webhook processing failed",error);
+    return webhookError(error?.message||"Accounts v2 webhook processing failed",500);
+  }
+}
+
 async function recordPaymentIntentEvent(env,event){if(!env.DB)return;await ensureStripePaymentEventsTable(env);const p=event.data?.object||{},m=p.metadata||{};await env.DB.prepare(`INSERT INTO stripe_payment_events (event_id,payment_intent_id,event_type,booking_id,partner_ref,amount,currency,payment_status,created_at) VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(event_id) DO NOTHING`).bind(event.id,p.id||null,event.type,m.booking_id||null,m.partner_ref||null,Number(p.amount||0),p.currency||null,p.status||null).run();}
 async function recordMarketplaceDisputeEvent(env,event){
   if(!env.DB)return;
