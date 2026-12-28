@@ -113,7 +113,7 @@ export async function handleStripeConnectV2Webhook(request,env){
   if(!event?.id||!event?.type||event.livemode!==false)return webhookError("Invalid or non-test Accounts v2 event",400);
   const supported=new Set([
     "v2.core.account[requirements].updated",
-    "v2.core.account.configuration.recipient.capability_status_updated"
+    "v2.core.account[configuration.recipient].capability_status_updated"
   ]);
   if(!supported.has(String(event.type)))return webhookJson({received:true,ignored:true});
   if(!env.DB)return webhookError("D1 database not configured",503);
