@@ -1,0 +1,121 @@
+const STRIPE_V2_API_VERSION = "2026-12-16.endive";
+const STRIPE_API_BASE = "https://api.stripe.com";
+
+function stripeHeaders(secret, json = false) {
+  return {
+    Authorization: "Bearer " + secret,
+    "Stripe-Version": STRIPE_V2_API_VERSION,
+    ...(json ? { "Content-Type": "application/json" } : {})
+  };
+}
+
+async function stripeV2Request(secret, path, { method = "GET", body, idempotencyKey } = {}) {
+  const headers = stripeHeaders(secret, body !== undefined);
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+  const response = await fetch(STRIPE_API_BASE + path, {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(payload?.error?.message || "Stripe Accounts v2 request failed.");
+    error.code = String(payload?.error?.code || "");
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
+}
+
+export async function createMarketplaceRecipientAccount(env, {
+  recipientRef, recipientKind, displayName, email, businessType
+}) {
+  const cleanEmail = String(email || "").trim();
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(cleanEmail)) {
+    const error = new Error("A valid contact email is required before Stripe onboarding.");
+    error.code = "contact_email_required";
+    error.status = 400;
+    throw error;
+  }
+  if (!["individual", "company"].includes(String(businessType))) {
+    const error = new Error("Unsupported recipient business type.");
+    error.code = "invalid_business_type";
+    error.status = 400;
+    throw error;
+  }
+
+  return stripeV2Request(env.STRIPE_SECRET_KEY, "/v2/core/accounts", {
+    method: "POST",
+    idempotencyKey: "fiiviu-connect-v2-" + recipientKind + "-" + recipientRef,
+    body: {
+      contact_email: cleanEmail,
+      display_name: String(displayName || "").trim().slice(0, 100) || "FiiViu recipient",
+      identity: {
+        country: "RO",
+        entity_type: businessType
+      },
+      configuration: {
+        recipient: {
+          capabilities: {
+            stripe_balance: {
+              stripe_transfers: { requested: true }
+            }
+          }
+        }
+      },
+      dashboard: "express",
+      defaults: {
+        responsibilities: {
+          fees_collector: "application",
+          losses_collector: "application"
+        }
+      },
+      metadata: {
+        fiiviu_recipient_ref: String(recipientRef),
+        fiiviu_recipient_kind: String(recipientKind),
+        fiiviu_platform: "fiiviu"
+      },
+      include: ["configuration.recipient", "identity", "requirements", "defaults"]
+    }
+  });
+}
+
+export async function createMarketplaceRecipientAccountLink(env, accountId, refreshUrl, returnUrl) {
+  return stripeV2Request(env.STRIPE_SECRET_KEY, "/v2/core/account_links", {
+    method: "POST",
+    body: {
+      account: accountId,
+      use_case: {
+        type: "account_onboarding",
+        account_onboarding: {
+          refresh_url: refreshUrl,
+          return_url: returnUrl
+        }
+      }
+    }
+  });
+}
+
+export async function retrieveMarketplaceRecipientAccount(env, accountId) {
+  const query = new URLSearchParams();
+  ["configuration.recipient", "requirements", "identity", "defaults"].forEach((value, index) => {
+    query.set("include[" + index + "]", value);
+  });
+  return stripeV2Request(
+    env.STRIPE_SECRET_KEY,
+    "/v2/core/accounts/" + encodeURIComponent(accountId) + "?" + query.toString()
+  );
+}
+
+export function marketplaceRecipientStatus(account) {
+  const capability = account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers;
+  const transfersActive = String(capability?.status || "") === "active";
+  const requirements = account?.requirements || {};
+  const statusDetails = Array.isArray(capability?.status_details) ? capability.status_details : [];
+  const restricted = statusDetails.some(item => /disabled|rejected|past_due/i.test(String(item?.code || "")));
+  return {
+    transfersActive,
+    status: transfersActive ? "verified" : restricted ? "restricted" : "pending",
+    requirements
+  };
+}
