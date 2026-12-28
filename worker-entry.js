@@ -419,6 +419,7 @@ export default {
         const response=json({
           clientSecret:stripeData.client_secret,
           paymentIntentId:stripeData.id,
+          bookingId:String(data.bookingId),
           partnerRef:""
         },200);
 
