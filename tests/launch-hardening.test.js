@@ -1420,6 +1420,18 @@ test("provider content edits require admin approval while calendar-only changes 
 });
 
 
+test("partner Connect status keeps transfers and bank-payout capability separate", () => {
+  const source = read("worker.js");
+  const start = source.indexOf('if (url.pathname === "/api/partner/connect-status")');
+  const end = source.indexOf('if (url.pathname === "/api/partner-stats")', start);
+  const block = source.slice(start, end);
+  assert.match(block, /payoutsActive=state\.payoutsActive/);
+  assert.match(block, /transfersActive=state\.transfersActive/);
+  assert.match(block, /payouts_enabled:payoutsActive/);
+  assert.match(block, /transfers_enabled:transfersActive/);
+  assert.match(block, /bind\(status,0,payoutsActive\?1:0/);
+});
+
 test("Connect payouts require the verified account ID to match the allocation snapshot", () => {
   const source = read("stripe-webhook.js");
   assert.match(source, /const storedAccountId=recipient\.account/);
