@@ -311,11 +311,16 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       if(!partner)return json({error:"Unknown partner referral"},400);
       partnerRef=String(partner.partner_ref||"").trim().toUpperCase();
       const recipient=await env.DB.prepare(
-        "SELECT stripe_account_id FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1"
+        "SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1"
       ).bind(partnerRef).first().catch(()=>null);
       partnerConnectAccountId=String(recipient?.stripe_account_id||"").trim();
-      if(partnerConnectAccountId&&!/^acct_[A-Za-z0-9]+$/.test(partnerConnectAccountId)){
-        return json({error:"Partner Connect account is invalid"},409);
+      // Never reserve a 5% partner share unless the partner can actually
+      // receive settlement. Otherwise the platform would collect a booking
+      // with an unpayable partner allocation.
+      if(!recipient || String(recipient.onboarding_status||"")!=="verified" ||
+         Number(recipient.payouts_enabled)!==1 ||
+         !/^acct_[A-Za-z0-9]+$/.test(partnerConnectAccountId)){
+        return json({error:"Der QR-Partner muss Stripe Connect vollständig einrichten, bevor Buchungen über seinen Empfehlungslink möglich sind."},409);
       }
     }
     body.partnerRef=partnerRef;
