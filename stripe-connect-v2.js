@@ -128,3 +128,14 @@ export function marketplaceRecipientStatus(account) {
     requirements
   };
 }
+
+
+export function isConnectPayoutExecutionAllowed(env) {
+  const secret = String(env?.STRIPE_SECRET_KEY || "").trim();
+  const mode = String(env?.STRIPE_MODE || "").trim().toLowerCase();
+  if (secret.startsWith("sk_test_")) return mode === "test";
+  if (secret.startsWith("sk_live_")) {
+    return mode === "live" && String(env?.STRIPE_CONNECT_PAYOUTS_ENABLED || "").trim().toLowerCase() === "true";
+  }
+  return false;
+}
