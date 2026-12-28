@@ -128,7 +128,7 @@ export async function handleStripeConnectV2Webhook(request,env){
     const account=await retrieveMarketplaceRecipientAccount(env,accountId);
     const state=marketplaceRecipientStatus(account);
     await env.DB.prepare("UPDATE connect_recipients SET onboarding_status=?,charges_enabled=0,payouts_enabled=?,details_submitted=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE recipient_kind=? AND recipient_ref=? AND stripe_account_id=?")
-      .bind(state.status,state.transfersActive?1:0,state.transfersActive?1:0,JSON.stringify(state.requirements||{}),recipient.recipient_kind,recipient.recipient_ref,accountId).run();
+      .bind(state.status,state.payoutsActive?1:0,state.status==="verified"?1:0,JSON.stringify(state.requirements||{}),recipient.recipient_kind,recipient.recipient_ref,accountId).run();
     return webhookJson({received:true,updated:true});
   }catch(error){
     try{await env.DB.prepare("DELETE FROM stripe_webhook_events WHERE event_id=?").bind(event.id).run()}catch(_){}
@@ -415,9 +415,9 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
         try{
           const liveAccount=await retrieveMarketplaceRecipientAccount(env,accountId);
           const liveStatus=marketplaceRecipientStatus(liveAccount);
-          recipientReady=liveStatus.transfersActive&&liveStatus.status==="verified";
+          recipientReady=liveStatus.transfersActive&&liveStatus.payoutsActive&&liveStatus.status==="verified";
           await env.DB.prepare("UPDATE connect_recipients SET onboarding_status=?,payouts_enabled=?,details_submitted=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE recipient_kind=? AND recipient_ref=?")
-            .bind(liveStatus.status,liveStatus.transfersActive?1:0,liveStatus.transfersActive?1:0,JSON.stringify(liveStatus.requirements||{}),recipient.kind,recipient.ref).run();
+            .bind(liveStatus.status,liveStatus.payoutsActive?1:0,liveStatus.status==="verified"?1:0,JSON.stringify(liveStatus.requirements||{}),recipient.kind,recipient.ref).run();
         }catch(error){
           console.error("FiiViu Connect v2 recipient status refresh failed; payout held",recipient.kind,recipient.ref,error);
           recipientReady=false;
