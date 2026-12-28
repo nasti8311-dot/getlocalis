@@ -1,4 +1,4 @@
-import { handleStripeWebhook } from "./stripe-webhook.js";
+import { handleStripeWebhook, handleStripeConnectV2Webhook } from "./stripe-webhook.js";
 import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus } from "./stripe-connect-v2.js";
 
 export default {
@@ -132,6 +132,9 @@ export default {
 
     if (url.pathname === "/api/stripe/webhook") {
       return handleStripeWebhook(request, env);
+    }
+    if (url.pathname === "/api/stripe/connect-v2-webhook") {
+      return handleStripeConnectV2Webhook(request, env);
     }
 
     if (url.pathname === "/api/create-payment-intent") {
