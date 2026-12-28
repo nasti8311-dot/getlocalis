@@ -4328,7 +4328,7 @@ async function processBooking(event) {
         pendingPaymentData = null;
         pendingBookingContext = null;
         document.getElementById("conf-id").innerText =
-            bookingContext?.bookingId || bookingId;
+            String(finalizeData.booking_id || bookingContext?.bookingId || bookingId);
 
         document.getElementById("conf-tour").dataset.rawTourName = tourName;
         document.getElementById("conf-date").dataset.rawDate = date;
