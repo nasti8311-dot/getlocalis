@@ -53,6 +53,25 @@ jobs:
           printf '%s' "$response" | jq -e '.success == true and any(.result[]; .name == "STRIPE_SECRET_KEY" and .type == "secret_text")' >/dev/null
           echo "Existing STRIPE_SECRET_KEY binding is present. Its value is never read or printed."
 
+      - name: Apply Accounts v2 marker migration to isolated preview D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          database_id="52aa2de4-6587-4ad5-a598-b4d8a6a1d5f0"
+          endpoint="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$database_id/query"
+          headers=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
+          columns="$(curl --silent --show-error --fail-with-body "${headers[@]}" -d '{"sql":"PRAGMA table_info(connect_recipients)"}' "$endpoint")"
+          if ! printf '%s' "$columns" | jq -e '.result[0].results | any(.name == "stripe_api_version")' >/dev/null; then
+            curl --silent --show-error --fail-with-body "${headers[@]}" \
+              -d "{\"sql\":\"ALTER TABLE connect_recipients ADD COLUMN stripe_api_version TEXT NOT NULL DEFAULT 'v1' CHECK (stripe_api_version IN ('v1','v2'))\"}" "$endpoint" >/dev/null
+          fi
+          verify="$(curl --silent --show-error --fail-with-body "${headers[@]}" -d '{"sql":"PRAGMA table_info(connect_recipients)"}' "$endpoint")"
+          printf '%s' "$verify" | jq -e '.success == true and (.result[0].results | any(.name == "stripe_api_version"))' >/dev/null
+          echo "Accounts v2 compatibility marker is present in isolated preview D1."
+
       - name: Validate isolated Worker bundle
         run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-connect-preview --config wrangler.connect-preview.jsonc
 
