@@ -21,6 +21,7 @@ export async function handleStripeWebhook(request, env) {
   if (!event?.id || !event?.type) return webhookError("Invalid Stripe event", 400);
   const stripeSecretKey = String(env.STRIPE_SECRET_KEY || "").trim();
   if (!stripeSecretKey) return webhookError("Stripe secret key not configured", 500);
+  if (!isStripeModeConsistent(env)) return webhookError("Stripe webhook mode does not match STRIPE_MODE", 503);
   const configuredTestMode = stripeSecretKey.startsWith("sk_test_");
   const eventIsTestMode = event?.livemode === false;
   if (configuredTestMode !== eventIsTestMode) {
