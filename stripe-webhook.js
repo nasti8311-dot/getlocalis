@@ -370,9 +370,22 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
     for(const recipient of recipients){
       const amount=recipient.gross-recipient.refund;
       const storedAccountId=recipient.account;
-      const verified=await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
+      const verified=await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
       const accountId=String(verified?.stripe_account_id||"").trim();
-      if(!/^acct_[A-Za-z0-9]+$/.test(accountId)||Number(verified?.payouts_enabled)!==1||String(verified?.onboarding_status)!=="verified"||(storedAccountId&&storedAccountId!==accountId)){
+      let recipientReady=Number(verified?.payouts_enabled)===1&&String(verified?.onboarding_status)==="verified";
+      if(String(verified?.stripe_api_version||"v1")==="v2"&&/^acct_[A-Za-z0-9]+$/.test(accountId)){
+        try{
+          const liveAccount=await retrieveMarketplaceRecipientAccount(env,accountId);
+          const liveStatus=marketplaceRecipientStatus(liveAccount);
+          recipientReady=liveStatus.transfersActive&&liveStatus.status==="verified";
+          await env.DB.prepare("UPDATE connect_recipients SET onboarding_status=?,payouts_enabled=?,details_submitted=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE recipient_kind=? AND recipient_ref=?")
+            .bind(liveStatus.status,liveStatus.transfersActive?1:0,liveStatus.transfersActive?1:0,JSON.stringify(liveStatus.requirements||{}),recipient.kind,recipient.ref).run();
+        }catch(error){
+          console.error("FiiViu Connect v2 recipient status refresh failed; payout held",recipient.kind,recipient.ref,error);
+          recipientReady=false;
+        }
+      }
+      if(!/^acct_[A-Za-z0-9]+$/.test(accountId)||!recipientReady||(storedAccountId&&storedAccountId!==accountId)){
         skipped++;allocationPending++;
         if(storedAccountId&&storedAccountId!==accountId)console.error("FiiViu Connect payout held because allocation and verified recipient account IDs differ",allocation.booking_id,recipient.kind);
         continue;
