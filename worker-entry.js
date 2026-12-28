@@ -1,5 +1,5 @@
 import legacyWorker from "./worker.js";
-import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent } from "./stripe-connect-v2.js";
+import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent, isStripeCheckoutExecutionAllowed } from "./stripe-connect-v2.js";
 import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
 // FiiViu deployment sync: EmailJS private-key sender
 
@@ -329,11 +329,11 @@ export default {
           return json({error:"Stripe secret not configured"},500);
         }
 
-        // FiiViu remains in Stripe test mode until company registration and a separate live-launch review.
-        // Fail closed if a live secret is configured by mistake.
-        if (!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_")) {
-          console.error("FiiViu checkout blocked: only Stripe test-mode keys are allowed.");
-          return json({error:"FiiViu checkout is currently restricted to Stripe test mode."},503);
+        // Test checkout requires STRIPE_MODE=test. Live checkout additionally
+        // requires a separate explicit switch after company and Stripe verification.
+        if (!isStripeCheckoutExecutionAllowed(env)) {
+          console.error("FiiViu checkout blocked: Stripe mode mismatch or live checkout switch disabled.");
+          return json({error:"FiiViu checkout is disabled for the configured Stripe mode."},503);
         }
 
         // This internal route accepts only the new full-value Connect checkout.
