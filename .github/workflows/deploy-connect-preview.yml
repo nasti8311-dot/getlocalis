@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/stripe-connect-marketplace-test
+      - feat/preview-qa-partner-bootstrap
   workflow_dispatch:
 
 permissions:
@@ -23,15 +24,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF}" != "refs/heads/feat/stripe-connect-marketplace-test" ]]; then
-            echo "This workflow may only deploy feat/stripe-connect-marketplace-test."
-            exit 1
-          fi
+          case "${GITHUB_REF}" in
+            refs/heads/feat/stripe-connect-marketplace-test|refs/heads/feat/preview-qa-partner-bootstrap) ;;
+            *) echo "This workflow may only deploy an approved isolated-preview branch."; exit 1 ;;
+          esac
 
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: feat/stripe-connect-marketplace-test
+          ref: ${{ github.ref }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
