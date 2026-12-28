@@ -420,7 +420,7 @@ export default {
           clientSecret:stripeData.client_secret,
           paymentIntentId:stripeData.id,
           bookingId:String(data.bookingId),
-          partnerRef:""
+          partnerRef:String(data.partnerRef||"")
         },200);
 
         return response;
