@@ -1,5 +1,5 @@
 import legacyWorker from "./worker.js";
-import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus } from "./stripe-connect-v2.js";
+import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent } from "./stripe-connect-v2.js";
 import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
 // FiiViu deployment sync: EmailJS private-key sender
 
@@ -3972,7 +3972,7 @@ async function handleProviderExperiences(request,env){
 async function handleProviderConnectOnboarding(request,env){
   if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
   if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503);
-  if(!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_"))return json({error:"Connect onboarding is restricted to Stripe test mode."},503);
+  if(!isStripeModeConsistent(env))return json({error:"Connect onboarding Stripe mode does not match STRIPE_MODE."},503);
   const providerRef=await providerRefFromSession(request,env);
   if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
@@ -4023,7 +4023,7 @@ async function handleProviderConnectOnboarding(request,env){
 async function handleProviderConnectStatus(request,env){
   if(request.method!=="GET")return json({error:"Method Not Allowed"},405);
   if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503);
-  if(!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_"))return json({error:"Connect status is restricted to Stripe test mode."},503);
+  if(!isStripeModeConsistent(env))return json({error:"Connect status Stripe mode does not match STRIPE_MODE."},503);
   const providerRef=await providerRefFromSession(request,env);
   if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
