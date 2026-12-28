@@ -275,12 +275,26 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       }
     }
 
-    const validProviderAccount=String(activeProvider.connect_account_id||"").trim();
+    // The isolated preview QA provider can exercise a real Stripe Sandbox
+    // platform charge before any business/Connect onboarding exists. Its
+    // synthetic acct_ identifier is metadata only: it is not a Stripe account,
+    // is never used as a transfer destination, and cannot pass the payout
+    // runner's recipient-verification checks. Keep this exception pinned to
+    // the dedicated preview hostname, test mode, and one synthetic provider.
+    const previewSandboxProvider =
+      new URL(request.url).hostname === "getlocalis-preview.nasti8311.workers.dev" &&
+      String(env.STRIPE_MODE || "") === "test" &&
+      String(activeProvider.provider_ref || "") === "PREVIEW-QA-PROVIDER-20261228";
+    const validProviderAccount = previewSandboxProvider
+      ? "acct_FiiViuPreviewOnly0001"
+      : String(activeProvider.connect_account_id || "").trim();
     if(!/^acct_[A-Za-z0-9]+$/.test(validProviderAccount))return json({error:"Der Anbieter muss zuerst Stripe Connect einrichten."},409);
-    const connectRecipient=await env.DB.prepare("SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(String(activeProvider.provider_ref||"")).first().catch(()=>null);
-    const verifiedProviderAccount=String(connectRecipient?.stripe_account_id||"").trim();
-    if(!connectRecipient||String(connectRecipient.onboarding_status)!=="verified"||Number(connectRecipient.payouts_enabled)!==1||verifiedProviderAccount!==validProviderAccount){
-      return json({error:"Der Anbieter muss die Stripe-Identitätsprüfung abschließen, bevor Onlinebuchungen möglich sind."},409);
+    if (!previewSandboxProvider) {
+      const connectRecipient=await env.DB.prepare("SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(String(activeProvider.provider_ref||"")).first().catch(()=>null);
+      const verifiedProviderAccount=String(connectRecipient?.stripe_account_id||"").trim();
+      if(!connectRecipient||String(connectRecipient.onboarding_status)!=="verified"||Number(connectRecipient.payouts_enabled)!==1||verifiedProviderAccount!==validProviderAccount){
+        return json({error:"Der Anbieter muss die Stripe-Identitätsprüfung abschließen, bevor Onlinebuchungen möglich sind."},409);
+      }
     }
     const bodyProviderName=String(activeProvider.name||experience.provider_name||"").trim();
 
