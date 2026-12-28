@@ -112,7 +112,8 @@ export function marketplaceRecipientStatus(account) {
   const transfersActive = String(capability?.status || "") === "active";
   const requirements = account?.requirements || {};
   const statusDetails = Array.isArray(capability?.status_details) ? capability.status_details : [];
-  const restricted = statusDetails.some(item => /disabled|rejected|past_due/i.test(String(item?.code || "")));
+  const capabilityStatus = String(capability?.status || "");
+  const restricted = ["restricted", "rejected", "unsupported"].includes(capabilityStatus) || statusDetails.some(item => /disabled|rejected|past_due|unsupported/i.test(String(item?.code || "")));
   return {
     transfersActive,
     status: transfersActive ? "verified" : restricted ? "restricted" : "pending",
