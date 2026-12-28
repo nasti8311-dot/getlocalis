@@ -1422,6 +1422,16 @@ test("provider content edits require admin approval while calendar-only changes 
 });
 
 
+test("standard Stripe payment webhook requires STRIPE_MODE to match the secret key", () => {
+  const webhook = read("stripe-webhook.js");
+  const start = webhook.indexOf("export async function handleStripeWebhook");
+  const end = webhook.indexOf("export async function handleStripeConnectV2Webhook", start);
+  const block = webhook.slice(start, end);
+  assert.match(block, /isStripeModeConsistent\(env\)/);
+  assert.match(block, /Stripe webhook mode does not match STRIPE_MODE/);
+  assert.match(block, /configuredTestMode !== eventIsTestMode/);
+});
+
 test("Connect transfer reversals use the same explicit live-mode gate as payouts", () => {
   const webhook = read("stripe-webhook.js");
   const start = webhook.indexOf("async function reverseConnectTransfersForRefund");
