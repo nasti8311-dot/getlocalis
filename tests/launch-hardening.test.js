@@ -422,8 +422,10 @@ test("Connect payouts require an explicit mode gate, completion, and monthly sch
   const webhook = read("stripe-webhook.js");
   const secure = read("secure-entry.js");
   const wrangler = read("wrangler.jsonc");
-  assert.match(provider, /Connect onboarding is restricted to Stripe test mode/);
-  assert.match(partner, /Connect onboarding is restricted to Stripe test mode/);
+  assert.match(provider, /Connect onboarding Stripe mode does not match STRIPE_MODE/);
+  assert.match(partner, /Connect onboarding Stripe mode does not match STRIPE_MODE/);
+  assert.match(provider, /isStripeModeConsistent\(env\)/);
+  assert.match(partner, /isStripeModeConsistent\(env\)/);
   assert.match(webhook, /Connect payout execution requires STRIPE_MODE to match the Stripe key/);
   const connect = read("stripe-connect-v2.js");
   assert.match(connect, /STRIPE_CONNECT_PAYOUTS_ENABLED/);
