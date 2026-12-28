@@ -145,19 +145,24 @@ export async function handleStripeConnectV2Webhook(request,env){
 }
 
 async function recordPaymentIntentEvent(env,event){if(!env.DB)return;await ensureStripePaymentEventsTable(env);const p=event.data?.object||{},m=p.metadata||{};await env.DB.prepare(`INSERT INTO stripe_payment_events (event_id,payment_intent_id,event_type,booking_id,partner_ref,amount,currency,payment_status,created_at) VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(event_id) DO NOTHING`).bind(event.id,p.id||null,event.type,m.booking_id||null,m.partner_ref||null,Number(p.amount||0),p.currency||null,p.status||null).run();}
+export function resolveMarketplaceDisputeStatus(dispute,existingStatus="none"){
+  const existing=String(existingStatus||"none").toLowerCase();
+  // Stripe can deliver updated/funds-reinstated events after the closed event.
+  // Never let an out-of-order non-terminal snapshot reopen a final decision.
+  if(existing==="won"||existing==="lost")return existing;
+  const stripeStatus=String(dispute?.status||"").toLowerCase();
+  return stripeStatus==="won"||stripeStatus==="lost"?stripeStatus:"open";
+}
+
 async function recordMarketplaceDisputeEvent(env,event){
   if(!env.DB)return;
   const dispute=event.data?.object||{};
   const paymentIntentId=String(dispute.payment_intent||"").trim();
   const chargeId=String(dispute.charge||"").trim();
   if(!paymentIntentId&&!chargeId)return;
-  let status="open";
-  if(event.type==="charge.dispute.closed"){
-    const stripeStatus=String(dispute.status||"").toLowerCase();
-    status=stripeStatus==="won"?"won":(stripeStatus==="lost"?"lost":"open");
-  }
-  const allocations=await env.DB.prepare("SELECT id,booking_id,completion_status,refund_amount_cents,gross_amount_cents FROM marketplace_payment_allocations WHERE payment_intent_id=? OR charge_id=?").bind(paymentIntentId||"",chargeId||"").all();
+  const allocations=await env.DB.prepare("SELECT id,booking_id,completion_status,refund_amount_cents,gross_amount_cents,dispute_status FROM marketplace_payment_allocations WHERE payment_intent_id=? OR charge_id=?").bind(paymentIntentId||"",chargeId||"").all();
   for(const allocation of allocations.results||[]){
+    const status=resolveMarketplaceDisputeStatus(dispute,allocation.dispute_status);
     const payoutStatus=status==="won"
       ? (allocation.completion_status==="completed"&&Number(allocation.refund_amount_cents||0)<Number(allocation.gross_amount_cents||0)?"eligible":"held")
       : "held";
