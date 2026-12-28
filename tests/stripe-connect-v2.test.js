@@ -167,3 +167,14 @@ test("Connect payout execution requires matching Stripe mode and an explicit liv
   assert.equal(isConnectPayoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "live", STRIPE_CONNECT_PAYOUTS_ENABLED: "true" }), true);
   assert.equal(isConnectPayoutExecutionAllowed({ STRIPE_SECRET_KEY: "invalid", STRIPE_MODE: "live", STRIPE_CONNECT_PAYOUTS_ENABLED: "true" }), false);
 });
+
+
+test("Stripe Accounts v2 webhooks can sync live onboarding without enabling live payouts", async () => {
+  const { isStripeModeConsistent, isConnectPayoutExecutionAllowed } = await import("../stripe-connect-v2.js");
+  const live = { STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "live" };
+  assert.equal(isStripeModeConsistent(live), true);
+  assert.equal(isConnectPayoutExecutionAllowed(live), false);
+  assert.equal(isConnectPayoutExecutionAllowed({ ...live, STRIPE_CONNECT_PAYOUTS_ENABLED: "true" }), true);
+  assert.equal(isStripeModeConsistent({ STRIPE_SECRET_KEY: "sk_test_example", STRIPE_MODE: "live" }), false);
+  assert.equal(isStripeModeConsistent({ STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "test" }), false);
+});
