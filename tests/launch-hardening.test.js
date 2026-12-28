@@ -1,10 +1,28 @@
-import { calculateSettlementReleaseAt } from "../stripe-webhook.js";
+import { calculateSettlementReleaseAt, resolveMarketplaceDisputeStatus } from "../stripe-webhook.js";
 import { getCancellationState, parseBookingDateTime } from "../worker-entry.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const read = (path) => fs.readFileSync(path, "utf8");
+
+
+test("dispute status is derived from every Stripe dispute event, not only the closed event", () => {
+  assert.equal(resolveMarketplaceDisputeStatus({ status: "won" }, "open"), "won");
+  assert.equal(resolveMarketplaceDisputeStatus({ status: "lost" }, "open"), "lost");
+  assert.equal(resolveMarketplaceDisputeStatus({ status: "under_review" }, "none"), "open");
+});
+
+test("out-of-order non-terminal dispute events cannot reopen a resolved dispute", () => {
+  assert.equal(resolveMarketplaceDisputeStatus({ status: "under_review" }, "won"), "won");
+  assert.equal(resolveMarketplaceDisputeStatus({ status: "needs_response" }, "lost"), "lost");
+});
+
+test("dispute webhook reads and preserves the existing terminal dispute state", () => {
+  const source = read("stripe-webhook.js");
+  assert.match(source, /completion_status,refund_amount_cents,gross_amount_cents,dispute_status FROM marketplace_payment_allocations/);
+  assert.match(source, /resolveMarketplaceDisputeStatus\(dispute,allocation\.dispute_status\)/);
+});
 
 test("QR partner checkout is blocked until a verified payout recipient is linked", () => {
   const source = read("marketplace-entry.js");
