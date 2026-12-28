@@ -88,10 +88,33 @@ test("Accounts v2 capability status only verifies active stripe_transfers", () =
     configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: "active" } } } } },
     requirements: { entries: [] }
   }), { transfersActive: true, status: "verified", requirements: { entries: [] } });
-  assert.equal(marketplaceRecipientStatus({
-    configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: "restricted", status_details: [{ code: "requirements_past_due" }] } } } }
-  }).status, "restricted");
-  assert.equal(marketplaceRecipientStatus({ configuration: { recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: "pending" } } } } }).status, "pending");
+  const restricted = marketplaceRecipientStatus({
+    configuration: {
+      recipient: {
+        capabilities: {
+          stripe_balance: {
+            stripe_transfers: {
+              status: "restricted",
+              status_details: [{ code: "requirements_past_due" }]
+            }
+          }
+        }
+      }
+    }
+  });
+  assert.equal(restricted.status, "restricted");
+  const pending = marketplaceRecipientStatus({
+    configuration: {
+      recipient: {
+        capabilities: {
+          stripe_balance: {
+            stripe_transfers: { status: "pending" }
+          }
+        }
+      }
+    }
+  });
+  assert.equal(pending.status, "pending");
 });
 
 test("Accounts v2 retrieval requests recipient capability and requirements", async () => {
