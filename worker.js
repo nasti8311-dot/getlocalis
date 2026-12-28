@@ -461,6 +461,42 @@ if (url.pathname === "/api/offers") {
       }catch(error){return json({error:error?.message||"Server error"},500,corsHeaders)}
     }
 
+    if (url.pathname === "/api/preview/qa-partner-bootstrap") {
+      if(request.method!=="POST")return json({error:"Method Not Allowed"},405,corsHeaders);
+      const expected=String(env.PREVIEW_QA_BOOTSTRAP_KEY||"");
+      const provided=String(request.headers.get("X-Preview-QA-Key")||"");
+      if(url.hostname!=="getlocalis-preview.nasti8311.workers.dev"||env.STRIPE_MODE!=="test"||
+         !/^sk_test_/.test(String(env.STRIPE_SECRET_KEY||""))||!expected||!provided||
+         await hashText(expected)!==await hashText(provided)){
+        return json({error:"Not found"},404,corsHeaders);
+      }
+      if(!env.DB||!env.EMAIL)return json({error:"Preview QA bootstrap is not configured."},503,corsHeaders);
+      try{
+        const partnerRef="PREVIEW-QA-PARTNER-20261228";
+        const email="nasti8311@gmail.com";
+        await ensurePartnersTable(env); await ensurePartnerAccountsTable(env);
+        const partner=await env.DB.prepare("SELECT partner_ref,contact_email,active FROM partners WHERE partner_ref=? LIMIT 1").bind(partnerRef).first();
+        if(!partner||Number(partner.active)!==1||String(partner.contact_email||"").trim().toLowerCase()!==email){
+          return json({error:"The fixed preview QA partner is missing or does not match the approved contact."},409,corsHeaders);
+        }
+        const existing=await env.DB.prepare("SELECT partner_ref FROM partner_accounts WHERE partner_ref=? LIMIT 1").bind(partnerRef).first();
+        if(existing)return json({error:"The preview QA login already exists; bootstrap will not rotate its password."},409,corsHeaders);
+        const password=generateTemporaryPassword();
+        const salt=randomHex(16), passwordHash=await hashPassword(password,salt);
+        const conflict=await env.DB.prepare("SELECT partner_ref FROM partner_accounts WHERE lower(email)=? LIMIT 1").bind(email).first();
+        if(conflict)return json({error:"The approved QA email is already assigned to another partner."},409,corsHeaders);
+        await env.DB.prepare("INSERT INTO partner_accounts (partner_ref,email,password_salt,password_hash,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)").bind(partnerRef,email,salt,passwordHash).run();
+        const loginUrl=url.origin+"/partner.html";
+        try{
+          await sendPartnerLoginEmail(env,{email,partnerRef,password,loginUrl});
+        }catch(mailError){
+          await env.DB.prepare("DELETE FROM partner_accounts WHERE partner_ref=?").bind(partnerRef).run();
+          throw mailError;
+        }
+        return json({success:true,email,loginUrl},200,corsHeaders);
+      }catch(error){return json({error:error?.message||"Preview QA login could not be created."},500,corsHeaders)}
+    }
+
     if (url.pathname === "/api/admin/partner-password") {
       if(request.method!=="POST")return json({error:"Method Not Allowed"},405,corsHeaders);
       if(!env.ADMIN_PAYOUT_KEY)return json({error:"Admin key not configured"},500,corsHeaders);
