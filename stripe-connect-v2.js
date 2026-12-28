@@ -108,15 +108,23 @@ export async function retrieveMarketplaceRecipientAccount(env, accountId) {
 }
 
 export function marketplaceRecipientStatus(account) {
-  const capability = account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers;
-  const transfersActive = String(capability?.status || "") === "active";
+  const capabilities = account?.configuration?.recipient?.capabilities?.stripe_balance || {};
+  const transfers = capabilities.stripe_transfers || {};
+  const payouts = capabilities.payouts || {};
+  const transfersActive = String(transfers.status || "") === "active";
+  const payoutsActive = String(payouts.status || "") === "active";
   const requirements = account?.requirements || {};
-  const statusDetails = Array.isArray(capability?.status_details) ? capability.status_details : [];
-  const capabilityStatus = String(capability?.status || "");
-  const restricted = ["restricted", "rejected", "unsupported"].includes(capabilityStatus) || statusDetails.some(item => /disabled|rejected|past_due|unsupported/i.test(String(item?.code || "")));
+  const capabilityStatuses = [String(transfers.status || ""), String(payouts.status || "")];
+  const statusDetails = [
+    ...(Array.isArray(transfers.status_details) ? transfers.status_details : []),
+    ...(Array.isArray(payouts.status_details) ? payouts.status_details : [])
+  ];
+  const restricted = capabilityStatuses.some(status => ["restricted", "rejected", "unsupported"].includes(status)) ||
+    statusDetails.some(item => /disabled|rejected|past_due|unsupported/i.test(String(item?.code || "")));
   return {
     transfersActive,
-    status: transfersActive ? "verified" : restricted ? "restricted" : "pending",
+    payoutsActive,
+    status: transfersActive && payoutsActive ? "verified" : restricted ? "restricted" : "pending",
     requirements
   };
 }
