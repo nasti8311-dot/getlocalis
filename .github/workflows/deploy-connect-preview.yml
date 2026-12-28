@@ -50,8 +50,8 @@ jobs:
           response="$(curl --silent --show-error --fail-with-body \
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/getlocalis-preview/secrets")"
-          printf '%s' "$response" | jq -e '.success == true and any(.result[]; .name == "STRIPE_SECRET_KEY" and .type == "secret_text")' >/dev/null
-          echo "Existing STRIPE_SECRET_KEY binding is present. Its value is never read or printed."
+          printf '%s' "$response" | jq -e '.success == true and any(.result[]; .name == "STRIPE_SECRET_KEY" and .type == "secret_text") and any(.result[]; .name == "STRIPE_CONNECT_V2_WEBHOOK_SECRET" and .type == "secret_text")' >/dev/null
+          echo "Existing Stripe test and Accounts v2 webhook secrets are present. Their values are never read or printed."
 
       - name: Apply Accounts v2 marker migration to isolated preview D1
         env:
