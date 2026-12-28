@@ -44,3 +44,32 @@ test("invalid refund amounts are rejected",()=>{
   assert.throws(()=>allocateProportionalRefund(shares,-1));
   assert.throws(()=>allocateProportionalRefund(shares,1001));
 });
+
+test("gross allocation preserves exact 80/5/15 cents independently of Stripe fees",()=>{
+  for(const total of [50,100,999,10000,2500,10001]){
+    const withPartner=calculateMarketplaceShares(total,true);
+    assert.equal(withPartner.provider,Math.round(total*0.80));
+    assert.equal(withPartner.partner,Math.round(total*0.05));
+    assert.equal(withPartner.fiiviu,total-withPartner.provider-withPartner.partner);
+    const withoutPartner=calculateMarketplaceShares(total,false);
+    assert.equal(withoutPartner.provider,Math.round(total*0.80));
+    assert.equal(withoutPartner.partner,0);
+    assert.equal(withoutPartner.fiiviu,total-withoutPartner.provider);
+  }
+});
+
+test("every possible refund cent for representative bookings balances without over-refunding a share",()=>{
+  for(const total of [50,101,2500,10001]){
+    for(const hasPartner of [false,true]){
+      const shares=calculateMarketplaceShares(total,hasPartner);
+      for(let refund=0;refund<=total;refund++){
+        const split=allocateProportionalRefund(shares,refund);
+        assert.equal(split.provider+split.partner+split.fiiviu,refund);
+        assert.ok(split.provider>=0&&split.provider<=shares.provider);
+        assert.ok(split.partner>=0&&split.partner<=shares.partner);
+        assert.ok(split.fiiviu>=0&&split.fiiviu<=shares.fiiviu);
+        if(!hasPartner)assert.equal(split.partner,0);
+      }
+    }
+  }
+});
