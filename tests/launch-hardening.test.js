@@ -9,7 +9,7 @@ const read = (path) => fs.readFileSync(path, "utf8");
 test("QR partner checkout is blocked until a verified payout recipient is linked", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='partner'/);
-  assert.match(source, /recipient\.onboarding_status\|\|""\) !==? ?["']verified["']/);
+  assert.match(source, /String\\(recipient\\.onboarding_status\\|\\|\"\"\\)!==\"verified\"/);
   assert.match(source, /Number\(recipient\.payouts_enabled\)!==1/);
   assert.match(source, /QR-Partner muss Stripe Connect vollständig einrichten/);
 });
@@ -134,7 +134,7 @@ test("full-value Connect checkout prices the experience in the marketplace layer
   assert.match(marketplace, /body\.amount=totalAmount/);
   assert.match(marketplace, /body\.totalAmountCents=totalAmount/);
   assert.match(marketplace, /body\.paymentModel="connect_separate_charges_transfers_v1"/);
-  assert.match(marketplace, /SELECT stripe_account_id FROM connect_recipients WHERE recipient_kind='partner'/);
+  assert.match(marketplace, /SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='partner'/);
   assert.match(marketplace, /body\.partnerConnectAccountId=partnerConnectAccountId/);
   assert.match(worker, /metadata\[partner_connect_account_id\]/);
   const webhook = read("stripe-webhook.js");
