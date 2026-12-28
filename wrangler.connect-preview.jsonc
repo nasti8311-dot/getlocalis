@@ -26,7 +26,7 @@
     }
   ],
   "secrets": {
-    "required": ["STRIPE_SECRET_KEY"]
+    "required": ["STRIPE_SECRET_KEY", "STRIPE_CONNECT_V2_WEBHOOK_SECRET"]
   },
   "vars": {
     "UNDER_CONSTRUCTION": "false",
