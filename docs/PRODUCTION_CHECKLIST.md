@@ -43,7 +43,7 @@ Before go-live, use Stripe **test/sandbox mode** for all launch verification.
 
 The preview Worker is configured for Stripe sandbox mode. Do not switch production to live mode until the authorized operator has completed the final live-account configuration and explicitly approved the change.
 
-The live gates are intentionally separate: checkout requires `STRIPE_MODE=live` plus `STRIPE_LIVE_CHECKOUT_ENABLED=true`; Connect transfers and refund reversals additionally require `STRIPE_CONNECT_PAYOUTS_ENABLED=true`. Live Accounts v2 onboarding/status webhooks may synchronize before the payout switch is enabled, but only when the key, `STRIPE_MODE`, event `livemode`, and live webhook signing secret all match.
+The live gates are intentionally separate: checkout requires `STRIPE_MODE=live`, `STRIPE_LIVE_CHECKOUT_ENABLED=true` and `STRIPE_CONNECT_PAYOUTS_ENABLED=true` together, so payments cannot be accepted while marketplace transfers are disabled. Connect transfers and refund reversals are also independently gated by `STRIPE_CONNECT_PAYOUTS_ENABLED=true`. Live Accounts v2 onboarding/status webhooks may synchronize before the payout switch is enabled, but only when the key, `STRIPE_MODE`, event `livemode`, and live webhook signing secret all match.
 
 Never use or modify existing test settlements as part of verification.
 
