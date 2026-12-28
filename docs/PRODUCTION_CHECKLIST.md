@@ -79,11 +79,14 @@ No legacy `PROVIDER_ADMIN_KEY`, `PROVIDER_ACCOUNT_MAP_JSON`, or browser-supplied
 
 Settlement is scheduler-driven and ledger-backed.
 
-Current runtime split:
+Current full-value Connect checkout split:
 
-- provider: **82.5%**
-- partner commission when a valid partner reference exists: **5%**
-- FiiViu remainder: **12.5%**
+- provider: **80%**
+- partner commission with a valid partner reference: **5%**
+- FiiViu: **15%** with a partner, or **20%** without one.
+- Stripe processing fees are borne by FiiViu and deducted from the platform's retained share.
+
+Historical bookings keep the payment model and settlement rules recorded when they were created; do not recalculate them using the current split.
 
 The scheduler:
 
