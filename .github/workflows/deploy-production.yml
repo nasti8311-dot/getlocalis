@@ -19,6 +19,7 @@ on:
       - "booking.html"
       - "wrangler.jsonc"
       - "migrations/028_stripe_connect_marketplace_v1.sql"
+      - "migrations/029_connect_accounts_v2.sql"
   workflow_run:
     workflows: ["Apply booking email status migration"]
     types: [completed]
@@ -73,6 +74,7 @@ jobs:
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT privacy_notice_acknowledged,privacy_notice_version FROM vendor_contract_logs LIMIT 0"
           # Connect launch is blocked until migration 028 has been applied to production.
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status,payouts_enabled FROM connect_recipients LIMIT 0"
+          npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT recipient_kind,recipient_ref,stripe_account_id,stripe_api_version FROM connect_recipients LIMIT 0"
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT booking_id,payment_intent_id,gross_amount_cents,provider_amount_cents,partner_amount_cents,fiiviu_amount_cents,provider_refund_cents,partner_refund_cents,fiiviu_refund_cents,completion_status,payout_status,dispute_status FROM marketplace_payment_allocations LIMIT 0"
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT booking_id,event_key,actor_type,outcome FROM marketplace_completion_events LIMIT 0"
           npx --yes wrangler@4 d1 execute fiiviu-payouts --remote --command "SELECT batch_key,period_start,period_end,status,total_amount_cents FROM marketplace_payout_batches LIMIT 0"
