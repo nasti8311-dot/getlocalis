@@ -1,5 +1,6 @@
 import { finalizePaidBooking } from "./worker-entry.js";
 import { allocateProportionalRefund } from "./marketplace-financials.js";
+import { isConnectPayoutExecutionAllowed } from "./stripe-connect-v2.js";
 const DEFAULT_TOLERANCE_SECONDS = 300;
 export { calculateSettlementReleaseAt, parseBookingDateTime };
 const PROVIDER_SHARE_PERCENT = 82.5;
@@ -330,6 +331,7 @@ function webhookJson(data){return new Response(JSON.stringify(data),{status:200,
 
 export async function releaseDueProviderSettlements(env){
   if(!env.DB||!env.STRIPE_SECRET_KEY)return {processed:0,transferred:0,tested:0};
+  if(!isConnectPayoutExecutionAllowed(env))throw new Error("Provider settlement execution requires a matching Stripe mode; live transfers additionally require STRIPE_CONNECT_PAYOUTS_ENABLED=true.");
   await ensureBookingSettlementsTable(env);
   const rows=await env.DB.prepare("SELECT * FROM booking_settlements WHERE settlement_status='pending' AND release_at IS NOT NULL AND release_at<=CURRENT_TIMESTAMP AND provider_transfer_id IS NULL AND settlement_test_transfer_id IS NULL ORDER BY id ASC LIMIT 50").all();
   let transferred=0,tested=0,processed=0;
@@ -381,7 +383,7 @@ export async function releaseDueProviderSettlements(env){
 }
 export async function runMonthlyConnectPayouts(env,now=new Date()){
   if(!env.DB||!env.STRIPE_SECRET_KEY)return {processed:0,transferred:0,failed:0,skipped:0};
-  if(!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_"))throw new Error("Connect payout runner is restricted to Stripe test mode.");
+  if(!isConnectPayoutExecutionAllowed(env))throw new Error("Connect payout execution requires STRIPE_MODE to match the Stripe key; live payouts additionally require STRIPE_CONNECT_PAYOUTS_ENABLED=true.");
   const periodEnd=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),0));
   const periodStart=new Date(Date.UTC(periodEnd.getUTCFullYear(),periodEnd.getUTCMonth(),1));
   const dateOnly=value=>value.toISOString().slice(0,10);
