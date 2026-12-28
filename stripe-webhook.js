@@ -101,6 +101,14 @@ export async function handleStripeWebhook(request, env) {
   return webhookJson({received:true});
 }
 
+export function isSupportedMarketplaceConnectV2Event(type){
+  return new Set([
+    "v2.core.account[requirements].updated",
+    "v2.core.account[configuration.recipient].capability_status_updated",
+    "v2.core.account[configuration.recipient].updated"
+  ]).has(String(type||""));
+}
+
 export async function handleStripeConnectV2Webhook(request,env){
   if(request.method!=="POST")return webhookError("Method Not Allowed",405);
   if(!env.STRIPE_CONNECT_V2_WEBHOOK_SECRET)return webhookError("Stripe Accounts v2 webhook secret not configured",503);
@@ -114,12 +122,7 @@ export async function handleStripeConnectV2Webhook(request,env){
   try{event=JSON.parse(rawBody)}catch{return webhookError("Invalid JSON payload",400)}
   const expectedLivemode=secretKey.startsWith("sk_live_");
   if(!event?.id||!event?.type||event.livemode!==expectedLivemode)return webhookError("Invalid Accounts v2 event or Stripe mode mismatch",400);
-  const supported=new Set([
-    "v2.core.account[requirements].updated",
-    "v2.core.account[configuration.recipient].capability_status_updated",
-    "v2.core.account[configuration.recipient].updated"
-  ]);
-  if(!supported.has(String(event.type)))return webhookJson({received:true,ignored:true});
+  if(!isSupportedMarketplaceConnectV2Event(event.type))return webhookJson({received:true,ignored:true});
   if(!env.DB)return webhookError("D1 database not configured",503);
   const accountId=String(event.related_object?.id||event.data?.related_object?.id||"").trim();
   if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return webhookError("Accounts v2 event is missing a valid related account",400);
