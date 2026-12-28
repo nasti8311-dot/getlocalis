@@ -46,6 +46,8 @@
   },
   "previews": {
     "vars": {
+      "PUBLIC_APP_URL": "https://getlocalis-preview.nasti8311.workers.dev",
+      "STRIPE_MODE": "test",
       "UNDER_CONSTRUCTION": "false"
     },
     "d1_databases": [
