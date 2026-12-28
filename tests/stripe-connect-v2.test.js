@@ -155,3 +155,15 @@ test("Accounts v2 retrieval requests recipient capability and requirements", asy
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Connect payout execution requires matching Stripe mode and an explicit live payout switch", async () => {
+  const { isConnectPayoutExecutionAllowed } = await import("../stripe-connect-v2.js");
+  assert.equal(isConnectPayoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_test_example", STRIPE_MODE: "test" }), true);
+  assert.equal(isConnectPayoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_test_example", STRIPE_MODE: "live" }), false);
+  assert.equal(isConnectPayoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "test", STRIPE_CONNECT_PAYOUTS_ENABLED: "true" }), false);
+  assert.equal(isConnectPayoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "live" }), false);
+  assert.equal(isConnectPayoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "live", STRIPE_CONNECT_PAYOUTS_ENABLED: "false" }), false);
+  assert.equal(isConnectPayoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "live", STRIPE_CONNECT_PAYOUTS_ENABLED: "true" }), true);
+  assert.equal(isConnectPayoutExecutionAllowed({ STRIPE_SECRET_KEY: "invalid", STRIPE_MODE: "live", STRIPE_CONNECT_PAYOUTS_ENABLED: "true" }), false);
+});
