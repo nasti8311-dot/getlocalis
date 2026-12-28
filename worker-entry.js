@@ -384,6 +384,9 @@ export default {
         // Persist the verified ref in Stripe metadata so webhook settlement can
         // calculate and retain the partner commission.
         params.set("metadata[partner_ref]",String(data.partnerRef||""));
+        // Snapshot an already-linked partner account so later account changes
+        // cannot redirect an existing booking's commission.
+        params.set("metadata[partner_connect_account_id]",String(data.partnerConnectAccountId||""));
         params.set("automatic_payment_methods[enabled]","true");
 
         const stripeResponse=await fetch("https://api.stripe.com/v1/payment_intents",{
