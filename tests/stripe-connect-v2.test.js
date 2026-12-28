@@ -190,3 +190,13 @@ test("live FiiViu checkout remains off until its own explicit launch switch is e
   assert.equal(isStripeCheckoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_test_example", STRIPE_MODE: "test" }), true);
   assert.equal(isStripeCheckoutExecutionAllowed({ STRIPE_SECRET_KEY: "sk_live_example", STRIPE_MODE: "test", STRIPE_LIVE_CHECKOUT_ENABLED: "true" }), false);
 });
+
+
+test("Accounts v2 webhook accepts every configured recipient synchronization event", async () => {
+  const { isSupportedMarketplaceConnectV2Event } = await import("../stripe-webhook.js");
+  assert.equal(isSupportedMarketplaceConnectV2Event("v2.core.account[requirements].updated"), true);
+  assert.equal(isSupportedMarketplaceConnectV2Event("v2.core.account[configuration.recipient].capability_status_updated"), true);
+  assert.equal(isSupportedMarketplaceConnectV2Event("v2.core.account[configuration.recipient].updated"), true);
+  assert.equal(isSupportedMarketplaceConnectV2Event("v2.core.account.updated"), false);
+  assert.equal(isSupportedMarketplaceConnectV2Event("account.updated"), false);
+});
