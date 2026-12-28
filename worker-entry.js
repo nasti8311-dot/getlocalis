@@ -3962,7 +3962,7 @@ async function handleProviderConnectOnboarding(request,env){
     const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,connect_account_id,active FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
     if(!provider)return json({error:"Provider not found."},404);
     const existingRecipient=await env.DB.prepare("SELECT stripe_account_id,stripe_api_version FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(providerRef).first();
-    let accountId=String(provider.connect_account_id||"").trim();
+    let accountId=String(provider.connect_account_id||existingRecipient?.stripe_account_id||"").trim();
     let apiVersion=accountId ? String(existingRecipient?.stripe_api_version||"v1") : "v2";
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId)){
       const account=await createMarketplaceRecipientAccount(env,{
@@ -3972,7 +3972,6 @@ async function handleProviderConnectOnboarding(request,env){
       accountId=String(account.id||"");
       if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe did not return a valid Accounts v2 recipient ID.");
       apiVersion="v2";
-      await env.DB.prepare("UPDATE providers SET connect_account_id=? WHERE provider_ref=?").bind(accountId,providerRef).run();
     }
     await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status,stripe_api_version)
       VALUES('provider',?,?,'company','pending',?)
@@ -3980,6 +3979,7 @@ async function handleProviderConnectOnboarding(request,env){
       stripe_account_id=CASE WHEN connect_recipients.stripe_account_id IS NULL OR connect_recipients.stripe_account_id='' THEN excluded.stripe_account_id ELSE connect_recipients.stripe_account_id END,
       stripe_api_version=CASE WHEN connect_recipients.stripe_account_id=excluded.stripe_account_id THEN excluded.stripe_api_version ELSE connect_recipients.stripe_api_version END,
       business_type='company',updated_at=CURRENT_TIMESTAMP`).bind(providerRef,accountId,apiVersion).run();
+    await env.DB.prepare("UPDATE providers SET connect_account_id=? WHERE provider_ref=?").bind(accountId,providerRef).run();
     const base=String(env.PUBLIC_APP_URL||"https://fiiviu.ro").replace(/\/$/,"");
     let link;
     if(apiVersion==="v2"){
