@@ -289,14 +289,23 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     // financial settlement. Never persist an arbitrary ref from the browser.
     const submittedPartnerRef=String(body.partnerRef||"").trim().toUpperCase();
     let partnerRef="";
+    let partnerConnectAccountId="";
     if(submittedPartnerRef){
       const partner=await env.DB.prepare(
         "SELECT partner_ref FROM partners WHERE partner_ref=? AND active=1 LIMIT 1"
       ).bind(submittedPartnerRef).first();
       if(!partner)return json({error:"Unknown partner referral"},400);
       partnerRef=String(partner.partner_ref||"").trim().toUpperCase();
+      const recipient=await env.DB.prepare(
+        "SELECT stripe_account_id FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1"
+      ).bind(partnerRef).first().catch(()=>null);
+      partnerConnectAccountId=String(recipient?.stripe_account_id||"").trim();
+      if(partnerConnectAccountId&&!/^acct_[A-Za-z0-9]+$/.test(partnerConnectAccountId)){
+        return json({error:"Partner Connect account is invalid"},409);
+      }
     }
     body.partnerRef=partnerRef;
+    body.partnerConnectAccountId=partnerConnectAccountId;
 
     const guests=Number(body.guests||1);
     if(!Number.isInteger(guests)||guests<1||guests>50)return json({error:"Invalid guest count"},400);
