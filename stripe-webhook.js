@@ -1,6 +1,6 @@
 import { finalizePaidBooking } from "./worker-entry.js";
 import { allocateProportionalRefund } from "./marketplace-financials.js";
-import { isConnectPayoutExecutionAllowed } from "./stripe-connect-v2.js";
+import { isConnectPayoutExecutionAllowed, isStripeModeConsistent } from "./stripe-connect-v2.js";
 const DEFAULT_TOLERANCE_SECONDS = 300;
 export { calculateSettlementReleaseAt, parseBookingDateTime };
 const PROVIDER_SHARE_PERCENT = 82.5;
@@ -104,14 +104,15 @@ export async function handleStripeConnectV2Webhook(request,env){
   if(request.method!=="POST")return webhookError("Method Not Allowed",405);
   if(!env.STRIPE_CONNECT_V2_WEBHOOK_SECRET)return webhookError("Stripe Accounts v2 webhook secret not configured",503);
   const secretKey=String(env.STRIPE_SECRET_KEY||"").trim();
-  if(!secretKey.startsWith("sk_test_"))return webhookError("Accounts v2 webhook is restricted to Stripe test mode",503);
+  if(!isStripeModeConsistent(env))return webhookError("Accounts v2 webhook Stripe mode does not match STRIPE_MODE",503);
   const signature=request.headers.get("Stripe-Signature");
   if(!signature)return webhookError("Missing Stripe-Signature",400);
   const rawBody=await request.text();
   if(!await verifyStripeSignature(rawBody,signature,env.STRIPE_CONNECT_V2_WEBHOOK_SECRET,DEFAULT_TOLERANCE_SECONDS))return webhookError("Invalid Stripe signature",400);
   let event;
   try{event=JSON.parse(rawBody)}catch{return webhookError("Invalid JSON payload",400)}
-  if(!event?.id||!event?.type||event.livemode!==false)return webhookError("Invalid or non-test Accounts v2 event",400);
+  const expectedLivemode=secretKey.startsWith("sk_live_");
+  if(!event?.id||!event?.type||event.livemode!==expectedLivemode)return webhookError("Invalid Accounts v2 event or Stripe mode mismatch",400);
   const supported=new Set([
     "v2.core.account[requirements].updated",
     "v2.core.account[configuration.recipient].capability_status_updated"
