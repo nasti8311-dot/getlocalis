@@ -116,7 +116,8 @@ export async function handleStripeConnectV2Webhook(request,env){
   if(!event?.id||!event?.type||event.livemode!==expectedLivemode)return webhookError("Invalid Accounts v2 event or Stripe mode mismatch",400);
   const supported=new Set([
     "v2.core.account[requirements].updated",
-    "v2.core.account[configuration.recipient].capability_status_updated"
+    "v2.core.account[configuration.recipient].capability_status_updated",
+    "v2.core.account[configuration.recipient].updated"
   ]);
   if(!supported.has(String(event.type)))return webhookJson({received:true,ignored:true});
   if(!env.DB)return webhookError("D1 database not configured",503);
