@@ -9,7 +9,7 @@ const read = (path) => fs.readFileSync(path, "utf8");
 test("QR partner checkout is blocked until a verified payout recipient is linked", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='partner'/);
-  assert.match(source, /String\\(recipient\\.onboarding_status\\|\\|\"\"\\)!==\"verified\"/);
+  assert.ok(source.includes('String(recipient.onboarding_status||"")!=="verified"'));
   assert.match(source, /Number\(recipient\.payouts_enabled\)!==1/);
   assert.match(source, /QR-Partner muss Stripe Connect vollständig einrichten/);
 });
@@ -1269,7 +1269,7 @@ test("admin control center health checks are read-only and independent", () => {
   const handler = source.slice(start, end);
   assert.ok(start >= 0 && end > start, "admin control center handler exists");
   assert.ok(!handler.includes("DELETE FROM booking_settlements"), "health check must not delete settlement rows");
-  assert.ok(!handler.includes("const payout = settlements"), "health check must not read an   assert.ok(source.includes('String(recipient.onboarding_status||"")!=="verified"')); settlements variable");
+  assert.ok(!handler.includes("const payout = settlements"), "health check must not read an uninitialized settlements variable");
   assert.ok(handler.includes("result.system.email = Boolean"));
   assert.ok(handler.includes('stripeGet(env, "/v1/balance")'));
   assert.ok(
