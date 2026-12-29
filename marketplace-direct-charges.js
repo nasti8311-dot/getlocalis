@@ -1,17 +1,13 @@
 /**
- * Pure helpers for the proposed FiiViu direct-charge payment model.
- * These helpers do not call Stripe and do not move money.
- */
-/**
- * Convert a Bucharest wall-clock date/time to UTC. Reject nonexistent local
- * times during the spring DST jump instead of silently shifting the booking.
- * During the autumn repeated hour, the offset sampled at the nominal UTC guess
- * deterministically selects one of the two valid instants.
+ * Convert a Bucharest wall-clock date/time to one unambiguous UTC instant.
+ * Reject nonexistent spring-DST times and repeated autumn-DST times: a
+ * wall-clock value in the repeated hour cannot identify which occurrence the
+ * customer/provider intended, so callers must request an unambiguous time.
  */
 export function bucharestLocalDateTimeToUtc(dateValue, timeValue) {
   const date = String(dateValue || "").trim();
   const time = String(timeValue || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(time)) return null;
   const [year, month, day] = date.split("-").map(Number);
   const [hour, minute] = time.split(":").map(Number);
   const guess = Date.UTC(year, month - 1, day, hour, minute);
@@ -21,16 +17,20 @@ export function bucharestLocalDateTimeToUtc(dateValue, timeValue) {
     timeZone: "Europe/Bucharest", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
   });
-  const parts = Object.fromEntries(formatter.formatToParts(new Date(guess)).map(part => [part.type, part.value]));
-  const offset = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day),
-    Number(parts.hour), Number(parts.minute), Number(parts.second)) - guess;
-  const result = new Date(guess - offset);
-  const local = Object.fromEntries(formatter.formatToParts(result).map(part => [part.type, part.value]));
-  if (Number(local.year) !== year || Number(local.month) !== month || Number(local.day) !== day ||
-      Number(local.hour) !== hour || Number(local.minute) !== minute) return null;
-  return result;
+  const offsetAt = (instant) => {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(instant)).map(part => [part.type, part.value]));
+    return Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day),
+      Number(parts.hour), Number(parts.minute), Number(parts.second)) - instant;
+  };
+  const offsets = new Set();
+  for (let hours = -36; hours <= 36; hours += 6) offsets.add(offsetAt(guess + hours * 60 * 60 * 1000));
+  const candidates = [...offsets].map(offset => guess - offset).filter(instant => {
+    const local = Object.fromEntries(formatter.formatToParts(new Date(instant)).map(part => [part.type, part.value]));
+    return Number(local.year) === year && Number(local.month) === month && Number(local.day) === day &&
+      Number(local.hour) === hour && Number(local.minute) === minute;
+  });
+  return candidates.length === 1 ? new Date(candidates[0]) : null;
 }
-
 export const FREE_CANCELLATION_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export function calculateDirectChargeShares(totalAmountCents, hasAffiliate = false) {
