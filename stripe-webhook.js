@@ -57,8 +57,6 @@ export async function handleStripeWebhook(request, env) {
           await finalizePaidBooking(env, paymentIntent);
           if (String(metadata.payment_model || "") === "connect_separate_charges_transfers_v1") {
             await createMarketplacePaymentAllocation(env, paymentIntent);
-          } else if (String(metadata.payment_model || "") === "connect_direct_charge_v1") {
-            await createDirectChargeAffiliateTransfer(env,paymentIntent);
           }
         } catch (error) {
           console.error("FiiViu duplicate payment event finalization failed", error);
@@ -91,7 +89,6 @@ export async function handleStripeWebhook(request, env) {
       }
       if (isFiiViuCheckout && providerDirectCharge) {
         await finalizePaidBooking(env, paymentIntent);
-        await createDirectChargeAffiliateTransfer(env,paymentIntent);
       } else if (isFiiViuCheckout && fullValueConnectPayment) {
         await finalizePaidBooking(env, paymentIntent);
         await createMarketplacePaymentAllocation(env, paymentIntent);
@@ -293,49 +290,6 @@ async function requireTableColumns(env,table,required){
   if(missing.length)throw new Error("D1 table schema is incomplete: "+table+" missing "+missing.join(", "));
 }
 
-async function createDirectChargeAffiliateTransfer(env,paymentIntent){
-  if(!env.DB||!env.STRIPE_SECRET_KEY)throw new Error("Direct-charge affiliate settlement is not configured.");
-  const metadata=paymentIntent?.metadata||{};
-  const paymentIntentId=String(paymentIntent?.id||"").trim();
-  const bookingId=String(metadata.booking_id||"").trim();
-  const partnerAmount=Number(metadata.partner_due_cents||0);
-  if(!Number.isSafeInteger(partnerAmount)||partnerAmount<0)throw new Error("Invalid direct-charge affiliate allocation.");
-  if(partnerAmount===0)return null;
-  const destination=String(metadata.partner_connect_account_id||"").trim();
-  const partnerRef=String(metadata.partner_ref||"").trim().toUpperCase();
-  if(!/^FV-[A-F0-9]{12}$/.test(bookingId)||!/^pi_[A-Za-z0-9]+$/.test(paymentIntentId)||
-     !partnerRef||!/^acct_[A-Za-z0-9]+$/.test(destination)){
-    throw new Error("Direct-charge affiliate transfer is missing its verified destination snapshot.");
-  }
-  const row=await env.DB.prepare("SELECT partner_transfer_id,partner_transfer_status,partner_amount_cents FROM marketplace_direct_charge_bookings WHERE payment_intent_id=? LIMIT 1")
-    .bind(paymentIntentId).first();
-  if(!row)throw new Error("Direct-charge ledger row is missing before affiliate settlement.");
-  if(String(row.partner_transfer_id||"").startsWith("tr_"))return row.partner_transfer_id;
-  if(Number(row.partner_amount_cents)!==partnerAmount)throw new Error("Affiliate amount does not match the direct-charge ledger.");
-  const params=new URLSearchParams();
-  params.set("amount",String(partnerAmount));
-  params.set("currency",String(paymentIntent.currency||"eur").toLowerCase());
-  params.set("destination",destination);
-  params.set("transfer_group",bookingId);
-  params.set("metadata[booking_id]",bookingId);
-  params.set("metadata[payment_intent_id]",paymentIntentId);
-  params.set("metadata[partner_ref]",partnerRef);
-  params.set("metadata[settlement]","fiiviu_direct_charge_affiliate_5_percent");
-  const response=await fetch("https://api.stripe.com/v1/transfers",{
-    method:"POST",
-    headers:{
-      Authorization:"Bearer "+env.STRIPE_SECRET_KEY,
-      "Content-Type":"application/x-www-form-urlencoded",
-      "Idempotency-Key":"fiiviu-direct-affiliate-"+paymentIntentId
-    },
-    body:params
-  });
-  const result=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(result?.error?.message||"Stripe affiliate transfer failed.");
-  await env.DB.prepare("UPDATE marketplace_direct_charge_bookings SET partner_transfer_id=?,partner_transfer_status='transferred',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?")
-    .bind(String(result.id||""),paymentIntentId).run();
-  return result.id;
-}
 
 async function createMarketplacePaymentAllocation(env,paymentIntent){
   if(!env.DB)throw new Error("D1 database is not configured for Connect allocations");
