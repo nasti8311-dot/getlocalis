@@ -67,3 +67,13 @@ No `fiiviu.ro` route, production D1/R2 binding, production email binding, produc
 - The admin reconciliation interface and invoice/e-Factura/DAC7 workflows are not implemented.
 - Romanian legal and accounting review is still required.
 - The production deploy gate intentionally blocks rollout until the schema and legal copy are ready.
+
+
+## Isolated Connect demo simulator
+
+- The dedicated preview profile enables `DEMO_MODE=true`; production configuration does not.
+- Demo mode is accepted only with `STRIPE_MODE=test`, an `sk_test_` key, and a `workers.dev` or localhost app hostname.
+- Synthetic recipient IDs and `demo_transfer_*` / `demo_reversal_*` ledger references are not Stripe objects.
+- Monthly marketplace payout processing writes simulated transfer records without calling Stripe Transfers or Accounts APIs for demo recipients. Refund reversals are simulated only for demo transfer IDs; demo mode refuses to reverse real Stripe transfer IDs.
+- The 80/20 and 80/15/5 allocation snapshots are unchanged. This simulator is not a Stripe Connect sandbox E2E test and does not prove that a real connected account can receive funds.
+- Live keys, live mode, and the production hostname cannot enable the simulator. No production config, route, D1, R2, or secret is changed.
