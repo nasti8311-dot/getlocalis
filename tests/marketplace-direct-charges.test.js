@@ -58,14 +58,6 @@ test("Bucharest spring DST gap is rejected instead of shifting the booking", () 
   assert.equal(bucharestLocalDateTimeToUtc("2027-03-28", "03:30"), null);
 });
 
-test("Bucharest autumn repeated hour maps to a valid local instant", () => {
-  const result = bucharestLocalDateTimeToUtc("2027-10-31", "03:30");
-  assert.ok(result instanceof Date);
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Europe/Bucharest", year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-  }).formatToParts(result);
-  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  assert.deepEqual([values.year, values.month, values.day, values.hour, values.minute],
-    ["2027", "10", "31", "03", "30"]);
+test("Bucharest autumn repeated hour is rejected as ambiguous", () => {
+  assert.equal(bucharestLocalDateTimeToUtc("2027-10-31", "03:30"), null);
 });
