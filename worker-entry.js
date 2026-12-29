@@ -2074,7 +2074,7 @@ export async function finalizePaidBooking(
           bookingId,paymentIntent.id,chargeId,clean(metadata.provider_ref),
           clean(metadata.provider_connect_account_id),clean(metadata.partner_ref),
           clean(metadata.partner_connect_account_id),currency,totalAmountCents,
-          providerDueCents,applicationFeeCents,partnerAmount,
+          providerDueCents,Number(metadata.application_fee_cents||0),partnerAmount,
           clean(metadata.booking_date),clean(metadata.booking_time),
           new Date(experienceStart.getTime()-CANCELLATION_HOURS*60*60*1000).toISOString(),
           partnerAmount>0?"pending":"not_required"
