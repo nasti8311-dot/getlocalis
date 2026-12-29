@@ -1,5 +1,5 @@
 import legacyWorker from "./worker.js";
-import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent, isStripeCheckoutExecutionAllowed } from "./stripe-connect-v2.js";
+import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent, isStripeCheckoutExecutionAllowed, isConnectPayoutExecutionAllowed } from "./stripe-connect-v2.js";
 import { createMarketplaceMerchantAccount, marketplaceMerchantStatus, retrieveMarketplaceMerchantAccount } from "./stripe-connect-v2-direct-charge.js";
 import { retrieveProviderDirectChargePaymentIntent, refundProviderDirectChargePaymentIntent } from "./stripe-connect-direct-payments.js";
 import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
@@ -4209,6 +4209,11 @@ async function handleProviderCompleteBooking(request,env){
       const partnerAmount=Number(ledger.partner_amount_cents||0);
       let transferId=String(ledger.partner_transfer_id||"");
       if(partnerAmount>0&&!transferId.startsWith("tr_")){
+        if(!isConnectPayoutExecutionAllowed(env)){
+          await env.DB.prepare("UPDATE marketplace_direct_charge_bookings SET partner_transfer_status='reconciliation_required',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?")
+            .bind(bookingId).run();
+          return json({error:"Affiliate transfer is disabled by the Stripe payout safety switch. Manual reconciliation is required."},503);
+        }
         const destination=String(ledger.partner_connect_account_id||"").trim();
         const partner=String(ledger.partner_ref||"").trim().toUpperCase();
         if(!env.STRIPE_SECRET_KEY||!/^acct_[A-Za-z0-9]+$/.test(destination)||!partner){
