@@ -50,3 +50,21 @@ CREATE INDEX IF NOT EXISTS idx_direct_charge_partner
   ON marketplace_direct_charge_bookings(partner_ref, partner_transfer_status);
 CREATE INDEX IF NOT EXISTS idx_direct_charge_cutoff
   ON marketplace_direct_charge_bookings(cancellation_cutoff_at, payment_status);
+
+
+-- Keep new provider Merchant accounts separate from legacy Recipient accounts.
+-- Existing provider Recipient IDs remain available for historical settlement flows.
+CREATE TABLE IF NOT EXISTS marketplace_provider_merchants (
+  provider_ref TEXT PRIMARY KEY,
+  stripe_account_id TEXT NOT NULL UNIQUE,
+  stripe_api_version TEXT NOT NULL DEFAULT 'v2',
+  onboarding_status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (onboarding_status IN ('pending','verified','restricted')),
+  card_payments_enabled INTEGER NOT NULL DEFAULT 0 CHECK (card_payments_enabled IN (0,1)),
+  requirements_json TEXT NOT NULL DEFAULT '{}',
+  last_synced_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_provider_merchants_status
+  ON marketplace_provider_merchants(onboarding_status, card_payments_enabled);
