@@ -73,3 +73,15 @@ test("every possible refund cent for representative bookings balances without ov
     }
   }
 });
+
+test("FiiViu 25 EUR direct booking allocates 20 EUR provider and 5 EUR platform",()=>{
+  assert.deepEqual(calculateMarketplaceShares(2500,false),{
+    total:2500,provider:2000,partner:0,fiiviu:500
+  });
+});
+
+test("FiiViu 25 EUR QR or affiliate booking allocates 20/1.25/3.75 EUR",()=>{
+  assert.deepEqual(calculateMarketplaceShares(2500,true),{
+    total:2500,provider:2000,partner:125,fiiviu:375
+  });
+});
