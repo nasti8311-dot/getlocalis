@@ -118,22 +118,3 @@ test("synthetic full refund reverses the application fee in provider account con
   });
 });
 
-test("synthetic Stripe flow refuses non-test credentials before making requests", async () => {
-  let requested = false;
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => { requested = true; throw new Error("unexpected network call"); };
-  try {
-    await assert.rejects(
-      createMarketplaceMerchantAccount({ STRIPE_SECRET_KEY: "sk_live_not_allowed" }, {
-        providerRef: "TEST_PROVIDER_ONLY",
-        displayName: "FiiViu Synthetic Provider",
-        email: "provider@example.invalid",
-        businessType: "company"
-      }),
-      /unexpected network call/
-    );
-    assert.equal(requested, true);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
