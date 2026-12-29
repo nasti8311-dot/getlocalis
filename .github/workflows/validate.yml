@@ -40,5 +40,7 @@ jobs:
         run: node --test tests/stripe-connect-v2-direct-charge.test.js
       - name: Run connected-account direct charge and refund tests
         run: node --test tests/stripe-connect-direct-payments.test.js
+      - name: Run synthetic Stripe sandbox contract tests
+        run: node --test tests/fiiviu-synthetic-stripe-sandbox.test.js
       - name: Validate Wrangler configuration and worker bundle
         run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-dry-run
