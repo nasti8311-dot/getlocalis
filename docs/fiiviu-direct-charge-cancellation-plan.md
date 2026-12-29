@@ -1,0 +1,70 @@
+# FiiViu payment model decision and implementation plan
+
+Status: implementation decision recorded; Stripe configuration and legal review still required.
+Branch: `feat/fiiviu-direct-charge-cancellation`
+Base: `feat/stripe-connect-marketplace-test`
+
+## Product requirements (confirmed)
+
+- Every new booking is paid 100% online at checkout. No balance is collected in person.
+- Direct booking allocation: provider 80%, FiiViu 20%.
+- Affiliate booking allocation: provider 80%, FiiViu 15%, affiliate 5%.
+- A customer may cancel for a full refund until exactly 24 hours before the scheduled experience start.
+- The cutoff is inclusive: at exactly start-time minus 24 hours, a full cancellation/refund is still permitted; after that instant the free-full-refund window has ended.
+- The experience's local time is authoritative. FiiViu experiences are in Bucharest, so persist/interpret the local booking date and time in `Europe/Bucharest`, convert to UTC for comparisons, and handle DST explicitly.
+- New booking UI, checkout, confirmation, provider/affiliate dashboards, emails, cancellation flow, and all relevant legal pages must describe the same full-online-payment model.
+- Historical bookings retain their original payment model and terms; do not retroactively recalculate them.
+
+## Payment architecture requirement
+
+The existing PR #311 implementation uses a platform PaymentIntent with the `connect_separate_charges_transfers_v1` model and later transfers. That makes the platform charge the full customer amount first, which does not satisfy the product requirement that FiiViu should not collect the provider's 80% as platform funds.
+
+Preferred architecture to implement and verify: Stripe Connect **direct charges** on the provider's connected account, with an `application_fee_amount`:
+- Direct booking: provider connected account is charged 100%; FiiViu application fee is 20%.
+- Affiliate booking: provider connected account is charged 100%; FiiViu application fee is 20% total, then FiiViu pays 5% of the gross booking value to the connected affiliate account from its commission proceeds. FiiViu's net commission is 15%.
+- Do not create a platform charge for 100% of the booking and do not transfer the provider's 80% later.
+- Verify Stripe Connect account capabilities, charge type, fee collection, cross-account transfer availability, and fee/refund behavior in test mode before claiming this flow works. If the affiliate transfer path is not available for the connected-account/platform configuration, stop and document the limitation rather than silently switching to separate charges and transfers.
+- Store the Stripe charge/payment identifiers, recipient references, gross amount, currency, fee amounts, and idempotency keys per booking. Never derive financial shares from browser input.
+- The Stripe processing-fee payer must be explicitly confirmed and reflected in provider terms and accounting. Do not silently deduct additional amounts from the 80/20 or 80/15/5 allocation.
+
+## Refund and cancellation behavior
+
+- Before or exactly at the 24-hour cutoff: cancel the booking and issue a 100% refund through the charge's connected account. Reverse/refund the application fee proportionally (for a full refund, reverse the full fee). If an affiliate commission has already been transferred, reverse/recover that 5% as part of the same idempotent refund workflow; if it cannot be reversed, place the booking/refund into an explicit reconciliation state and alert admin.
+- Refund processing must be idempotent across retries and duplicate Stripe webhooks. Persist the requested refund, Stripe result, fee reversal, affiliate reversal, and booking state.
+- At less than 24 hours: do not automatically issue a full refund under the free-cancellation rule. The exact late-cancellation policy (no refund, partial refund, discretionary refund, or other treatment) is **not yet specified** and must not be invented in code or legal copy. Provide a safe manual-review path until the owner decides.
+- A no-show is not automatically equivalent to a cancellation; define it separately before launch.
+- Preserve Stripe dispute handling and make sure disputed funds are not paid out twice.
+
+## Migration and compatibility
+
+- New bookings use a new explicit payment-model marker (for example `connect_direct_charge_v1`), not the old separate-charges marker.
+- Existing `legacy_connect`, `fiiviu_fee_20_direct_80`, and `connect_separate_charges_transfers_v1` bookings remain readable and are handled according to their stored model.
+- Do not modify production D1, production Worker routes, production secrets, live Stripe settings, or production legal pages as part of this branch.
+- Test mode only; no real customer payments, transfers, or payouts.
+
+## UI and legal surfaces to update
+
+- Public offer detail and checkout: total payable online, no on-site balance/payment methods.
+- Booking confirmation and booking-management/cancellation pages.
+- Provider onboarding and provider dashboard: gross booking, provider net share, FiiViu fee, refunds, and payout status.
+- Affiliate application/terms/dashboard: 5% share on eligible fully paid bookings, reduced/removed proportionally on refunds; payout timing and method must be explicitly defined.
+- Customer, provider, and affiliate emails/notifications.
+- Customer booking terms, cancellation/refund policy, provider terms, affiliate agreement, and privacy/payment disclosures where applicable.
+- Search for and remove legacy 20% online / 80% on-site wording only for the new model; historical bookings must keep accurate historical details.
+
+## Required tests before preview acceptance
+
+1. Direct booking 100% online: provider 80%, FiiViu 20%.
+2. Affiliate booking 100% online: provider 80%, FiiViu net 15%, affiliate 5%.
+3. Exact-cent rounding for EUR/RON and minimum/maximum supported amounts.
+4. Missing, disabled, or unverified provider/affiliate Connect account fails closed before payment.
+5. Exact cutoff: 24h+1s, exactly 24h, 24h-1s, DST transitions, Bucharest local time.
+6. Full cancellation/refund before and at cutoff; no automatic full refund after cutoff.
+7. Application fee reversal and affiliate commission reversal, including retry/duplicate-webhook idempotency and insufficient-balance recovery.
+8. Payment failure, webhook replay, disputes, partial refund, provider/affiliate onboarding failures.
+9. UI regression across mobile/desktop and all supported languages.
+10. Legal wording reviewed by qualified Romanian counsel/accountant before launch.
+
+## Explicitly not authorized
+
+No merge, production deployment, production schema migration, production secret/configuration change, live Stripe mode, real payments, or live payouts. Preview must remain isolated and use Stripe test keys.
