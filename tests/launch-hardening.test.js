@@ -80,7 +80,7 @@ test("booking cancellation is race-protected and idempotent", () => {
   assert.match(source, /status\s*=\s*['"]cancellation_processing['"]/);
   assert.match(source, /status\s*=\s*['"]confirmed['"]\s+AND\s+payment_status\s+IN\s*\(['"]paid['"],\s*['"]partially_refunded['"]\)/);
   assert.match(source, /fiiviu-cancel-/);
-  assert.match(source, /status\s*=\s*['"]cancelled['"],\s*payment_status\s*=\s*['"]refunded['"]/);
+  assert.match(source, /status\s*=\s*['"]cancelled['"],\s*payment_status\s*=\s*\?/);
   assert.match(source, /status\s*=\s*['"]confirmed['"]/);
 });
 
