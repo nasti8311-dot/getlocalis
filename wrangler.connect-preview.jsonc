@@ -25,6 +25,15 @@
       "jurisdiction": "eu"
     }
   ],
+  "send_email": [
+    {
+      "name": "EMAIL",
+      "remote": true,
+      "allowed_sender_addresses": [
+        "noreply@fiiviu.ro"
+      ]
+    }
+  ],
   "secrets": {
     "required": ["STRIPE_SECRET_KEY", "STRIPE_CONNECT_V2_WEBHOOK_SECRET"]
   },
