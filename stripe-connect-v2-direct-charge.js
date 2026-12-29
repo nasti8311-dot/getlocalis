@@ -222,3 +222,15 @@ export function isStripeCheckoutExecutionAllowed(env) {
   return String(env?.STRIPE_LIVE_CHECKOUT_ENABLED || "").trim().toLowerCase() === "true" &&
     String(env?.STRIPE_CONNECT_PAYOUTS_ENABLED || "").trim().toLowerCase() === "true";
 }
+
+
+export async function retrieveMarketplaceMerchantAccount(env, accountId) {
+  const query = new URLSearchParams();
+  ["configuration.merchant", "requirements", "identity", "defaults"].forEach((value, index) => {
+    query.set("include[" + index + "]", value);
+  });
+  return stripeV2Request(
+    env.STRIPE_SECRET_KEY,
+    "/v2/core/accounts/" + encodeURIComponent(accountId) + "?" + query.toString()
+  );
+}
