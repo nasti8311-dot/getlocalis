@@ -4184,6 +4184,10 @@ async function handleProviderCompleteBooking(request,env){
       const ledger=await env.DB.prepare("SELECT * FROM marketplace_direct_charge_bookings WHERE booking_id=? AND payment_intent_id=? LIMIT 1")
         .bind(bookingId,String(booking.payment_intent_id||"")).first();
       if(!ledger)return json({error:"Direct Charge ledger entry is missing; manual reconciliation is required."},409);
+      // Record the provider-confirmed completion before affiliate settlement.
+      // A failed transfer can then be retried without asking the provider to reconfirm the activity.
+      await env.DB.prepare("UPDATE bookings SET status='completed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed'")
+        .bind(bookingId).run();
       const partnerAmount=Number(ledger.partner_amount_cents||0);
       let transferId=String(ledger.partner_transfer_id||"");
       if(partnerAmount>0&&!transferId.startsWith("tr_")){
@@ -4226,8 +4230,6 @@ async function handleProviderCompleteBooking(request,env){
         await env.DB.prepare("UPDATE marketplace_direct_charge_bookings SET partner_transfer_id=?,partner_transfer_status='transferred',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND payment_intent_id=?")
           .bind(transferId,bookingId,String(booking.payment_intent_id||"")).run();
       }
-      await env.DB.prepare("UPDATE bookings SET status='completed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed'")
-        .bind(bookingId).run();
       return json({success:true,booking_id:bookingId,payment_model:"connect_direct_charge_v1",
         affiliate_transfer_status:partnerAmount>0?"transferred":"not_required",affiliate_transfer_id:transferId||null},200);
     }
