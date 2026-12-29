@@ -711,7 +711,41 @@ async function handleMarketplaceWebhook(request,env,ctx){
 async function persistMarketplaceBookingProvider(env,event){if(!env.DB)return;const paymentIntentId=String(event?.data?.object?.id||"").trim(),provider=String(event?.data?.object?.metadata?.provider_connect_account_id||"").trim();if(!paymentIntentId||!/^acct_[A-Za-z0-9]+$/.test(provider))return;try{for(let attempt=0;attempt<12;attempt++){try{const result=await env.DB.prepare("UPDATE bookings SET provider_connect_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?").bind(provider,paymentIntentId).run();if(Number(result?.meta?.changes||0)>0)return}catch(error){if(attempt===11)throw error}await new Promise(resolve=>setTimeout(resolve,250))}}catch(error){console.error("FiiViu marketplace provider booking sync failed",error)}}
 async function injectMarketplaceCheckoutBridge(response,url){
   const html=await response.text();
-  const bridge=`<script>(function(){var previousFetch=window.fetch.bind(window);var referral=new URLSearchParams(window.location.search).get('ref')||'';window.fetch=function(input,init){try{var target=typeof input==='string'?input:(input&&input.url)||'';if(target.indexOf('/api/create-payment-intent')!==-1&&init&&typeof init.body==='string'){var data=JSON.parse(init.body);var key=(typeof currentTourKey!=='undefined'?String(currentTourKey||'').trim():'');if(key)data.experienceId=key.toLowerCase();if(referral&&!data.partnerRef)data.partnerRef=referral.toUpperCase();init.body=JSON.stringify(data)}}catch(_){}return previousFetch(input,init)}})();</script>`;
+  const bridge=`<script>(function(){
+    var previousFetch=window.fetch.bind(window);
+    var referral=new URLSearchParams(window.location.search).get('ref')||'';
+    window.fetch=function(input,init){
+      var target=typeof input==='string'?input:(input&&input.url)||'';
+      try{
+        if(target.indexOf('/api/create-payment-intent')!==-1&&init&&typeof init.body==='string'){
+          var data=JSON.parse(init.body);
+          var key=(typeof currentTourKey!=='undefined'?String(currentTourKey||'').trim():'');
+          if(key)data.experienceId=key.toLowerCase();
+          if(referral&&!data.partnerRef)data.partnerRef=referral.toUpperCase();
+          init.body=JSON.stringify(data);
+        }
+        if(target.indexOf('/api/finalize-booking')!==-1&&init&&typeof init.body==='string'&&window.__fiiviuProviderConnectAccountId){
+          var finalization=JSON.parse(init.body);
+          finalization.providerConnectAccountId=window.__fiiviuProviderConnectAccountId;
+          init.body=JSON.stringify(finalization);
+        }
+      }catch(_){}
+      var pending=previousFetch(input,init);
+      if(target.indexOf('/api/create-payment-intent')!==-1){
+        return pending.then(function(result){
+          try{
+            result.clone().json().then(function(data){
+              if(data&&/^acct_[A-Za-z0-9]+$/.test(String(data.providerConnectAccountId||''))){
+                window.__fiiviuProviderConnectAccountId=data.providerConnectAccountId;
+              }
+            }).catch(function(){});
+          }catch(_){}
+          return result;
+        });
+      }
+      return pending;
+    };
+  })();</script>`;
   const marker="</body>";
   const output=html.includes(marker)?html.replace(marker,bridge+marker):html+bridge;
   const headers=new Headers(response.headers);
@@ -719,7 +753,6 @@ async function injectMarketplaceCheckoutBridge(response,url){
   headers.set("cache-control","no-cache");
   return new Response(output,{status:response.status,statusText:response.statusText,headers});
 }
-
 async function recordPartnerScan(env,ref){
   if(!env.DB)return;
   const partnerRef=String(ref||"").trim().toUpperCase();
