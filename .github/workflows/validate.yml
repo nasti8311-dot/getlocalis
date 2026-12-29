@@ -36,5 +36,7 @@ jobs:
         run: node --test tests/stripe-connect-v2.test.js
       - name: Run direct-charge allocation and cancellation tests
         run: node --test tests/marketplace-direct-charges.test.js
+      - name: Run direct-charge merchant onboarding tests
+        run: node --test tests/stripe-connect-v2-direct-charge.test.js
       - name: Validate Wrangler configuration and worker bundle
         run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-dry-run
