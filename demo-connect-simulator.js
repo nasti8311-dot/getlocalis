@@ -7,6 +7,8 @@ function fnv1a(value) {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+const DEMO_PREVIEW_HOST = "getlocalis-preview.nasti8311.workers.dev";
+
 export function isDemoConnectSimulationEnabled(env) {
   const secret = String(env?.STRIPE_SECRET_KEY || "").trim();
   const mode = String(env?.STRIPE_MODE || "").trim().toLowerCase();
@@ -15,7 +17,7 @@ export function isDemoConnectSimulationEnabled(env) {
   try { hostname = new URL(appUrl).hostname.toLowerCase(); } catch {}
   return String(env?.DEMO_MODE || "").trim().toLowerCase() === "true" &&
     mode === "test" && secret.startsWith("sk_test_") &&
-    (hostname.endsWith(".workers.dev") || hostname === "localhost");
+    (hostname === DEMO_PREVIEW_HOST || hostname === "localhost");
 }
 
 export function demoRecipientAccountId(kind, ref) {
