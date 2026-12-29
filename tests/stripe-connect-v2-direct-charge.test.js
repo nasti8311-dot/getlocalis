@@ -4,6 +4,7 @@ import {
   createMarketplaceRecipientAccount,
   createMarketplaceMerchantAccount,
   marketplaceMerchantStatus,
+  retrieveMarketplaceMerchantAccount,
   createMarketplaceRecipientAccountLink,
   retrieveMarketplaceRecipientAccount,
   marketplaceRecipientStatus
@@ -199,6 +200,8 @@ test("Accounts v2 webhook accepts every configured recipient synchronization eve
   assert.equal(isSupportedMarketplaceConnectV2Event("v2.core.account[requirements].updated"), true);
   assert.equal(isSupportedMarketplaceConnectV2Event("v2.core.account[configuration.recipient].capability_status_updated"), true);
   assert.equal(isSupportedMarketplaceConnectV2Event("v2.core.account[configuration.recipient].updated"), true);
+  assert.equal(isSupportedMarketplaceConnectV2Event("v2.core.account[configuration.merchant].capability_status_updated"), true);
+  assert.equal(isSupportedMarketplaceConnectV2Event("v2.core.account[configuration.merchant].updated"), true);
   assert.equal(isSupportedMarketplaceConnectV2Event("v2.core.account.updated"), false);
   assert.equal(isSupportedMarketplaceConnectV2Event("account.updated"), false);
 });
@@ -238,4 +241,23 @@ test("Direct-charge merchant readiness requires active card_payments capability"
   assert.equal(marketplaceMerchantStatus({
     configuration: { merchant: { capabilities: { card_payments: { status: "restricted", status_details: [{ code: "requirements_past_due" }] } } }
   }).status, "restricted");
+});
+
+
+test("Accounts v2 Merchant retrieval requests merchant capability and requirements", async () => {
+  const originalFetch = globalThis.fetch;
+  let requestUrl;
+  globalThis.fetch = async (url, options) => {
+    requestUrl = new URL(url);
+    assert.equal(options.headers["Stripe-Version"], "2026-12-16.endive");
+    return new Response(JSON.stringify({ id: "acct_merchant_v2" }), { status: 200 });
+  };
+  try {
+    await retrieveMarketplaceMerchantAccount({ STRIPE_SECRET_KEY: "sk_test_example" }, "acct_merchant_v2");
+    assert.equal(requestUrl.pathname, "/v2/core/accounts/acct_merchant_v2");
+    assert.equal(requestUrl.searchParams.get("include[0]"), "configuration.merchant");
+    assert.equal(requestUrl.searchParams.get("include[1]"), "requirements");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
