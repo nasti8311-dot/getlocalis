@@ -7,15 +7,16 @@ import {
 
 const previewEnv = {
   DEMO_MODE: "true", STRIPE_MODE: "test", STRIPE_SECRET_KEY: "sk_test_only",
-  PUBLIC_APP_URL: "https://getlocalis-preview.workers.dev"
+  PUBLIC_APP_URL: "https://getlocalis-preview.nasti8311.workers.dev"
 };
 
-test("demo mode requires an explicit flag, test Stripe key and isolated preview hostname", () => {
+test("demo mode requires an explicit flag, test Stripe key and exact isolated preview hostname", () => {
   assert.equal(isDemoConnectSimulationEnabled(previewEnv), true);
   assert.equal(isDemoConnectSimulationEnabled({ ...previewEnv, DEMO_MODE: "false" }), false);
   assert.equal(isDemoConnectSimulationEnabled({ ...previewEnv, STRIPE_MODE: "live" }), false);
   assert.equal(isDemoConnectSimulationEnabled({ ...previewEnv, STRIPE_SECRET_KEY: "sk_live_only" }), false);
   assert.equal(isDemoConnectSimulationEnabled({ ...previewEnv, PUBLIC_APP_URL: "https://fiiviu.ro" }), false);
+  assert.equal(isDemoConnectSimulationEnabled({ ...previewEnv, PUBLIC_APP_URL: "https://another-account.workers.dev" }), false);
 });
 
 test("demo recipient IDs are synthetic, deterministic and type-separated", () => {
