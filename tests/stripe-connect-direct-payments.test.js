@@ -64,7 +64,7 @@ test("retrieves a PaymentIntent in the same connected-account context", async ()
   try {
     await retrieveProviderDirectChargePaymentIntent({ STRIPE_SECRET_KEY: "sk_test" }, "acct_provider123", "pi_direct123");
     assert.equal(request.options.headers["Stripe-Account"], "acct_provider123");
-    assert.equal(request.url, "https://api.stripe.com/v1/payment_intents/pi_direct123");
+    assert.equal(request.url, "https://api.stripe.com/v1/payment_intents/pi_direct123?expand[]=payment_method");
   } finally {
     globalThis.fetch = originalFetch;
   }
