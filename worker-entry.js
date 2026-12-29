@@ -4278,13 +4278,17 @@ async function handleProviderOverview(request,env){
     const all=rows.results||[];
 
     const legacyDirectBookings=all.filter(r=>r.payment_model==="fiiviu_fee_20_direct_80");
-    const providerDirectBookings=all.filter(r=>r.payment_model==="connect_direct_charge_v1"&&r.payment_status==="paid"&&["confirmed","completed"].includes(String(r.status||"")));
+    const directLedgerRows=await env.DB.prepare("SELECT gross_amount_cents,provider_amount_cents,refunded_amount_cents,provider_refund_cents FROM marketplace_direct_charge_bookings WHERE provider_ref=? ORDER BY created_at DESC,id DESC").bind(providerRef).all().catch(()=>({results:[]}));
+    const directLedger=directLedgerRows.results||[];
     const connectRows=await env.DB.prepare("SELECT * FROM marketplace_payment_allocations WHERE provider_ref=? ORDER BY booking_date DESC,id DESC").bind(providerRef).all().catch(()=>({results:[]}));
     const allocations=connectRows.results||[];
     const legacyGross=legacyDirectBookings.reduce((sum,r)=>sum+Number(r.total_amount_cents||r.amount_cents||0),0);
     const legacyProvider=legacyDirectBookings.reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0);
-    const directChargeGross=providerDirectBookings.reduce((sum,r)=>sum+Number(r.total_amount_cents||r.amount_cents||0),0);
-    const directChargeProvider=providerDirectBookings.reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0);
+    // Direct Charges are settled into the provider's Stripe balance at payment
+    // time. Use the financial ledger, including refunds and late cancellations,
+    // rather than only currently confirmed bookings from the booking table.
+    const directChargeGross=directLedger.reduce((sum,r)=>sum+Math.max(0,Number(r.gross_amount_cents||0)-Number(r.refunded_amount_cents||0)),0);
+    const directChargeProvider=directLedger.reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
     const connectGross=allocations.reduce((sum,r)=>sum+Number(r.gross_amount_cents||0),0);
     const connectProvider=allocations.reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
     const grossRevenueCents=legacyGross+directChargeGross+connectGross;
