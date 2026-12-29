@@ -1353,7 +1353,7 @@ async function handleProviderCancellation(request, env) {
       return json({ error: "Diese Buchung gehört nicht zu deinem Anbieter-Konto." }, 403);
     }
     if (String(booking.status || "") === "cancelled" && String(booking.cancellation_reason || "") === "provider") {
-      return json({ success: true, status: "cancelled", refunded: true, refund_id: booking.cancellation_refund_id || null });
+      return json({ success: true, status: "cancelled", refunded: String(booking.payment_status||"")==="refunded", refund_pending: String(booking.payment_status||"")==="refund_pending", refund_id: booking.cancellation_refund_id || null });
     }
     if (String(booking.status || "") !== "confirmed" || !["paid","partially_refunded"].includes(String(booking.payment_status || ""))) {
       return json({ error: "Diese Buchung kann nicht mehr storniert werden." }, 409);
@@ -1370,14 +1370,20 @@ async function handleProviderCancellation(request, env) {
       const refund = String(booking.payment_model||"")==="connect_direct_charge_v1"
         ? await refundProviderDirectChargePaymentIntent(env,{providerAccountId:String(booking.provider_connect_account_id||""),paymentIntentId:booking.payment_intent_id,idempotencyKey:"provider-cancel-"+booking.booking_id})
         : await stripeRefundPaymentIntent(env, booking.payment_intent_id, "provider-cancel-" + booking.booking_id);
-      await env.DB.prepare("UPDATE bookings SET status='cancelled',payment_status='refunded',cancelled_at=CURRENT_TIMESTAMP,cancellation_refund_id=?,cancellation_reason='provider',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(refund.id, bookingId).run();
+      const refundSucceeded=String(refund.status||"").toLowerCase()==="succeeded";
+      const refundPending=!refundSucceeded;
+      await env.DB.prepare("UPDATE bookings SET status='cancelled',payment_status=?,cancelled_at=CURRENT_TIMESTAMP,cancellation_refund_id=?,cancellation_reason='provider',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'")
+        .bind(refundSucceeded?"refunded":"refund_pending",refund.id,bookingId).run();
       if(String(booking.payment_model||"")==="connect_direct_charge_v1"){
         await markDirectChargeLedgerRefund(env,booking,refund);
       }
       if(String(booking.payment_model||"")==="connect_separate_charges_transfers_v1")await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(bookingId).run();
       const cancelledBooking = await env.DB.prepare("SELECT * FROM bookings WHERE booking_id=? LIMIT 1").bind(bookingId).first();
-      const notifications = await sendCancellationNotifications(env, cancelledBooking || { ...booking, status: "cancelled", payment_status: "refunded", cancellation_refund_id: refund.id });
-      return json({ success: true, status: "cancelled", refunded: true, refund_id: refund.id, message: ["connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(String(booking.payment_model||"")) ? "Anbieter-Stornierung: Der vollständige online bezahlte Betrag wurde zur Rückerstattung angewiesen." : "Anbieter-Stornierung: Die Onlinegebühr wurde vollständig zur Rückerstattung angewiesen.", notifications });
+      const notifications = await sendCancellationNotifications(env, cancelledBooking || { ...booking, status: "cancelled", payment_status: refundSucceeded?"refunded":"refund_pending", cancellation_refund_id: refund.id });
+      return json({ success: true, status: "cancelled", refunded: refundSucceeded, refund_pending: refundPending, refund_id: refund.id,
+        message: refundSucceeded
+          ? (["connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(String(booking.payment_model||"")) ? "Anbieter-Stornierung: Der vollständige online bezahlte Betrag wurde von Stripe zur Rückerstattung bestätigt." : "Anbieter-Stornierung: Die Onlinegebühr wurde von Stripe zur Rückerstattung bestätigt.")
+          : "Anbieter-Stornierung: Die Rückerstattung wurde bei Stripe angefordert und wird noch verarbeitet.", notifications });
     } catch (error) {
       await env.DB.prepare("UPDATE bookings SET status='confirmed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(bookingId).run();
       throw error;
