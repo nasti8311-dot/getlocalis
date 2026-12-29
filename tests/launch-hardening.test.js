@@ -488,8 +488,8 @@ test("provider offer editor presents full online payment and no on-site balance"
   const provider=read("provider.html");
   assert.match(provider,/Clientul plătește 100% din preț online la rezervare/);
   assert.match(provider,/Plătit online \(100%\)/);
-  assert.match(provider,/expDepositPreview').textContent=fmt\(total\)/);
-  assert.match(provider,/expRestPreview').textContent=fmt\(0\)/);
+  assert.ok(provider.includes("document.getElementById('expDepositPreview').textContent=fmt(total)"));
+  assert.ok(provider.includes("document.getElementById('expRestPreview').textContent=fmt(0)"));
   assert.doesNotMatch(provider,/Avansul de 20% se achită online/);
   assert.doesNotMatch(provider,/Rest de plată la fața locului \(80%\)/);
 });
