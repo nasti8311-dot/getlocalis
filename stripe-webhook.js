@@ -432,7 +432,8 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
       const amount=recipient.gross-recipient.refund;
       const storedAccountId=recipient.account;
       const verified=demoMode?null:await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
-      const accountId=demoMode?demoRecipientAccountId(recipient.kind,recipient.ref):String(verified?.stripe_account_id||"").trim();
+      const accountId=String(verified?.stripe_account_id||"").trim();
+      const destinationAccountId=demoMode?demoRecipientAccountId(recipient.kind,recipient.ref):accountId;
       let recipientReady=demoMode||(Number(verified?.payouts_enabled)===1&&String(verified?.onboarding_status)==="verified");
       if(!demoMode&&String(verified?.stripe_api_version||"v1")==="v2"&&/^acct_[A-Za-z0-9]+$/.test(accountId)){
         try{
@@ -454,19 +455,19 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
       const idempotencyKey="fiiviu-connect-"+recipient.kind+"-"+String(allocation.payment_intent_id);
       await env.DB.prepare(`INSERT OR IGNORE INTO marketplace_payout_items
         (batch_id,allocation_id,recipient_kind,recipient_ref,destination_account_id,amount_cents,currency,idempotency_key,status)
-        VALUES(?,?,?,?,?,?,?,?, 'pending')`).bind(batch.id,allocation.id,recipient.kind,recipient.ref,accountId,amount,String(allocation.currency||"eur"),idempotencyKey).run();
+        VALUES(?,?,?,?,?,?,?,?, 'pending')`).bind(batch.id,allocation.id,recipient.kind,recipient.ref,destinationAccountId,amount,String(allocation.currency||"eur"),idempotencyKey).run();
       let item=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE allocation_id=? AND recipient_kind=? LIMIT 1").bind(allocation.id,recipient.kind).first();
       if(["transferred","reversed"].includes(String(item?.status||""))){allocationTransferred++;continue;}
       if(item){
         await env.DB.prepare("UPDATE marketplace_payout_items SET batch_id=?,destination_account_id=?,amount_cents=?,currency=?,status='pending',error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind(batch.id,accountId,amount,String(allocation.currency||"eur"),item.id).run();
+          .bind(batch.id,destinationAccountId,amount,String(allocation.currency||"eur"),item.id).run();
         item=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE id=? LIMIT 1").bind(item.id).first();
       }
       if(!demoMode&&!allocation.charge_id){failed++;allocationPending++;continue;}
       processed++;
       try{
         if(demoMode){
-          const simulated=createDemoTransfer(env,{amountCents:amount,currency:String(allocation.currency||"eur"),destination:accountId,idempotencyKey});
+          const simulated=createDemoTransfer(env,{amountCents:amount,currency:String(allocation.currency||"eur"),destination:destinationAccountId,idempotencyKey});
           await env.DB.prepare("UPDATE marketplace_payout_items SET transfer_id=?,status='transferred',error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(simulated.id,item.id).run();
           allocationTransferred++;transferred++;total+=amount;
           continue;
