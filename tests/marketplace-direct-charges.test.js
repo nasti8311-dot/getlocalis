@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  bucharestLocalDateTimeToUtc,
   calculateDirectChargeShares,
   FREE_CANCELLATION_WINDOW_MS,
   isWithinFreeCancellationWindow
@@ -46,4 +47,25 @@ test("full refund is no longer automatically eligible one second after cutoff", 
 test("cancellation helper rejects invalid timestamps", () => {
   assert.throws(() => isWithinFreeCancellationWindow("not-a-time", 1));
   assert.throws(() => isWithinFreeCancellationWindow(1, -1));
+});
+
+test("Bucharest local booking times convert correctly in winter and summer", () => {
+  assert.equal(bucharestLocalDateTimeToUtc("2027-01-10", "10:00").toISOString(), "2027-01-10T08:00:00.000Z");
+  assert.equal(bucharestLocalDateTimeToUtc("2027-07-10", "10:00").toISOString(), "2027-07-10T07:00:00.000Z");
+});
+
+test("Bucharest spring DST gap is rejected instead of shifting the booking", () => {
+  assert.equal(bucharestLocalDateTimeToUtc("2027-03-28", "03:30"), null);
+});
+
+test("Bucharest autumn repeated hour maps to a valid local instant", () => {
+  const result = bucharestLocalDateTimeToUtc("2027-10-31", "03:30");
+  assert.ok(result instanceof Date);
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Bucharest", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).formatToParts(result);
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  assert.deepEqual([values.year, values.month, values.day, values.hour, values.minute],
+    ["2027", "10", "31", "03", "30"]);
 });
