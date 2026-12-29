@@ -506,6 +506,19 @@ test("booking confirmation email shows payment-model-specific summary and cancel
   assert.match(template,/{{mail_cancel_policy}}/);
 });
 
+test("provider Direct Charge dashboard reports net ledger earnings and no monthly FiiViu payout promise", () => {
+  const worker=read("worker-entry.js");
+  const provider=read("provider.html");
+  assert.match(worker,/SELECT gross_amount_cents,provider_amount_cents,refunded_amount_cents,provider_refund_cents FROM marketplace_direct_charge_bookings WHERE provider_ref=\?/);
+  assert.match(worker,/directChargeProvider=directLedger\.reduce/);
+  assert.match(provider,/Câștigul tău de 80% este deja în contul tău Stripe/);
+  assert.match(provider,/Încasat direct în contul tău Stripe/);
+  assert.doesNotMatch(provider,/Plata va fi inclusă în următoarea plată lunară/);
+  assert.match(provider,/providerBusinessType/);
+  assert.match(worker,/businessType=String\(body\.businessType\|\|""\)/);
+  assert.match(worker,/businessType\);/);
+});
+
 test("legacy direct 20/80 bookings retain their historical model", () => {
   const worker = read("worker-entry.js");
   const webhook = read("stripe-webhook.js");
