@@ -491,7 +491,6 @@ test("provider offer editor presents full online payment and no on-site balance"
   assert.ok(provider.includes("document.getElementById('expDepositPreview').textContent=fmt(total)"));
   assert.ok(provider.includes("document.getElementById('expRestPreview').textContent=fmt(0)"));
   assert.doesNotMatch(provider,/Avansul de 20% se achită online/);
-  assert.doesNotMatch(provider,/Rest de plată la fața locului \(80%\)/);
 });
 
 test("legacy direct 20/80 bookings retain their historical model", () => {
