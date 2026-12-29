@@ -1,6 +1,7 @@
 import { finalizePaidBooking } from "./worker-entry.js";
 import { allocateProportionalRefund } from "./marketplace-financials.js";
 import { isConnectPayoutExecutionAllowed, isStripeModeConsistent } from "./stripe-connect-v2.js";
+import { marketplaceMerchantStatus, retrieveMarketplaceMerchantAccount } from "./stripe-connect-v2-direct-charge.js";
 const DEFAULT_TOLERANCE_SECONDS = 300;
 export { calculateSettlementReleaseAt, parseBookingDateTime };
 const PROVIDER_SHARE_PERCENT = 82.5;
@@ -105,7 +106,9 @@ export function isSupportedMarketplaceConnectV2Event(type){
   return new Set([
     "v2.core.account[requirements].updated",
     "v2.core.account[configuration.recipient].capability_status_updated",
-    "v2.core.account[configuration.recipient].updated"
+    "v2.core.account[configuration.recipient].updated",
+    "v2.core.account[configuration.merchant].capability_status_updated",
+    "v2.core.account[configuration.merchant].updated"
   ]).has(String(type||""));
 }
 
@@ -130,13 +133,21 @@ export async function handleStripeConnectV2Webhook(request,env){
     await ensureStripeWebhookEventsTable(env);
     const claim=await env.DB.prepare("INSERT OR IGNORE INTO stripe_webhook_events (event_id,event_type,created_at) VALUES (?,?,CURRENT_TIMESTAMP)").bind(event.id,event.type).run();
     if(Number(claim.meta?.changes||0)!==1)return webhookJson({received:true,duplicate:true});
+    const merchant=await env.DB.prepare("SELECT provider_ref FROM marketplace_provider_merchants WHERE stripe_account_id=? LIMIT 1").bind(accountId).first().catch(()=>null);
+    if(merchant){
+      const account=await retrieveMarketplaceMerchantAccount(env,accountId);
+      const state=marketplaceMerchantStatus(account);
+      await env.DB.prepare("UPDATE marketplace_provider_merchants SET onboarding_status=?,card_payments_enabled=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider_ref=? AND stripe_account_id=?")
+        .bind(state.status,state.cardPaymentsActive?1:0,JSON.stringify(state.requirements||{}),merchant.provider_ref,accountId).run();
+      return webhookJson({received:true,updated:true,account_role:"merchant"});
+    }
     const recipient=await env.DB.prepare("SELECT recipient_kind,recipient_ref FROM connect_recipients WHERE stripe_account_id=? AND stripe_api_version='v2' LIMIT 1").bind(accountId).first();
     if(!recipient)return webhookJson({received:true,unmatched:true});
     const account=await retrieveMarketplaceRecipientAccount(env,accountId);
     const state=marketplaceRecipientStatus(account);
     await env.DB.prepare("UPDATE connect_recipients SET onboarding_status=?,charges_enabled=0,payouts_enabled=?,details_submitted=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE recipient_kind=? AND recipient_ref=? AND stripe_account_id=?")
       .bind(state.status,state.payoutsActive?1:0,state.status==="verified"?1:0,JSON.stringify(state.requirements||{}),recipient.recipient_kind,recipient.recipient_ref,accountId).run();
-    return webhookJson({received:true,updated:true});
+    return webhookJson({received:true,updated:true,account_role:"recipient"});
   }catch(error){
     try{await env.DB.prepare("DELETE FROM stripe_webhook_events WHERE event_id=?").bind(event.id).run()}catch(_){}
     console.error("Stripe Accounts v2 webhook processing failed",error);
