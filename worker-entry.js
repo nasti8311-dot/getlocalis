@@ -1256,12 +1256,14 @@ async function handleCancellation(request, env) {
           ? await refundProviderDirectChargePaymentIntent(env,{providerAccountId:String(booking.provider_connect_account_id||""),paymentIntentId:booking.payment_intent_id,idempotencyKey:token})
           : await stripeRefundPaymentIntent(env, booking.payment_intent_id, token))
         : null;
+      const refundSucceeded=Boolean(refund&&String(refund.status||"").toLowerCase()==="succeeded");
+      const refundPending=Boolean(refund&&!refundSucceeded);
 
       await env.DB
         .prepare(
           "UPDATE bookings SET status='cancelled', payment_status=?, cancelled_at=CURRENT_TIMESTAMP, cancellation_refund_id=?, cancellation_reason='customer', updated_at=CURRENT_TIMESTAMP WHERE cancellation_token=? AND status='cancellation_processing'"
         )
-        .bind(refund ? "refunded" : (String(booking.payment_status||"")==="partially_refunded"?"partially_refunded":"paid"), refund?.id || null, token)
+        .bind(refundSucceeded ? "refunded" : (refundPending ? "refund_pending" : (String(booking.payment_status||"")==="partially_refunded"?"partially_refunded":"paid")), refund?.id || null, token)
         .run();
       if(refund&&paymentModel==="connect_direct_charge_v1"){
         await markDirectChargeLedgerRefund(env,booking,refund);
@@ -1278,19 +1280,22 @@ async function handleCancellation(request, env) {
 
       const notificationStatus = await sendCancellationNotifications(
         env,
-        cancelledBooking || { ...booking, status: "cancelled", payment_status: refund ? "refunded" : "paid", cancellation_refund_id: refund?.id || null }
+        cancelledBooking || { ...booking, status: "cancelled", payment_status: refundSucceeded ? "refunded" : (refundPending ? "refund_pending" : "paid"), cancellation_refund_id: refund?.id || null }
       );
 
       return json(
         {
           success: true,
           status: "cancelled",
-          refunded: Boolean(refund),
+          refunded: refundSucceeded,
+          refund_pending: refundPending,
           refund_id: refund?.id || null,
-          message: refund
+          message: refundSucceeded
             ? (fullyPaidOnlineModel
-              ? "Deine Buchung wurde storniert. Die Rückerstattung des vollständig online bezahlten Betrags wurde bei Stripe angestoßen."
-              : "Deine Buchung wurde storniert. Die Rückerstattung der Onlinegebühr wurde bei Stripe angestoßen.")
+              ? "Deine Buchung wurde storniert. Der vollständig online bezahlte Betrag wurde von Stripe zur Rückerstattung bestätigt."
+              : "Deine Buchung wurde storniert. Die Onlinegebühr wurde von Stripe zur Rückerstattung bestätigt.")
+            : refundPending
+              ? "Deine Buchung wurde storniert. Die Rückerstattung wurde bei Stripe angefordert und wird noch verarbeitet."
             : (fullyPaidOnlineModel
               ? "Deine Buchung wurde storniert. Da die Stornierung weniger als 24 Stunden vor Beginn erfolgt, wird der online bezahlte Gesamtbetrag nicht automatisch erstattet."
               : "Deine Buchung wurde storniert. Da die Stornierung weniger als 24 Stunden vor Beginn erfolgt, bleibt die Onlinegebühr bei FiiViu."),
