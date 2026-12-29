@@ -515,6 +515,9 @@ test("provider Direct Charge dashboard reports net ledger earnings and no monthl
   assert.match(provider,/Încasat direct în contul tău Stripe/);
   assert.doesNotMatch(provider,/Plata va fi inclusă în următoarea plată lunară/);
   assert.match(provider,/providerBusinessType/);
+  assert.match(provider,/providerStripeEmail/);
+  assert.match(worker,/contactEmail=String\(body\.contactEmail\|\|""\)/);
+  assert.match(worker,/UPDATE providers SET contact_email/);
   assert.match(worker,/businessType=String\(body\.businessType\|\|""\)/);
   assert.match(worker,/businessType\s*\}\);/);
 });
