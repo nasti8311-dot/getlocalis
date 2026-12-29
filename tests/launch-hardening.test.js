@@ -161,7 +161,9 @@ test("provider Direct Charge checkout prices in the marketplace layer and valida
   assert.match(worker, /connect_direct_charge_v1/);
   assert.match(worker, /retrieveProviderDirectChargePaymentIntent/);
   const webhook = read("stripe-webhook.js");
-  assert.match(webhook, /createDirectChargeAffiliateTransfer/);
+  assert.doesNotMatch(webhook, /createDirectChargeAffiliateTransfer/);
+  assert.match(worker, /fiiviu-direct-affiliate-complete-/);
+  assert.match(worker, /pending_completion/);
   assert.match(webhook, /metadata\.partner_connect_account_id/);
   assert.match(webhook, /Invalid snapshotted partner Connect account/);
   assert.match(marketplace, /Ein gültiges Buchungsdatum und eine gültige Uhrzeit sind erforderlich/);
@@ -442,7 +444,8 @@ test("new marketplace checkout creates provider Direct Charges with 80/15/5 or 8
   assert.match(worker, /connect_direct_charge_v1/);
   assert.match(worker, /marketplace_direct_charge_bookings/);
   assert.match(webhook, /createDirectChargeAffiliateTransfer/);
-  assert.match(webhook, /fiiviu-direct-affiliate-/);
+  assert.match(worker, /fiiviu-direct-affiliate-complete-/);
+  assert.match(worker, /partner_transfer_status=.transferred./);
   assert.match(webhook, /runMonthlyConnectPayouts/);
   assert.match(allocations, /Math\.round\(total \* 0\.80\)/);
   assert.match(allocations, /Math\.round\(total \* 0\.05\)/);
