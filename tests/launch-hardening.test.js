@@ -534,6 +534,19 @@ test("Direct Charge refunds and disputes reconcile in provider account context",
   assert.match(migration,/disputed_amount_cents INTEGER NOT NULL DEFAULT 0/);
 });
 
+test("Direct Charge cancellation distinguishes succeeded, pending and failed refunds", () => {
+  const worker=read("worker-entry.js");
+  const webhook=read("stripe-webhook.js");
+  const cancel=read("cancel.html");
+  assert.match(worker,/refundStatus=String\(refund\?\.status\|\|" "\)\.toLowerCase\(\)/);
+  assert.match(worker,/payment_status='refund_pending'/);
+  assert.match(worker,/refund_status='pending',payment_status='refund_pending'/);
+  assert.match(webhook,/ledger\.refund_status\|\|""\)==="pending"/);
+  assert.match(webhook,/refund_status='failed',payment_status='paid'/);
+  assert.match(cancel,/refundPending:/);
+  assert.match(cancel,/d\.refund_pending\?tr\('refundPending'\)/);
+});
+
 test("legacy direct 20/80 bookings retain their historical model", () => {
   const worker = read("worker-entry.js");
   const webhook = read("stripe-webhook.js");
