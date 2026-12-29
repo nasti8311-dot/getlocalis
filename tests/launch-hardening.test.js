@@ -456,7 +456,9 @@ test("Direct Charge affiliate commissions wait for provider completion and appea
   const partner=read("worker.js");
   const providerPage=read("provider.html");
   const partnerPage=read("partner.html");
+  const migration=read("migrations/030_marketplace_direct_charges.sql");
   assert.match(worker,/pending_completion/);
+  assert.match(migration,/pending_completion/);
   assert.match(worker,/fiiviu-direct-affiliate-complete-/);
   assert.match(worker,/partner_transfer_status='transferred'/);
   assert.match(worker,/partner_transfer_status='reconciliation_required'/);
