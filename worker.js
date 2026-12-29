@@ -44,7 +44,7 @@ export default {
         if(String(body.affiliateTermsAccepted||"")!=="yes")
           return json({error:"Este necesar să accepți contractul de parteneriat afiliat."},400,corsHeaders);
         const affiliateContractVersion="affiliate-v1.1-2026-12-29";
-        const affiliateContractBlobSha="2fe6bac1c720ed99916addc7fd8192d928069f2d";
+        const affiliateContractBlobSha="e7652ac1b72cd7d762be15bd41038bac2e2a3eb2";
         const affiliateContractLanguage=["ro","en","de"].includes(String(body.affiliateTermsLanguage||"ro").trim().toLowerCase())
           ? String(body.affiliateTermsLanguage||"ro").trim().toLowerCase() : "ro";
         const affiliateAcceptedAt=new Date().toISOString();
