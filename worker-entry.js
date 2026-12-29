@@ -1245,6 +1245,12 @@ async function handleCancellation(request, env) {
     }
 
     try {
+      if(paymentModel==="connect_direct_charge_v1"&&cancellation.allowed){
+        await ensureDirectChargeLedgerTable(env);
+        const ledger=await env.DB.prepare("SELECT booking_id FROM marketplace_direct_charge_bookings WHERE booking_id=? AND payment_intent_id=? LIMIT 1")
+          .bind(String(booking.booking_id||""),String(booking.payment_intent_id||"")).first();
+        if(!ledger)throw new Error("Direct-charge refund blocked: its financial ledger entry is missing.");
+      }
       const refund = cancellation.allowed
         ? (paymentModel==="connect_direct_charge_v1"
           ? await refundProviderDirectChargePaymentIntent(env,{providerAccountId:String(booking.provider_connect_account_id||""),paymentIntentId:booking.payment_intent_id,idempotencyKey:token})
@@ -1350,6 +1356,12 @@ async function handleProviderCancellation(request, env) {
     const lock = await env.DB.prepare("UPDATE bookings SET status='cancellation_processing',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed' AND payment_status IN ('paid','partially_refunded')").bind(bookingId).run();
     if (Number(lock.meta?.changes || 0) !== 1) return json({ error: "Die Stornierung wird bereits bearbeitet." }, 409);
     try {
+      if(String(booking.payment_model||"")==="connect_direct_charge_v1"){
+        await ensureDirectChargeLedgerTable(env);
+        const ledger=await env.DB.prepare("SELECT booking_id FROM marketplace_direct_charge_bookings WHERE booking_id=? AND payment_intent_id=? LIMIT 1")
+          .bind(String(booking.booking_id||""),String(booking.payment_intent_id||"")).first();
+        if(!ledger)throw new Error("Direct-charge refund blocked: its financial ledger entry is missing.");
+      }
       const refund = String(booking.payment_model||"")==="connect_direct_charge_v1"
         ? await refundProviderDirectChargePaymentIntent(env,{providerAccountId:String(booking.provider_connect_account_id||""),paymentIntentId:booking.payment_intent_id,idempotencyKey:"provider-cancel-"+booking.booking_id})
         : await stripeRefundPaymentIntent(env, booking.payment_intent_id, "provider-cancel-" + booking.booking_id);
@@ -4450,7 +4462,10 @@ async function markDirectChargeLedgerRefund(env,booking,refund){
   await ensureDirectChargeLedgerTable(env);
   const row=await env.DB.prepare("SELECT * FROM marketplace_direct_charge_bookings WHERE booking_id=? AND payment_intent_id=? LIMIT 1")
     .bind(String(booking.booking_id||""),String(booking.payment_intent_id||"")).first();
-  if(!row)throw new Error("Direct-charge refund succeeded but its ledger row is missing; manual reconciliation is required.");
+  if(!row){
+    console.error("Direct-charge refund succeeded but its ledger row is missing; manual reconciliation is required.",{booking_id:booking.booking_id,payment_intent_id:booking.payment_intent_id,refund_id:refund?.id});
+    return;
+  }
   let transferStatus="not_required";
   let partnerReversed=0;
   if(String(row.partner_transfer_id||"").startsWith("tr_")){
