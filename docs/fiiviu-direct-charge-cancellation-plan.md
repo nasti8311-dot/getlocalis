@@ -69,15 +69,16 @@ Migration `030_marketplace_direct_charges.sql` was applied successfully to the i
 
 ## Validation
 
-Latest PR head before this documentation update: `961b42bb6268d7faedb6fcebca328957e8f347af`.
-- Cloudflare Pages preview check: passed.
-- Cloudflare Workers build: passed.
-- Both syntax checks: passed.
-- PR #311 base checks: 7/7 passed.
-- PR #314 checks: 4/4 passed.
-- Preview D1 migration: applied and schema verified as above.
+Validation snapshot: 2026-12-30.
+- Current PR #314 head: `b015e14f659ad1b114ad485d2cafb69b4a4179b9`.
+- Latest GitHub Actions `Validate` run for that exact head: successful (run `52630769909`).
+- The completed validation job passed syntax checks, workflow YAML validation, launch-hardening tests, privacy/consent tests, marketplace allocation tests, Stripe Accounts v2 regression tests, direct-charge allocation/cancellation tests, Merchant onboarding tests, connected-account charge/refund tests, and Wrangler/Worker bundle validation.
+- The PR description records successful isolated Worker deployment, preview D1 marker check, and `/api/offers` HTTP 200 health check, plus a successful Cloudflare Pages preview deployment.
+- PR #311 base checks were previously recorded as 7/7 successful; its branch remains a separate unmerged dependency.
+- PR #314 currently has no submitted review threads or review submissions.
+- Preview migration status remains as described above; production was not modified.
 
-These checks do not prove that Stripe Sandbox onboarding, payment, webhook, affiliate transfer or refund works end to end.
+Automated checks and successful preview deployment do not prove that Stripe Sandbox onboarding, payment, webhook, affiliate transfer or refund works end to end. No full browser smoke test has been completed.
 
 ## Remaining launch blockers
 
