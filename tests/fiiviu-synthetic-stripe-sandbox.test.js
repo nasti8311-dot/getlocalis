@@ -71,7 +71,7 @@ test("synthetic direct checkout uses provider context and correct 80/20 applicat
     assert.equal(params.get("application_fee_amount"), String(shares.fiiviu));
     assert.equal(params.get("currency"), "eur");
     assert.equal(params.get("metadata[payment_model]"), "connect_direct_charge_v1");
-    return { body: { id: "pi_synthetic_direct", status: "requires_payment_method" } };
+    return { body: { id: "pi_syntheticdirect123", status: "requires_payment_method" } };
   }, async calls => {
     const intent = await createProviderDirectChargePaymentIntent(env, {
       providerAccountId: "acct_syntheticmerchant123",
@@ -81,7 +81,7 @@ test("synthetic direct checkout uses provider context and correct 80/20 applicat
       metadata: { payment_model: "connect_direct_charge_v1", booking_id: "FV-TEST0000001" },
       idempotencyKey: "test-booking-direct"
     });
-    assert.equal(intent.id, "pi_synthetic_direct");
+    assert.equal(intent.id, "pi_syntheticdirect123");
     assert.equal(calls.length, 1);
   });
 });
@@ -104,13 +104,13 @@ test("synthetic full refund reverses the application fee in provider account con
     assert.equal(options.headers["Stripe-Account"], "acct_syntheticmerchant123");
     assert.equal(options.headers["Idempotency-Key"], "fiiviu-direct-refund-v1-test-booking-refund");
     const params = new URLSearchParams(options.body);
-    assert.equal(params.get("payment_intent"), "pi_synthetic_direct");
+    assert.equal(params.get("payment_intent"), "pi_syntheticdirect123");
     assert.equal(params.get("refund_application_fee"), "true");
     return { body: { id: "re_synthetic_refund", status: "succeeded" } };
   }, async calls => {
     const refund = await refundProviderDirectChargePaymentIntent(env, {
       providerAccountId: "acct_syntheticmerchant123",
-      paymentIntentId: "pi_synthetic_direct",
+      paymentIntentId: "pi_syntheticdirect123",
       idempotencyKey: "test-booking-refund"
     });
     assert.equal(refund.status, "succeeded");
