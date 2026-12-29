@@ -311,6 +311,13 @@ test("cancellation policy enforces the 24-hour boundary", () => {
   assert.equal(getCancellationState({ booking_date: "not-a-date", booking_time: "14:30" }).allowed, false);
 });
 
+test("booking cancellation rejects nonexistent and ambiguous Bucharest DST times", () => {
+  assert.equal(parseBookingDateTime("2027-03-28", "03:30"), null);
+  assert.equal(parseBookingDateTime("2027-10-31", "03:30"), null);
+  assert.ok(parseBookingDateTime("2027-10-31", "02:30") instanceof Date);
+  assert.ok(parseBookingDateTime("2027-10-31", "04:30") instanceof Date);
+});
+
 
 test("legacy partner token endpoint is disabled", () => {
   const source = read("worker.js");
