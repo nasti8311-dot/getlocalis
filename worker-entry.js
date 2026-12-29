@@ -4983,6 +4983,7 @@ async function handleProviderDirectChargeOnboarding(request,env){
   try{
     const body=await request.json().catch(()=>({}));
     const businessType=String(body.businessType||"").trim();
+    const contactEmail=String(body.contactEmail||"").trim();
     await ensureProvidersTable(env);
     await ensureMarketplaceProviderMerchantsTable(env);
     const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,active FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
@@ -4991,8 +4992,11 @@ async function handleProviderDirectChargeOnboarding(request,env){
     let accountId=String(merchant?.stripe_account_id||"").trim();
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId)){
       if(!["individual","company"].includes(businessType))return json({error:"Bitte wähle aus, ob dein Stripe-Konto als Einzelperson oder Unternehmen geführt wird."},400);
+      const email=contactEmail||String(provider.contact_email||"").trim();
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return json({error:"Bitte gib eine gültige Kontakt-E-Mail-Adresse für dein Stripe-Konto ein."},400);
+      if(contactEmail)await env.DB.prepare("UPDATE providers SET contact_email=? WHERE provider_ref=?").bind(email,providerRef).run();
       const account=await createMarketplaceMerchantAccount(env,{
-        providerRef,displayName:provider.name,email:provider.contact_email,businessType
+        providerRef,displayName:provider.name,email,businessType
       });
       accountId=String(account.id||"");
       if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe did not return a valid Merchant account ID.");
@@ -5019,14 +5023,15 @@ async function handleProviderDirectChargeStatus(request,env){
   if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
     await ensureMarketplaceProviderMerchantsTable(env);
+    const provider=await env.DB.prepare("SELECT contact_email FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
     const row=await env.DB.prepare("SELECT stripe_account_id FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
     const accountId=String(row?.stripe_account_id||"").trim();
-    if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started",account_role:"merchant"},200);
+    if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started",account_role:"merchant",contact_email:String(provider?.contact_email||"")},200);
     const account=await retrieveMarketplaceMerchantAccount(env,accountId);
     const state=marketplaceMerchantStatus(account);
     await env.DB.prepare("UPDATE marketplace_provider_merchants SET onboarding_status=?,card_payments_enabled=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider_ref=? AND stripe_account_id=?")
       .bind(state.status,state.cardPaymentsActive?1:0,JSON.stringify(state.requirements||{}),providerRef,accountId).run();
-    return json({connected:true,account_id:accountId,account_role:"merchant",onboarding_status:state.status,card_payments_enabled:state.cardPaymentsActive,charges_enabled:state.cardPaymentsActive,requirements:state.requirements||{}},200);
+    return json({connected:true,account_id:accountId,account_role:"merchant",contact_email:String(provider?.contact_email||""),onboarding_status:state.status,card_payments_enabled:state.cardPaymentsActive,charges_enabled:state.cardPaymentsActive,requirements:state.requirements||{}},200);
   }catch(error){
     console.error("FiiViu provider Merchant status failed",error);
     return json({error:error?.message||"Merchant status lookup failed."},500);
