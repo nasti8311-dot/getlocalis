@@ -105,3 +105,14 @@ Not launch-ready yet:
 - Provider/affiliate dashboards, customer confirmation and email wording, checkout disclosures, and legal pages still need a full consistency pass.
 - Cancellation treatment inside 24 hours and no-show treatment still require an explicit owner/legal decision.
 - PR #314 remains draft and unmerged. No deployment, production D1 change, live payment, transfer, or payout has been performed.
+
+
+### Additional hardening — 2026-12-29
+- Provider onboarding now asks for the correct Stripe legal-entity type and contact email rather than assuming every provider is a company with an already populated email address.
+- Provider Direct Charge dashboard totals are calculated from the direct-charge ledger net of refunds; they no longer describe provider Direct Charge proceeds as monthly FiiViu payouts.
+- Direct Charge refund webhooks retrieve refund records in the signed connected-account context (including the signed event account as a fallback if the booking ledger finalization is still racing).
+- Direct Charge disputes are persisted in the new ledger columns. A provider cannot complete a disputed activity or trigger an affiliate transfer while a dispute is open or lost.
+- Refund processing now distinguishes succeeded, pending, and failed refunds. Pending refunds do not trigger affiliate transfer reversals or display as completed; failed refunds restore the booking payment state for manual follow-up. Partial/external refunds that cannot be fully allocated are flagged for reconciliation.
+- Direct Charge checkout now enforces the explicit live-checkout safety switch. Affiliate transfers enforce the live payout safety switch.
+- Stripe Accounts v2 provider Merchant accounts use platform-owned processing-fee collection with Stripe-managed negative-balance responsibility. Stripe's current Accounts v2 documentation describes this as a supported Express configuration; verify it in the connected Sandbox before launch.
+- Latest validation before this note passed for the preceding code head; rerun validation for the newest webhook account-context fallback commit.
