@@ -519,6 +519,21 @@ test("provider Direct Charge dashboard reports net ledger earnings and no monthl
   assert.match(worker,/businessType\);/);
 });
 
+test("Direct Charge refunds and disputes reconcile in provider account context", () => {
+  const webhook=read("stripe-webhook.js");
+  const worker=read("worker-entry.js");
+  const migration=read("migrations/030_marketplace_direct_charges.sql");
+  assert.match(webhook,/SELECT provider_connect_account_id FROM marketplace_direct_charge_bookings WHERE payment_intent_id=/);
+  assert.match(webhook,/headers\["Stripe-Account"\]=String\(connectedAccountId\)/);
+  assert.match(webhook,/applyRefundToDirectChargeLedger\(env,paymentIntentId\)/);
+  assert.match(webhook,/Partial refund on a Direct Charge requires manual allocation review/);
+  assert.match(webhook,/Direct-charge dispute webhook account does not match the provider account/);
+  assert.match(webhook,/SET dispute_id=\?,dispute_status=\?,disputed_amount_cents=\?/);
+  assert.match(worker,/\["open","lost"\]\.includes\(String\(ledger\.dispute_status/);
+  assert.match(migration,/dispute_status TEXT NOT NULL DEFAULT 'none'/);
+  assert.match(migration,/disputed_amount_cents INTEGER NOT NULL DEFAULT 0/);
+});
+
 test("legacy direct 20/80 bookings retain their historical model", () => {
   const worker = read("worker-entry.js");
   const webhook = read("stripe-webhook.js");
