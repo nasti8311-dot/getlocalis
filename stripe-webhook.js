@@ -184,6 +184,28 @@ async function recordMarketplaceDisputeEvent(env,event){
   const paymentIntentId=String(dispute.payment_intent||"").trim();
   const chargeId=String(dispute.charge||"").trim();
   if(!paymentIntentId&&!chargeId)return;
+  const direct=paymentIntentId
+    ? await env.DB.prepare("SELECT booking_id,payment_intent_id,provider_connect_account_id,dispute_status,partner_transfer_id,partner_transfer_status FROM marketplace_direct_charge_bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first().catch(()=>null)
+    : null;
+  if(direct){
+    const connectedAccount=String(event.account||"").trim();
+    if(connectedAccount&&connectedAccount!==String(direct.provider_connect_account_id||"")){
+      throw new Error("Direct-charge dispute webhook account does not match the provider account.");
+    }
+    const status=resolveMarketplaceDisputeStatus(dispute,direct.dispute_status);
+    await env.DB.prepare(`UPDATE marketplace_direct_charge_bookings
+      SET dispute_id=?,dispute_status=?,disputed_amount_cents=?,partner_transfer_status=CASE
+        WHEN ?='lost' THEN 'reconciliation_required' ELSE partner_transfer_status END,
+        updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?`)
+      .bind(String(dispute.id||""),status,Number(dispute.amount||0),status,paymentIntentId).run();
+    if(status==="open"||status==="lost"){
+      await env.DB.prepare("UPDATE bookings SET payment_status='disputed',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status IN ('paid','partially_refunded')")
+        .bind(paymentIntentId).run();
+    }else if(status==="won"){
+      await env.DB.prepare("UPDATE bookings SET payment_status='paid',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='disputed'")
+        .bind(paymentIntentId).run();
+    }
+  }
   const allocations=await env.DB.prepare("SELECT id,booking_id,completion_status,refund_amount_cents,gross_amount_cents,dispute_status FROM marketplace_payment_allocations WHERE payment_intent_id=? OR charge_id=?").bind(paymentIntentId||"",chargeId||"").all();
   for(const allocation of allocations.results||[]){
     const status=resolveMarketplaceDisputeStatus(dispute,allocation.dispute_status);
