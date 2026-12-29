@@ -2,7 +2,7 @@ name: Validate
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/fiiviu-direct-charge-cancellation]
   pull_request:
     branches: [main]
 
@@ -34,5 +34,7 @@ jobs:
         run: node --test tests/marketplace-financials.test.js
       - name: Run Stripe Accounts v2 regression tests
         run: node --test tests/stripe-connect-v2.test.js
+      - name: Run direct-charge allocation and cancellation tests
+        run: node --test tests/marketplace-direct-charges.test.js
       - name: Validate Wrangler configuration and worker bundle
         run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-dry-run
