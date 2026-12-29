@@ -90,7 +90,7 @@ test("affiliate application requires and records explicit agreement acceptance",
   assert.match(agreement, /14 zile/);
   assert.match(agreement, /14 days/);
   assert.match(agreement, /No permanent cookie attribution/);
-  assert.match(agreement, /Plățile nu sunt efectuate automat/);
+  assert.match(agreement, /comisionul afiliatului este transferat automat în contul Stripe conectat/);
   assert.match(dashboard, /Rezervări plătite cu succes/);
   assert.match(dashboard, /comisionul de 5% este transferat în contul tău Stripe după ce furnizorul confirmă/);
   assert.match(dashboard, /furnizorul confirmă că activitatea a avut loc/);
