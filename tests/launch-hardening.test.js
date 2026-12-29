@@ -451,6 +451,25 @@ test("new marketplace checkout creates provider Direct Charges with 80/15/5 or 8
   assert.match(allocations, /Math\.round\(total \* 0\.05\)/);
 });
 
+test("Direct Charge affiliate commissions wait for provider completion and appear in both dashboards", () => {
+  const worker=read("worker-entry.js");
+  const partner=read("worker.js");
+  const providerPage=read("provider.html");
+  const partnerPage=read("partner.html");
+  assert.match(worker,/partner_transfer_status.*pending_completion/);
+  assert.match(worker,/fiiviu-direct-affiliate-complete-/);
+  assert.match(worker,/partner_transfer_status='transferred'/);
+  assert.match(worker,/partner_transfer_status='reconciliation_required'/);
+  assert.match(worker,/partner_refund_cents=partner_amount_cents/);
+  assert.match(partner,/marketplace_direct_charge_bookings WHERE partner_ref/);
+  assert.match(partner,/directChargePaidCents/);
+  assert.match(partnerPage,/Transferat în contul Stripe/);
+  assert.match(partnerPage,/pending_completion/);
+  assert.match(providerPage,/connect_direct_charge_v1/);
+  assert.match(providerPage,/Anulează și rambursează plata integrală/);
+  assert.match(providerPage,/Confirmă activitatea/);
+});
+
 test("legacy direct 20/80 bookings retain their historical model", () => {
   const worker = read("worker-entry.js");
   const webhook = read("stripe-webhook.js");
