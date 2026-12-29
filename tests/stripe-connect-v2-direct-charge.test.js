@@ -28,7 +28,7 @@ test("Accounts v2 recipient creation requests Romanian company recipient transfe
     assert.equal(request.body.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
     assert.equal(request.body.dashboard, "express");
     assert.equal(request.body.defaults.responsibilities.fees_collector, "application");
-    assert.equal(request.body.defaults.responsibilities.losses_collector, "application");
+    assert.equal(request.body.defaults.responsibilities.losses_collector, undefined);
   } finally {
     globalThis.fetch = originalFetch;
   }
