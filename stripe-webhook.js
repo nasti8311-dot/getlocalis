@@ -226,6 +226,9 @@ async function recordRefundEvent(env,event){
   if(!env.DB)return;
   const o=event.data?.object||{};
   const paymentIntentId=String(o.payment_intent||"").trim();
+  const refundSucceeded=event.type==="charge.refunded"
+    ? Number(o.amount_refunded||0)>0 || o.refunded===true
+    : ["charge.refund.updated","refund.created","refund.updated"].includes(event.type) && String(o.status||"").toLowerCase()==="succeeded";
   const directLedger=paymentIntentId
     ? await env.DB.prepare("SELECT provider_connect_account_id FROM marketplace_direct_charge_bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first().catch(()=>null)
     : null;
@@ -237,6 +240,12 @@ async function recordRefundEvent(env,event){
   if(!chargeId)throw new Error("Refund event is missing a valid charge ID");
   const providerAccount=String(directLedger?.provider_connect_account_id||"").trim();
   await syncChargeRefunds(env,chargeId,providerAccount,paymentIntentId);
+  if(refundSucceeded&&paymentIntentId&&!directLedger){
+    const booking=await env.DB.prepare("SELECT payment_model FROM bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first();
+    if(String(booking?.payment_model||"")!=="connect_separate_charges_transfers_v1"){
+      await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='paid'").bind(paymentIntentId).run();
+    }
+  }
 }
 async function syncChargeRefunds(env,chargeId,connectedAccountId="",fallbackPaymentIntentId=""){
   let startingAfter="",paymentIntentId=String(fallbackPaymentIntentId||""),pages=0;
