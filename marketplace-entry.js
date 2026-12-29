@@ -2,6 +2,7 @@ import baseWorker from "./worker-entry.js";
 import partnerWorker, { translateOfferFields, translationFieldsNeedRefresh, ensureOffersTable } from "./worker.js";
 import { authenticateProviderSession } from "./provider-auth.js";
 import { calculateMarketplaceShares } from "./marketplace-financials.js";
+import { isDemoConnectSimulationEnabled, demoRecipientAccountId, isDemoRecipientAccountId } from "./demo-connect-simulator.js";
 
 const CORS={"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","Vary":"Origin"};
 
@@ -253,6 +254,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     if(["old-town-walk","bike-bucharest"].includes(String(experience.experience_id||experienceId||"").toLowerCase()) || /old[ -]?town story walk|turul cu povești al centrului vechi|bucharest bike story/i.test(String(experience.title||""))) return json({error:"This city-tour activity is no longer offered on FiiViu."},410);
     if(String(experience.status)!=="published")return json({error:"Experience is not currently bookable"},409);
 
+    const demoMode=isDemoConnectSimulationEnabled(env);
     const providerAccount=String(experience.provider_connect_account_id||"").trim();
 
     // New Connect checkout: the platform charges the full booking amount and
@@ -285,11 +287,11 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       new URL(request.url).hostname === "getlocalis-preview.nasti8311.workers.dev" &&
       String(env.STRIPE_MODE || "") === "test" &&
       String(activeProvider.provider_ref || "") === "PREVIEW-QA-PROVIDER-20261228";
-    const validProviderAccount = previewSandboxProvider
-      ? "acct_FiiViuPreviewOnly0001"
-      : String(activeProvider.connect_account_id || "").trim();
-    if(!/^acct_[A-Za-z0-9]+$/.test(validProviderAccount))return json({error:"Der Anbieter muss zuerst Stripe Connect einrichten."},409);
-    if (!previewSandboxProvider) {
+    const validProviderAccount = demoMode
+      ? demoRecipientAccountId("provider",String(activeProvider.provider_ref||""))
+      : (previewSandboxProvider ? "acct_FiiViuPreviewOnly0001" : String(activeProvider.connect_account_id || "").trim());
+    if(!demoMode&&!/^acct_[A-Za-z0-9]+$/.test(validProviderAccount))return json({error:"Der Anbieter muss zuerst Stripe Connect einrichten."},409);
+    if (!previewSandboxProvider && !demoMode) {
       const connectRecipient=await env.DB.prepare("SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(String(activeProvider.provider_ref||"")).first().catch(()=>null);
       const verifiedProviderAccount=String(connectRecipient?.stripe_account_id||"").trim();
       if(!connectRecipient||String(connectRecipient.onboarding_status)!=="verified"||Number(connectRecipient.payouts_enabled)!==1||verifiedProviderAccount!==validProviderAccount){
@@ -310,16 +312,18 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       ).bind(submittedPartnerRef).first();
       if(!partner)return json({error:"Unknown partner referral"},400);
       partnerRef=String(partner.partner_ref||"").trim().toUpperCase();
-      const recipient=await env.DB.prepare(
+      const recipient=demoMode?null:await env.DB.prepare(
         "SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1"
       ).bind(partnerRef).first().catch(()=>null);
-      partnerConnectAccountId=String(recipient?.stripe_account_id||"").trim();
+      partnerConnectAccountId=demoMode
+        ? demoRecipientAccountId("partner",partnerRef)
+        : String(recipient?.stripe_account_id||"").trim();
       // Never reserve a 5% partner share unless the partner can actually
       // receive settlement. Otherwise the platform would collect a booking
       // with an unpayable partner allocation.
-      if(!recipient || String(recipient.onboarding_status||"")!=="verified" ||
+      if(!demoMode&&(!recipient || String(recipient.onboarding_status||"")!=="verified" ||
          Number(recipient.payouts_enabled)!==1 ||
-         !/^acct_[A-Za-z0-9]+$/.test(partnerConnectAccountId)){
+         !/^acct_[A-Za-z0-9]+$/.test(partnerConnectAccountId))){
         return json({error:"Der QR-Partner muss Stripe Connect vollständig einrichten, bevor Buchungen über seinen Empfehlungslink möglich sind."},409);
       }
     }
@@ -637,7 +641,8 @@ async function handleMarketplaceWebhook(request,env,ctx){
     const directPaymentModel=String(metadata.payment_model||"")==="fiiviu_fee_20_direct_80";
     const fullValueConnectPayment=String(metadata.payment_model||"")==="connect_separate_charges_transfers_v1";
     const provider=String(metadata.provider_connect_account_id||"").trim();
-    const validProviderConnectAccount=/^acct_[A-Za-z0-9]+$/.test(provider);
+    const validProviderConnectAccount=/^acct_[A-Za-z0-9]+$/.test(provider) ||
+      (isDemoConnectSimulationEnabled(env)&&isDemoRecipientAccountId(provider));
     const validFiiViuCheckout=String(metadata.fiiviu_checkout||"")==="1" &&
       String(metadata.booking_id||"").startsWith("FV-") &&
       (directPaymentModel||(fullValueConnectPayment&&validProviderConnectAccount));
