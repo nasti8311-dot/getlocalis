@@ -1387,15 +1387,22 @@ function buildCancellationView(booking) {
   const cancellation = getCancellationState(booking);
   const paymentModel=String(booking.payment_model||"legacy_connect");
   const directPaymentModel=paymentModel==="fiiviu_fee_20_direct_80";
-  const fullValueConnectPayment=paymentModel==="connect_separate_charges_transfers_v1";
+  const fullValueConnectPayment=["connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(paymentModel);
   const fullOnlinePaymentModel=directPaymentModel||fullValueConnectPayment;
-  const policyText = fullValueConnectPayment
+  const directChargePaymentModel=paymentModel==="connect_direct_charge_v1";
+  const policyText = directChargePaymentModel
     ? cancellation.allowed
-      ? "Wenn du mindestens 24 Stunden vor Beginn stornierst, wird der online bezahlte Gesamtbetrag vollständig erstattet. Bei späterer Stornierung erfolgt keine automatische Erstattung."
+      ? "Wenn du mindestens 24 Stunden vor Beginn stornierst, wird der vollständig online bezahlte Betrag erstattet. Bei einer späteren Stornierung gibt es keine automatische Erstattung; der Fall muss manuell geprüft werden."
       : cancellation.canCancel
-        ? "Du kannst noch stornieren, aber bei weniger als 24 Stunden vor Beginn erfolgt keine automatische Erstattung des online bezahlten Gesamtbetrags."
+        ? "Die kostenlose 24-Stunden-Frist ist abgelaufen. Eine automatische Erstattung ist nicht verfügbar; bitte kontaktiere FiiViu für eine manuelle Prüfung."
         : "Das Erlebnis hat bereits begonnen; eine Online-Stornierung ist nicht mehr möglich."
-    : directPaymentModel
+    : fullValueConnectPayment
+      ? cancellation.allowed
+        ? "Wenn du mindestens 24 Stunden vor Beginn stornierst, wird der online bezahlte Gesamtbetrag vollständig erstattet. Bei späterer Stornierung erfolgt keine automatische Erstattung."
+        : cancellation.canCancel
+          ? "Du kannst noch stornieren, aber bei weniger als 24 Stunden vor Beginn erfolgt keine automatische Erstattung des online bezahlten Gesamtbetrags."
+          : "Das Erlebnis hat bereits begonnen; eine Online-Stornierung ist nicht mehr möglich."
+      : directPaymentModel
       ? cancellation.allowed
         ? "Wenn du mindestens 24 Stunden vor Beginn stornierst, wird die online bezahlte Gebühr von 20 % vollständig erstattet. Bei späterer Stornierung bleibt sie bei FiiViu."
         : cancellation.canCancel
@@ -1418,7 +1425,8 @@ function buildCancellationView(booking) {
     payment_model: String(booking.payment_model || "legacy_connect"),
     status: booking.status,
     allowed: cancellation.allowed,
-    can_cancel: fullOnlinePaymentModel ? cancellation.canCancel : cancellation.allowed,
+    can_cancel: directChargePaymentModel ? cancellation.allowed : (fullOnlinePaymentModel ? cancellation.canCancel : cancellation.allowed),
+    manual_review_required: directChargePaymentModel && cancellation.canCancel && !cancellation.allowed,
     cancellation_deadline: cancellation.deadline,
     cancellation_hours: CANCELLATION_HOURS,
     policy_text: policyText
