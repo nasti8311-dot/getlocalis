@@ -238,7 +238,7 @@ async function recordRefundEvent(env,event){
   if(!env.STRIPE_SECRET_KEY)return;
   const chargeId=["charge.refunded","charge.refund.updated"].includes(event.type)?String(o.id||"").trim():String(o.charge||"").trim();
   if(!chargeId)throw new Error("Refund event is missing a valid charge ID");
-  const providerAccount=String(directLedger?.provider_connect_account_id||"").trim();
+  const providerAccount=String(directLedger?.provider_connect_account_id||event.account||"").trim();
   await syncChargeRefunds(env,chargeId,providerAccount,paymentIntentId);
   if(refundSucceeded&&paymentIntentId&&!directLedger){
     const booking=await env.DB.prepare("SELECT payment_model FROM bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first();
