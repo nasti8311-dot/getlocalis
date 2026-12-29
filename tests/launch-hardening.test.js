@@ -1636,3 +1636,13 @@ test("marketplace checkout requires the provider's verified Merchant account for
   assert.match(source, /merchantState\.cardPaymentsActive/);
   assert.match(source, /Provider Merchant registry schema is missing/);
 });
+
+
+test("direct-charge customer confirmation uses full-online payment copy in Resend and EmailJS", () => {
+  const worker = read("worker-entry.js");
+  const expected = '["connect_separate_charges_transfers_v1", "connect_direct_charge_v1"].includes(String(booking.payment_model || ""))';
+  assert.equal(worker.split(expected).length - 1, 2);
+  assert.match(worker, /mail_payment_summary: String\(booking\.payment_model\|\|""\)==="connect_direct_charge_v1"/);
+  assert.match(worker, /mail_cancel_policy: String\(booking\.payment_model\|\|""\)==="connect_direct_charge_v1"/);
+  assert.match(worker, /The full amount was paid online\. No additional payment is due at the venue\./);
+});
