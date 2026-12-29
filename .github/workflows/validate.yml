@@ -2,7 +2,7 @@ name: Validate
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/fiiviu-demo-payout-simulator]
   pull_request:
     branches: [main]
 
