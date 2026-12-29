@@ -1,0 +1,36 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "getlocalis-preview",
+  "main": "./secure-entry.js",
+  "compatibility_date": "2026-09-14",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "getlocalis-connect-preview",
+      "database_id": "52aa2de4-6587-4ad5-a598-b4d8a6a1d5f0"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "PROVIDER_IMAGES",
+      "bucket_name": "fiiviu-provider-images-preview",
+      "jurisdiction": "eu"
+    }
+  ],
+  "secrets": {
+    "required": ["STRIPE_SECRET_KEY", "STRIPE_CONNECT_V2_WEBHOOK_SECRET"]
+  },
+  "vars": {
+    "UNDER_CONSTRUCTION": "false",
+    "STRIPE_MODE": "test",
+    "PUBLIC_APP_URL": "https://getlocalis-preview.nasti8311.workers.dev"
+  }
+}
