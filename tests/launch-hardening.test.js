@@ -480,6 +480,7 @@ test("customer booking and cancellation pages distinguish full Direct Charge fro
   assert.match(cancel,/full amount paid online/);
   assert.match(cancel,/manual_review_required/);
   assert.match(cancel,/manualReview/);
+  assert.match(cancel,/mailto:info@fiiviu\.ro/);
   assert.match(worker,/manual_review_required: directChargePaymentModel/);
   assert.match(cancel,/The free 24-hour cancellation window has expired/);
 });
