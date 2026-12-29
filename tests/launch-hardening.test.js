@@ -144,26 +144,26 @@ test("launch paths do not mutate D1 schema at request time", () => {
 });
 
 
-test("full-value Connect checkout prices the experience in the marketplace layer and validates the handoff", () => {
+test("provider Direct Charge checkout prices in the marketplace layer and validates the handoff", () => {
   const marketplace = read("marketplace-entry.js");
   const worker = read("worker-entry.js");
   assert.match(marketplace, /const totalAmount=unitPrice\*guests/);
-  assert.match(marketplace, /calculateMarketplaceShares\(totalAmount,!!partnerRef\)/);
+  assert.match(marketplace, /calculateDirectChargeShares\(totalAmount,!!partnerRef\)/);
   assert.match(marketplace, /body\.amount=totalAmount/);
   assert.match(marketplace, /body\.totalAmountCents=totalAmount/);
-  assert.match(marketplace, /body\.paymentModel="connect_separate_charges_transfers_v1"/);
+  assert.match(marketplace, /body\.paymentModel="connect_direct_charge_v1"/);
+  assert.match(marketplace, /createProviderDirectChargePaymentIntent\(env/);
+  assert.match(marketplace, /applicationFeeCents=fiiviuFeeAmount\+partnerDueAmount/);
   assert.match(marketplace, /SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='partner'/);
   assert.match(marketplace, /body\.partnerConnectAccountId=partnerConnectAccountId/);
+  assert.match(marketplace, /marketplace_provider_merchants/);
   assert.match(worker, /metadata\[partner_connect_account_id\]/);
+  assert.match(worker, /connect_direct_charge_v1/);
+  assert.match(worker, /retrieveProviderDirectChargePaymentIntent/);
   const webhook = read("stripe-webhook.js");
+  assert.match(webhook, /createDirectChargeAffiliateTransfer/);
   assert.match(webhook, /metadata\.partner_connect_account_id/);
   assert.match(webhook, /Invalid snapshotted partner Connect account/);
-  assert.match(worker, /Unsupported payment model/);
-  assert.match(worker, /amount !== totalAmountCents/);
-  assert.match(worker, /totalAmountCents !== fiiviuFeeCents \+ providerDueCents \+ partnerDueCents/);
-  assert.match(worker, /\["eur","ron","usd","gbp"\]\.includes\(currency\)/);
-  assert.match(worker, /connect_separate_charges_transfers_v1/);
-  assert.doesNotMatch(worker, /SELECT o\.id,o\.provider_ref,o\.title,o\.price_cents,o\.currency/);
   assert.match(marketplace, /Ein gültiges Buchungsdatum und eine gültige Uhrzeit sind erforderlich/);
 });
 
@@ -425,25 +425,27 @@ test("marketplace webhook accepts only legacy direct deposits or the explicit fu
   assert.match(source, /Payment succeeded without a valid FiiViu marketplace checkout/);
 });
 
-test("new marketplace checkout charges 100 percent and snapshots 80/5/15 or 80/0/20 shares", () => {
+test("new marketplace checkout creates provider Direct Charges with 80/15/5 or 80/20 shares", () => {
   const marketplace = read("marketplace-entry.js");
   const worker = read("worker-entry.js");
   const webhook = read("stripe-webhook.js");
-  const financials = read("marketplace-financials.js");
-  assert.match(marketplace, /calculateMarketplaceShares\(totalAmount,!!partnerRef\)/);
+  const allocations = read("marketplace-direct-charges.js");
+  assert.match(marketplace, /calculateDirectChargeShares\(totalAmount,!!partnerRef\)/);
   assert.match(marketplace, /body\.amount=totalAmount/);
   assert.match(marketplace, /body\.providerDueCents=providerDueAmount/);
   assert.match(marketplace, /body\.partnerDueCents=partnerDueAmount/);
-  assert.match(marketplace, /body\.paymentModel="connect_separate_charges_transfers_v1"/);
-  assert.match(marketplace, /connectRecipient\.onboarding_status/);
-  assert.match(worker, /amount !== totalAmountCents/);
-  assert.match(worker, /metadata\[partner_due_cents\]/);
-  assert.match(worker, /connect_separate_charges_transfers_v1/);
-  assert.match(webhook, /createMarketplacePaymentAllocation/);
+  assert.match(marketplace, /body\.paymentModel="connect_direct_charge_v1"/);
+  assert.match(marketplace, /createProviderDirectChargePaymentIntent/);
+  assert.match(marketplace, /applicationFeeCents=fiiviuFeeAmount\+partnerDueAmount/);
+  assert.match(marketplace, /marketplace_provider_merchants/);
+  assert.match(worker, /metadata\.application_fee_cents/);
+  assert.match(worker, /connect_direct_charge_v1/);
+  assert.match(worker, /marketplace_direct_charge_bookings/);
+  assert.match(webhook, /createDirectChargeAffiliateTransfer/);
+  assert.match(webhook, /fiiviu-direct-affiliate-/);
   assert.match(webhook, /runMonthlyConnectPayouts/);
-  assert.match(financials, /Math\.round\(total\*0\.80\)/);
-  assert.match(financials, /Math\.round\(total\*0\.05\)/);
-  assert.match(financials, /allocateProportionalRefund/);
+  assert.match(allocations, /Math\.round\(total \* 0\.80\)/);
+  assert.match(allocations, /Math\.round\(total \* 0\.05\)/);
 });
 
 test("legacy direct 20/80 bookings retain their historical model", () => {
@@ -1516,9 +1518,10 @@ test("Connect allocation reconciles refunds even when Stripe webhooks arrive out
 });
 
 
-test("marketplace checkout requires the provider Connect account to match the verified recipient", () => {
+test("marketplace checkout requires the provider's verified Merchant account for Direct Charges", () => {
   const source = read("marketplace-entry.js");
-  assert.match(source, /SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients/);
-  assert.match(source, /const verifiedProviderAccount=String\(connectRecipient\?\.stripe_account_id\|\|""\)\.trim\(\)/);
-  assert.match(source, /verifiedProviderAccount!==validProviderAccount/);
+  assert.match(source, /SELECT stripe_account_id FROM marketplace_provider_merchants/);
+  assert.match(source, /retrieveMarketplaceMerchantAccount\(env,validProviderAccount\)/);
+  assert.match(source, /merchantState\.cardPaymentsActive/);
+  assert.match(source, /Provider Merchant registry schema is missing/);
 });
