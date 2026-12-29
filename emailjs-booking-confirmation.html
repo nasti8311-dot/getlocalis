@@ -26,6 +26,7 @@
             <tr><td style="padding:7px 0;color:#7b8494;">Beginn</td><td style="padding:7px 0;text-align:right;font-weight:700;">{{booking_time}} Uhr</td></tr>
             <tr><td style="padding:7px 0;color:#7b8494;">Personen</td><td style="padding:7px 0;text-align:right;font-weight:700;">{{guests}}</td></tr>
             <tr><td style="padding:7px 0;color:#7b8494;">Gesamtpreis</td><td style="padding:7px 0;text-align:right;font-weight:700;">{{total_price}}</td></tr>
+            <tr><td colspan="2" style="padding:10px 0;color:#5b6577;font-size:13px;">{{mail_payment_summary}}</td></tr>
           </table>
           <div style="margin-top:14px;padding-top:14px;border-top:1px solid #eef1f5;color:#7b8494;font-size:13px;">Buchungs-ID: <strong style="color:#172033;">{{booking_id}}</strong></div>
         </div>
@@ -41,7 +42,7 @@
 
         <div style="border:1px solid #e5e9f0;border-radius:14px;padding:20px;margin-bottom:20px;">
           <div style="font-size:16px;font-weight:800;">Buchung verwalten</div>
-          <div style="margin-top:7px;color:#687286;font-size:14px;line-height:1.5;">Eine kostenlose Stornierung ist bis 24 Stunden vor Beginn möglich.</div>
+          <div style="margin-top:7px;color:#687286;font-size:14px;line-height:1.5;">{{mail_cancel_policy}}</div>
           <div style="margin-top:16px;"><a href="{{cancellation_url}}" style="display:inline-block;border:1px solid #cfd6e2;color:#263246;text-decoration:none;padding:11px 17px;border-radius:9px;font-weight:700;font-size:14px;">Buchung verwalten / stornieren</a></div>
         </div>
 
