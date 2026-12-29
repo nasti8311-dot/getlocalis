@@ -1,7 +1,9 @@
 import baseWorker from "./worker-entry.js";
 import partnerWorker, { translateOfferFields, translationFieldsNeedRefresh, ensureOffersTable } from "./worker.js";
 import { authenticateProviderSession } from "./provider-auth.js";
-import { calculateMarketplaceShares } from "./marketplace-financials.js";
+import { calculateDirectChargeShares } from "./marketplace-direct-charges.js";
+import { createProviderDirectChargePaymentIntent } from "./stripe-connect-direct-payments.js";
+import { retrieveMarketplaceMerchantAccount, marketplaceMerchantStatus } from "./stripe-connect-v2-direct-charge.js";
 
 const CORS={"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","Vary":"Origin"};
 
@@ -255,9 +257,9 @@ async function createMarketplacePaymentIntent(request,env,ctx){
 
     const providerAccount=String(experience.provider_connect_account_id||"").trim();
 
-    // New Connect checkout: the platform charges the full booking amount and
-    // retains responsibility for disputes. Provider transfers are created later,
-    // only after confirmed completion and in the monthly payout run.
+    // Provider is the seller and contracting party. Direct Charges therefore
+    // require the provider's own Stripe Merchant account, not the legacy
+    // platform-transfer Recipient account.
     let activeProvider=null;
     if(/^acct_[A-Za-z0-9]+$/.test(providerAccount)){
       activeProvider=await env.DB.prepare(
@@ -290,10 +292,20 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       : String(activeProvider.connect_account_id || "").trim();
     if(!/^acct_[A-Za-z0-9]+$/.test(validProviderAccount))return json({error:"Der Anbieter muss zuerst Stripe Connect einrichten."},409);
     if (!previewSandboxProvider) {
-      const connectRecipient=await env.DB.prepare("SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(String(activeProvider.provider_ref||"")).first().catch(()=>null);
-      const verifiedProviderAccount=String(connectRecipient?.stripe_account_id||"").trim();
-      if(!connectRecipient||String(connectRecipient.onboarding_status)!=="verified"||Number(connectRecipient.payouts_enabled)!==1||verifiedProviderAccount!==validProviderAccount){
-        return json({error:"Der Anbieter muss die Stripe-Identitätsprüfung abschließen, bevor Onlinebuchungen möglich sind."},409);
+      await ensureDirectChargeProviderRegistry(env);
+      const merchantRow=await env.DB.prepare("SELECT stripe_account_id FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1")
+        .bind(String(activeProvider.provider_ref||"")).first();
+      const merchantAccountId=String(merchantRow?.stripe_account_id||"").trim();
+      if(!/^acct_[A-Za-z0-9]+$/.test(merchantAccountId)){
+        return json({error:"Der Anbieter muss das neue Stripe-Händlerkonto einrichten, bevor Onlinebuchungen möglich sind."},409);
+      }
+      const merchantAccount=await retrieveMarketplaceMerchantAccount(env,merchantAccountId);
+      const merchantState=marketplaceMerchantStatus(merchantAccount);
+      if(!merchantState.cardPaymentsActive){
+        return json({error:"Das Stripe-Händlerkonto des Anbieters ist noch nicht für Kartenzahlungen freigeschaltet."},409);
+      }
+      if(merchantAccountId!==validProviderAccount){
+        return json({error:"Das verbundene Stripe-Händlerkonto stimmt nicht mit dem Anbieterprofil überein."},409);
       }
     }
     const bodyProviderName=String(activeProvider.name||experience.provider_name||"").trim();
@@ -364,7 +376,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
 
     const totalAmount=unitPrice*guests;
     if(!Number.isSafeInteger(totalAmount)||totalAmount<50)return json({error:"Der Gesamtpreis muss mindestens 0,50 betragen."},409);
-    const shares=calculateMarketplaceShares(totalAmount,!!partnerRef);
+    const shares=calculateDirectChargeShares(totalAmount,!!partnerRef);
     const partnerDueAmount=shares.partner;
     const providerDueAmount=shares.provider;
     const fiiviuFeeAmount=shares.fiiviu;
@@ -380,14 +392,16 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     body.providerRef=String(activeProvider.provider_ref||"");
     body.providerName=String(bodyProviderName||experience.provider_name||"");
     body.experienceName=experience.title||body.tourName||"";
-    // Charge 100% to the platform. Connect transfers are deliberately deferred
-    // until completion and the monthly payout batch.
+    // The provider is the seller: create the PaymentIntent on the provider's
+    // Merchant account. FiiViu collects only its 20% application fee; the
+    // affiliate's 5% is paid from that fee, leaving FiiViu 15% net.
     body.amount=totalAmount;
     body.totalAmountCents=totalAmount;
     body.fiiviuFeeCents=fiiviuFeeAmount;
     body.providerDueCents=providerDueAmount;
     body.partnerDueCents=partnerDueAmount;
-    body.paymentModel="connect_separate_charges_transfers_v1";
+    body.applicationFeeCents=fiiviuFeeAmount+partnerDueAmount;
+    body.paymentModel="connect_direct_charge_v1";
     body.currency=String(experience.currency||"eur").toLowerCase();
     body.guests=guests;
     body.meetingPointName=String(experience.meeting_point_name||"");
@@ -435,17 +449,61 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       }
     }
 
-    const paymentResponse=await baseWorker.fetch(new Request(request,{method:"POST",headers:request.headers,body:JSON.stringify(body)}),env,ctx);
-    if(capacityHoldCreated&&!paymentResponse.ok){
-      // A failed PaymentIntent request cannot consume inventory. Release the hold.
-      await env.DB.prepare("DELETE FROM booking_capacity_holds WHERE booking_id=?").bind(body.bookingId).run().catch(error=>console.error("FiiViu capacity hold cleanup failed",error));
-    }
-    return paymentResponse;
+    const paymentIntent=await createProviderDirectChargePaymentIntent(env,{
+      providerAccountId:validProviderAccount,
+      amountCents:totalAmount,
+      currency:body.currency,
+      applicationFeeCents:body.applicationFeeCents,
+      idempotencyKey:body.bookingId,
+      metadata:{
+        fiiviu_checkout:"1",payment_model:"connect_direct_charge_v1",
+        booking_id:body.bookingId,provider_ref:body.providerRef,
+        provider_connect_account_id:validProviderAccount,
+        total_amount_cents:totalAmount,provider_due_cents:providerDueAmount,
+        fiiviu_fee_cents:fiiviuFeeAmount,application_fee_cents:body.applicationFeeCents,
+        partner_due_cents:partnerDueAmount,partner_ref:partnerRef,
+        partner_connect_account_id:partnerConnectAccountId,
+        experience_id:body.experienceId,offer_id:body.offerId,guests,
+        customer_name:body.customerName,customer_email:body.customerEmail,
+        customer_phone:body.customerPhone,customer_note:String(body.customerNote||"").slice(0,500),
+        customer_language:normalizeLanguage(body.customerLanguage),
+        booking_date:bookingDate,booking_time:bookingTime,
+        experience_name:body.experienceName,tour_name:body.tourName,
+        provider_name:body.providerName,meeting_point_name:body.meetingPointName,
+        meeting_address:body.meetingAddress,meeting_city:body.meetingCity,
+        meeting_country:body.meetingCountry,meeting_instructions:body.meetingInstructions,
+        arrival_minutes_before:body.arrivalMinutesBefore,
+        meeting_latitude:body.meetingLatitude,meeting_longitude:body.meetingLongitude
+      }
+    });
+    return json({
+      clientSecret:paymentIntent.client_secret,
+      paymentIntentId:paymentIntent.id,
+      bookingId:body.bookingId,
+      partnerRef,
+      providerConnectAccountId:validProviderAccount,
+      paymentModel:"connect_direct_charge_v1"
+    },200);
   }catch(error){
     console.error("FiiViu marketplace payment routing failed",error);
     return json({error:error?.message||"Marketplace payment routing failed"},500);
   }
 }
+
+async function ensureDirectChargeProviderRegistry(env){
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_provider_merchants (
+    provider_ref TEXT PRIMARY KEY,
+    stripe_account_id TEXT NOT NULL UNIQUE,
+    stripe_api_version TEXT NOT NULL DEFAULT 'v2',
+    onboarding_status TEXT NOT NULL DEFAULT 'pending',
+    card_payments_enabled INTEGER NOT NULL DEFAULT 0,
+    requirements_json TEXT NOT NULL DEFAULT '{}',
+    last_synced_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+}
+
 function normalizeMarketplaceBookingTime(value){
   const raw=String(value||"").trim();
   const exact=raw.match(/^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/);
