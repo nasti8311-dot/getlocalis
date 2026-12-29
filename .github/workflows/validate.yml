@@ -34,5 +34,7 @@ jobs:
         run: node --test tests/marketplace-financials.test.js
       - name: Run Stripe Accounts v2 regression tests
         run: node --test tests/stripe-connect-v2.test.js
+      - name: Run isolated Connect demo simulator tests
+        run: node --test tests/demo-connect-simulator.test.js
       - name: Validate Wrangler configuration and worker bundle
         run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-dry-run
