@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS marketplace_direct_charge_bookings (
   payment_status TEXT NOT NULL DEFAULT 'pending'
     CHECK (payment_status IN ('pending','paid','partially_refunded','refunded','disputed','failed')),
   partner_transfer_status TEXT NOT NULL DEFAULT 'not_required'
-    CHECK (partner_transfer_status IN ('not_required','pending','transferred','reversal_pending','reversed','failed','reconciliation_required')),
+    CHECK (partner_transfer_status IN ('not_required','pending','pending_completion','transferred','reversal_pending','reversed','failed','reconciliation_required')),
   payment_model TEXT NOT NULL DEFAULT 'connect_direct_charge_v1',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
