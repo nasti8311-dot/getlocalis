@@ -1,5 +1,6 @@
 import legacyWorker from "./worker.js";
 import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent, isStripeCheckoutExecutionAllowed } from "./stripe-connect-v2.js";
+import { createMarketplaceMerchantAccount, marketplaceMerchantStatus, retrieveMarketplaceMerchantAccount } from "./stripe-connect-v2-direct-charge.js";
 import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
 // FiiViu deployment sync: EmailJS private-key sender
 
@@ -161,6 +162,8 @@ export default {
     if (url.pathname === "/api/provider/complete-booking") return handleProviderCompleteBooking(request, env);
     if (url.pathname === "/api/provider/connect-status") return handleProviderConnectStatus(request, env);
     if (url.pathname === "/api/provider/connect-onboarding") return handleProviderConnectOnboarding(request, env);
+    if (url.pathname === "/api/provider/direct-charge-onboarding") return handleProviderDirectChargeOnboarding(request, env);
+    if (url.pathname === "/api/provider/direct-charge-status") return handleProviderDirectChargeStatus(request, env);
 
 
     if (url.pathname === "/api/admin/provider-payout") {
@@ -4714,4 +4717,75 @@ async function sendProviderPushNotification(env,booking) {
       }
     }
   }catch(error){console.error("FiiViu provider push notification failed",error?.message||error);}
+}
+
+
+async function ensureMarketplaceProviderMerchantsTable(env){
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_provider_merchants (
+    provider_ref TEXT PRIMARY KEY,
+    stripe_account_id TEXT NOT NULL UNIQUE,
+    stripe_api_version TEXT NOT NULL DEFAULT 'v2',
+    onboarding_status TEXT NOT NULL DEFAULT 'pending' CHECK (onboarding_status IN ('pending','verified','restricted')),
+    card_payments_enabled INTEGER NOT NULL DEFAULT 0 CHECK (card_payments_enabled IN (0,1)),
+    requirements_json TEXT NOT NULL DEFAULT '{}',
+    last_synced_at TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`).run();
+}
+
+async function handleProviderDirectChargeOnboarding(request,env){
+  if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
+  if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503);
+  if(!isStripeModeConsistent(env))return json({error:"Connect onboarding Stripe mode does not match STRIPE_MODE."},503);
+  const providerRef=await providerRefFromSession(request,env);
+  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
+  try{
+    await ensureProvidersTable(env);
+    await ensureMarketplaceProviderMerchantsTable(env);
+    const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,active FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
+    if(!provider)return json({error:"Provider not found."},404);
+    let merchant=await env.DB.prepare("SELECT stripe_account_id FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
+    let accountId=String(merchant?.stripe_account_id||"").trim();
+    if(!/^acct_[A-Za-z0-9]+$/.test(accountId)){
+      const account=await createMarketplaceMerchantAccount(env,{
+        providerRef,displayName:provider.name,email:provider.contact_email,businessType:"company"
+      });
+      accountId=String(account.id||"");
+      if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe did not return a valid Merchant account ID.");
+      await env.DB.prepare(`INSERT INTO marketplace_provider_merchants(provider_ref,stripe_account_id,onboarding_status,card_payments_enabled,requirements_json)
+        VALUES(?,?,'pending',0,?) ON CONFLICT(provider_ref) DO UPDATE SET
+        stripe_account_id=excluded.stripe_account_id,onboarding_status='pending',card_payments_enabled=0,
+        requirements_json=excluded.requirements_json,updated_at=CURRENT_TIMESTAMP`)
+        .bind(providerRef,accountId,JSON.stringify(account.requirements||{})).run();
+    }
+    const base=String(env.PUBLIC_APP_URL||"https://fiiviu.ro").replace(/\/$/,"");
+    const link=await createMarketplaceRecipientAccountLink(env,accountId,base+"/provider.html?direct_connect=refresh",base+"/provider.html?direct_connect=return");
+    return json({success:true,url:link.url,expires_at:link.expires_at,account_id:accountId,account_role:"merchant"},200);
+  }catch(error){
+    console.error("FiiViu provider Merchant onboarding failed",error);
+    return json({error:error?.message||"Merchant onboarding failed.",stripe_error_code:error?.code||undefined},error?.status===400?400:500);
+  }
+}
+
+async function handleProviderDirectChargeStatus(request,env){
+  if(request.method!=="GET")return json({error:"Method Not Allowed"},405);
+  if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503);
+  if(!isStripeModeConsistent(env))return json({error:"Connect status Stripe mode does not match STRIPE_MODE."},503);
+  const providerRef=await providerRefFromSession(request,env);
+  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
+  try{
+    await ensureMarketplaceProviderMerchantsTable(env);
+    const row=await env.DB.prepare("SELECT stripe_account_id FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
+    const accountId=String(row?.stripe_account_id||"").trim();
+    if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started",account_role:"merchant"},200);
+    const account=await retrieveMarketplaceMerchantAccount(env,accountId);
+    const state=marketplaceMerchantStatus(account);
+    await env.DB.prepare("UPDATE marketplace_provider_merchants SET onboarding_status=?,card_payments_enabled=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider_ref=? AND stripe_account_id=?")
+      .bind(state.status,state.cardPaymentsActive?1:0,JSON.stringify(state.requirements||{}),providerRef,accountId).run();
+    return json({connected:true,account_id:accountId,account_role:"merchant",onboarding_status:state.status,card_payments_enabled:state.cardPaymentsActive,charges_enabled:state.cardPaymentsActive,requirements:state.requirements||{}},200);
+  }catch(error){
+    console.error("FiiViu provider Merchant status failed",error);
+    return json({error:error?.message||"Merchant status lookup failed."},500);
+  }
 }
