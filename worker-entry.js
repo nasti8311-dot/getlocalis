@@ -2883,7 +2883,7 @@ async function sendResendConfirmation(env, booking) {
   const onlineFee = (Number(booking.fiiviu_fee_cents || booking.amount_cents || 0) / 100).toFixed(2) + " " + currency;
   const providerDue = (Number(booking.provider_due_cents || 0) / 100).toFixed(2) + " " + currency;
   const directPayment = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
-  const fullValueConnectPayment = String(booking.payment_model || "") === "connect_separate_charges_transfers_v1";
+  const fullValueConnectPayment = ["connect_separate_charges_transfers_v1", "connect_direct_charge_v1"].includes(String(booking.payment_model || ""));
   const bookingId = String(booking.booking_id || "");
   const provider = String(booking.provider_name || "FiiViu");
   const meetingPoint = String(localizedOffer?.meetingPoint || booking.meeting_point_name || "");
@@ -3044,7 +3044,7 @@ async function sendEmailJsConfirmation(
 
   const mapLink = makeMeetingMapLink(booking);
   const directPaymentModel = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
-  const fullValueConnectPayment = String(booking.payment_model || "") === "connect_separate_charges_transfers_v1";
+  const fullValueConnectPayment = ["connect_separate_charges_transfers_v1", "connect_direct_charge_v1"].includes(String(booking.payment_model || ""));
   const onSitePaymentMethods = directPaymentModel
     ? await getCustomerOnSitePaymentMethods(env, booking, language) : "";
   const bookingTotal = (Number(booking.total_amount_cents || booking.amount_cents || 0) / 100).toFixed(2) + " " + String(booking.currency || "eur").toUpperCase();
