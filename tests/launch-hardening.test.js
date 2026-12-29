@@ -470,6 +470,30 @@ test("Direct Charge affiliate commissions wait for provider completion and appea
   assert.match(providerPage,/Confirmă activitatea/);
 });
 
+test("customer booking and cancellation pages distinguish full Direct Charge from legacy 20/80", () => {
+  const booking=read("booking.html");
+  const cancel=read("cancel.html");
+  const worker=read("worker-entry.js");
+  assert.match(booking,/connect_direct_charge_v1/);
+  assert.match(booking,/Paid online in full/);
+  assert.match(cancel,/directCharge=d\.payment_model==='connect_direct_charge_v1'/);
+  assert.match(cancel,/full amount paid online/);
+  assert.match(cancel,/manual_review_required/);
+  assert.match(cancel,/manualReview/);
+  assert.match(worker,/manual_review_required: directChargePaymentModel/);
+  assert.match(worker,/The free 24-hour cancellation window has expired/);
+});
+
+test("provider offer editor presents full online payment and no on-site balance", () => {
+  const provider=read("provider.html");
+  assert.match(provider,/Clientul plătește 100% din preț online la rezervare/);
+  assert.match(provider,/Plătit online \(100%\)/);
+  assert.match(provider,/expDepositPreview').textContent=fmt\(total\)/);
+  assert.match(provider,/expRestPreview').textContent=fmt\(0\)/);
+  assert.doesNotMatch(provider,/Avansul de 20% se achită online/);
+  assert.doesNotMatch(provider,/Rest de plată la fața locului \(80%\)/);
+});
+
 test("legacy direct 20/80 bookings retain their historical model", () => {
   const worker = read("worker-entry.js");
   const webhook = read("stripe-webhook.js");
