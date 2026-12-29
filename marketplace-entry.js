@@ -636,11 +636,13 @@ async function handleMarketplaceWebhook(request,env,ctx){
     const metadata=paymentIntent.metadata||{};
     const directPaymentModel=String(metadata.payment_model||"")==="fiiviu_fee_20_direct_80";
     const fullValueConnectPayment=String(metadata.payment_model||"")==="connect_separate_charges_transfers_v1";
+    const providerDirectCharge=String(metadata.payment_model||"")==="connect_direct_charge_v1";
     const provider=String(metadata.provider_connect_account_id||"").trim();
     const validProviderConnectAccount=/^acct_[A-Za-z0-9]+$/.test(provider);
+    const directChargeAccountMatches=providerDirectCharge&&validProviderConnectAccount&&String(event.account||"")===provider;
     const validFiiViuCheckout=String(metadata.fiiviu_checkout||"")==="1" &&
       String(metadata.booking_id||"").startsWith("FV-") &&
-      (directPaymentModel||(fullValueConnectPayment&&validProviderConnectAccount));
+      (directPaymentModel||(fullValueConnectPayment&&validProviderConnectAccount)||directChargeAccountMatches);
     if(!validFiiViuCheckout){
       return json({error:"Payment succeeded without a valid FiiViu marketplace checkout"},400);
     }
