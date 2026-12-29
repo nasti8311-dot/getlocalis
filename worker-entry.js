@@ -1,6 +1,7 @@
 import legacyWorker from "./worker.js";
 import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent, isStripeCheckoutExecutionAllowed } from "./stripe-connect-v2.js";
 import { createMarketplaceMerchantAccount, marketplaceMerchantStatus, retrieveMarketplaceMerchantAccount } from "./stripe-connect-v2-direct-charge.js";
+import { retrieveProviderDirectChargePaymentIntent, refundProviderDirectChargePaymentIntent } from "./stripe-connect-direct-payments.js";
 import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
 // FiiViu deployment sync: EmailJS private-key sender
 
@@ -1204,6 +1205,9 @@ async function handleCancellation(request, env) {
 
     const paymentModel=String(booking.payment_model||"legacy_connect");
     const directPaymentModel=["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1"].includes(paymentModel);
+    if (paymentModel==="connect_direct_charge_v1" && !cancellation.allowed) {
+      return json({error:"Diese Stornierung liegt außerhalb der kostenlosen 24-Stunden-Frist und muss manuell geprüft werden.",manual_review_required:true,cancellation_deadline:cancellation.deadline},409,corsHeaders);
+    }
     if (!cancellation.canCancel || (!cancellation.allowed && !directPaymentModel)) {
       return json(
         {
@@ -1234,7 +1238,9 @@ async function handleCancellation(request, env) {
 
     try {
       const refund = cancellation.allowed
-        ? await stripeRefundPaymentIntent(env, booking.payment_intent_id, token)
+        ? (paymentModel==="connect_direct_charge_v1"
+          ? await refundProviderDirectChargePaymentIntent(env,{providerAccountId:String(booking.provider_connect_account_id||""),paymentIntentId:booking.payment_intent_id,idempotencyKey:token})
+          : await stripeRefundPaymentIntent(env, booking.payment_intent_id, token))
         : null;
 
       await env.DB
@@ -1776,12 +1782,11 @@ export async function finalizePaidBooking(
   try {
     await ensureBookingColumns(env);
 
-    const pi = await stripeGet(
-      env,
-      `/v1/payment_intents/${encodeURIComponent(
-        paymentIntent.id
-      )}?expand[]=payment_method`
-    );
+    const paymentModelHint=String(paymentIntent?.metadata?.payment_model||"");
+    const metadataHint=paymentIntent?.metadata||{};
+    const pi = paymentModelHint==="connect_direct_charge_v1"
+      ? await retrieveProviderDirectChargePaymentIntent(env,String(metadataHint.provider_connect_account_id||""),paymentIntent.id)
+      : await stripeGet(env,`/v1/payment_intents/${encodeURIComponent(paymentIntent.id)}?expand[]=payment_method`);
 
     const metadata = pi.metadata || {};
 
@@ -1841,6 +1846,19 @@ export async function finalizePaidBooking(
           !Number.isSafeInteger(partnerDueCents) || fiiviuFeeCents + providerDueCents + partnerDueCents !== totalAmountCents ||
           !/^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || ""))) {
         throw new Error("PaymentIntent metadata has an invalid Connect marketplace allocation");
+      }
+    }
+    if (paymentModel === "connect_direct_charge_v1") {
+      const partnerDueCents = Number(metadata.partner_due_cents || 0);
+      const applicationFeeCents = Number(metadata.application_fee_cents || 0);
+      if (!Number.isSafeInteger(totalAmountCents) || totalAmountCents !== amountCents ||
+          !Number.isSafeInteger(fiiviuFeeCents) || !Number.isSafeInteger(providerDueCents) ||
+          !Number.isSafeInteger(partnerDueCents) || !Number.isSafeInteger(applicationFeeCents) ||
+          providerDueCents + applicationFeeCents !== totalAmountCents ||
+          fiiviuFeeCents + partnerDueCents !== applicationFeeCents ||
+          Number(pi.application_fee_amount || 0) !== applicationFeeCents ||
+          !/^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || ""))) {
+        throw new Error("PaymentIntent metadata has an invalid direct-charge marketplace allocation");
       }
     }
 
@@ -2061,7 +2079,7 @@ export async function finalizePaidBooking(
       booking.proof_token = proofToken;
     }
 
-    if (String(booking.payment_model || "legacy_connect") !== "fiiviu_fee_20_direct_80") {
+    if (!["fiiviu_fee_20_direct_80","connect_direct_charge_v1"].includes(String(booking.payment_model || "legacy_connect"))) {
       await recordBookingSettlement(env, booking);
     }
 
