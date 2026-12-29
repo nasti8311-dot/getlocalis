@@ -650,14 +650,7 @@ function normalizeAvailableTimes(value){
   return raw.split(",").map(v=>v.trim()).filter(Boolean);
 }
 function toBucharestDate(dateValue,timeValue){
-  const date=String(dateValue||"").trim(), time=String(timeValue||"").trim();
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return null;
-  const [y,m,d]=date.split("-").map(Number),[hh,mm]=time.split(":").map(Number);
-  const guess=Date.UTC(y,m-1,d,hh,mm);
-  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date(guess));
-  const v=Object.fromEntries(parts.map(p=>[p.type,p.value]));
-  const offset=Date.UTC(Number(v.year),Number(v.month)-1,Number(v.day),Number(v.hour),Number(v.minute),Number(v.second))-guess;
-  return new Date(guess-offset);
+  return bucharestLocalDateTimeToUtc(dateValue,timeValue);
 }
 async function handleMarketplaceWebhook(request,env,ctx){
   let body,event;
