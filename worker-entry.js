@@ -2366,7 +2366,7 @@ async function sendProviderBookingNotification(env, booking) {
   const meetingPoint = String(romanianOffer?.meetingPoint || booking.meeting_point_name || "").trim();
   const instructions = String(romanianOffer?.instructions || booking.meeting_instructions || "").trim();
   const directPayment = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
-  const fullValueConnectPayment = String(booking.payment_model || "") === "connect_separate_charges_transfers_v1";
+  const fullValueConnectPayment = ["connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(String(booking.payment_model || ""));
   const subject = "Neue Buchung erhalten! – " + experience;
   const html = renderFiiViuBookingEmail({
     eyebrow: "Notificare pentru organizator",
@@ -3083,7 +3083,11 @@ async function sendEmailJsConfirmation(
     mail_address_label: language === "de" ? "Adresse" : language === "ro" ? "Adresă" : "Address",
     mail_arrival_label: language === "de" ? "Bitte " + arrival + " Minuten vorher treffen" : language === "ro" ? "Te rugăm să ajungi cu " + arrival + " minute înainte" : "Please arrive " + arrival + " minutes before the start",
     mail_cancel_label: language === "de" ? "Buchung stornieren" : language === "ro" ? "Anulează rezervarea" : "Cancel booking",
-    mail_cancel_policy: language === "de" ? "Erstattung der Onlinegebühr bei Stornierung mindestens " + cancellationHours + " Stunden vorher; Anbieter-Stornierung wird vollständig erstattet." : language === "ro" ? "Taxa online se rambursează la anularea cu cel puțin " + cancellationHours + " ore înainte; anularea operatorului este rambursată integral." : "The online fee is refunded for cancellations at least " + cancellationHours + " hours ahead; provider cancellations are fully refunded.",
+    mail_cancel_policy: String(booking.payment_model||"")==="connect_direct_charge_v1"
+      ? (language === "de" ? "Der vollständig online bezahlte Betrag wird bei Stornierung mindestens " + cancellationHours + " Stunden vor Beginn vollständig erstattet. Spätere Stornierungen werden manuell geprüft; es erfolgt keine automatische Erstattung."
+        : language === "ro" ? "Suma plătită integral online este rambursată complet dacă rezervarea este anulată cu cel puțin " + cancellationHours + " ore înainte. Anulările ulterioare sunt verificate manual; nu se acordă automat o rambursare."
+        : "The full amount paid online is refunded when cancelled at least " + cancellationHours + " hours before the experience. Later cancellations require manual review and are not automatically refunded.")
+      : language === "de" ? "Erstattung der Onlinegebühr bei Stornierung mindestens " + cancellationHours + " Stunden vorher; Anbieter-Stornierung wird vollständig erstattet." : language === "ro" ? "Taxa online se rambursează la anularea cu cel puțin " + cancellationHours + " ore înainte; anularea operatorului este rambursată integral." : "The online fee is refunded for cancellations at least " + cancellationHours + " hours ahead; provider cancellations are fully refunded.",
     mail_provider_label: language === "de" ? "Angeboten von" : language === "ro" ? "Oferit de" : "Provided by",
     provider_label: language === "de" ? "Angeboten von" : language === "ro" ? "Oferit de" : "Provided by",
     mail_provider_text: language === "de" ? "Dieses Erlebnis wird von " + provider + " durchgeführt." : language === "ro" ? "Această experiență este organizată de " + provider + "." : "This experience is operated by " + provider + ".",
