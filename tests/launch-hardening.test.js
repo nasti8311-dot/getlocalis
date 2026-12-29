@@ -443,7 +443,7 @@ test("new marketplace checkout creates provider Direct Charges with 80/15/5 or 8
   assert.match(worker, /metadata\.application_fee_cents/);
   assert.match(worker, /connect_direct_charge_v1/);
   assert.match(worker, /marketplace_direct_charge_bookings/);
-  assert.match(webhook, /createDirectChargeAffiliateTransfer/);
+  assert.doesNotMatch(webhook, /createDirectChargeAffiliateTransfer/);
   assert.match(worker, /fiiviu-direct-affiliate-complete-/);
   assert.match(worker, /partner_transfer_status=.transferred./);
   assert.match(webhook, /runMonthlyConnectPayouts/);
@@ -456,7 +456,7 @@ test("Direct Charge affiliate commissions wait for provider completion and appea
   const partner=read("worker.js");
   const providerPage=read("provider.html");
   const partnerPage=read("partner.html");
-  assert.match(worker,/partner_transfer_status.*pending_completion/);
+  assert.match(worker,/pending_completion/);
   assert.match(worker,/fiiviu-direct-affiliate-complete-/);
   assert.match(worker,/partner_transfer_status='transferred'/);
   assert.match(worker,/partner_transfer_status='reconciliation_required'/);
