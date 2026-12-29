@@ -481,7 +481,7 @@ test("customer booking and cancellation pages distinguish full Direct Charge fro
   assert.match(cancel,/manual_review_required/);
   assert.match(cancel,/manualReview/);
   assert.match(worker,/manual_review_required: directChargePaymentModel/);
-  assert.match(worker,/The free 24-hour cancellation window has expired/);
+  assert.match(cancel,/The free 24-hour cancellation window has expired/);
 });
 
 test("provider offer editor presents full online payment and no on-site balance", () => {
