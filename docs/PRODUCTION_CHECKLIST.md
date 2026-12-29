@@ -18,6 +18,7 @@ Keep these server-side only:
 
 - `STRIPE_SECRET_KEY`
 - `STRIPE_WEBHOOK_SECRET`
+- `STRIPE_CONNECT_V2_WEBHOOK_SECRET` (separate signing secret for the Accounts v2 connected-account endpoint)
 - `ADMIN_PAYOUT_KEY`
 - `EMAILJS_PRIVATE_KEY`
 - `RESEND_API_KEY` (fallback)
@@ -28,11 +29,21 @@ The production deploy must fail closed if the GitHub Actions secret `STRIPE_WEBH
 
 The public Stripe.js key belongs in the customer frontend and must match the same Stripe account and mode as `STRIPE_SECRET_KEY`.
 
+Required non-secret Worker variables:
+
+- `STRIPE_MODE=test` for sandbox, or `STRIPE_MODE=live` for production. It must match the secret-key prefix; otherwise Connect onboarding, checkout and payout operations fail closed.
+- `STRIPE_LIVE_CHECKOUT_ENABLED=false` by default. Set to `true` only after company registration, Stripe live verification, webhook verification and explicit launch approval.
+- `STRIPE_CONNECT_PAYOUTS_ENABLED=false` by default. Set to `true` only after provider/partner live Connect verification and an approved live settlement rehearsal. It gates live transfers and refund reversals independently of checkout.
+
+Use separate test/live Stripe API keys and webhook signing secrets. Never reuse a test webhook secret for live events.
+
 ## 3. Stripe mode boundary
 
 Before go-live, use Stripe **test/sandbox mode** for all launch verification.
 
-The current production configuration has deliberately remained in Stripe sandbox mode. Do not switch to live mode until the authorized operator has completed the final live-account configuration and explicitly approved the change.
+The preview Worker is configured for Stripe sandbox mode. Do not switch production to live mode until the authorized operator has completed the final live-account configuration and explicitly approved the change.
+
+The live gates are intentionally separate: checkout requires `STRIPE_MODE=live`, `STRIPE_LIVE_CHECKOUT_ENABLED=true` and `STRIPE_CONNECT_PAYOUTS_ENABLED=true` together, so payments cannot be accepted while marketplace transfers are disabled. Connect transfers and refund reversals are also independently gated by `STRIPE_CONNECT_PAYOUTS_ENABLED=true`. Live Accounts v2 onboarding/status webhooks may synchronize before the payout switch is enabled, but only when the key, `STRIPE_MODE`, event `livemode`, and live webhook signing secret all match.
 
 Never use or modify existing test settlements as part of verification.
 
@@ -79,11 +90,14 @@ No legacy `PROVIDER_ADMIN_KEY`, `PROVIDER_ACCOUNT_MAP_JSON`, or browser-supplied
 
 Settlement is scheduler-driven and ledger-backed.
 
-Current runtime split:
+Current full-value Connect checkout split:
 
-- provider: **82.5%**
-- partner commission when a valid partner reference exists: **5%**
-- FiiViu remainder: **12.5%**
+- provider: **80%**
+- partner commission with a valid partner reference: **5%**
+- FiiViu: **15%** with a partner, or **20%** without one.
+- Stripe processing fees are borne by FiiViu and deducted from the platform's retained share.
+
+Historical bookings keep the payment model and settlement rules recorded when they were created; do not recalculate them using the current split.
 
 The scheduler:
 
@@ -93,6 +107,8 @@ The scheduler:
 - skips sandbox rows that already have `settlement_test_transfer_id`;
 - uses Stripe idempotency keys for provider transfers;
 - fails closed without a valid provider Connect account;
+- requires `STRIPE_MODE` to match the configured key;
+- allows live transfers/refund reversals only when `STRIPE_CONNECT_PAYOUTS_ENABLED=true`;
 - does not perform live money movement while the configured Stripe key is sandbox/test.
 
 Do not manually replay, reset, migrate, or pay existing production test settlements during launch verification.
@@ -145,4 +161,4 @@ The following require an authorized operator in the external accounts:
 - final live Stripe account configuration;
 - final live payment test.
 
-Live Stripe activation is intentionally **not** part of the current launch-hardening changes.
+Live Stripe activation is intentionally **not** part of the current launch-hardening changes. The code only exposes explicit, separate live gates; no production secrets, variables, routes or Stripe settings are changed by this PR.

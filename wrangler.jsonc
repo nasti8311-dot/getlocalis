@@ -5,7 +5,8 @@
   "compatibility_date": "2026-09-14",
   "triggers": {
     "crons": [
-      "*/15 * * * *"
+      "*/15 * * * *",
+      "0 5 1 * *"
     ]
   },
   "assets": {
@@ -42,5 +43,25 @@
   },
   "vars": {
     "UNDER_CONSTRUCTION": "false"
+  },
+  "previews": {
+    "vars": {
+      "PUBLIC_APP_URL": "https://getlocalis-preview.nasti8311.workers.dev",
+      "STRIPE_MODE": "test",
+      "UNDER_CONSTRUCTION": "false"
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "getlocalis-connect-preview",
+        "database_id": "52aa2de4-6587-4ad5-a598-b4d8a6a1d5f0"
+      }
+    ],
+    "r2_buckets": [
+      {
+        "binding": "PROVIDER_IMAGES",
+        "bucket_name": "fiiviu-provider-images-preview"
+      }
+    ]
   }
 }

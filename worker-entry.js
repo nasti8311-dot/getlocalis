@@ -1,4 +1,5 @@
 import legacyWorker from "./worker.js";
+import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent, isStripeCheckoutExecutionAllowed } from "./stripe-connect-v2.js";
 import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
 // FiiViu deployment sync: EmailJS private-key sender
 
@@ -14,6 +15,22 @@ export { authenticateProviderSession, providerSessionFromRequest, getCancellatio
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    // One-booking email retry utility, restricted to the isolated test preview.
+    if (request.method === "GET" && url.pathname === "/preview-resend.html") {
+      const previewHost = "getlocalis-preview.nasti8311.workers.dev";
+      if (url.hostname !== previewHost || String(env.STRIPE_MODE || "") !== "test") {
+        return new Response("Not found", { status: 404 });
+      }
+      const assetUrl = new URL(url);
+      assetUrl.pathname = "/preview-resend.html";
+      const asset = await env.ASSETS.fetch(new Request(assetUrl.toString(), { headers: request.headers }));
+      return new Response(asset.body, { status: asset.status, headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff"
+      }});
+    }
 
     // Serve the affiliate registration page directly from the Pages asset binding.
     // It does not need the marketplace checkout bridge injected into ordinary HTML.
@@ -141,7 +158,9 @@ export default {
     if (url.pathname.startsWith("/media/provider/") && request.method === "GET") return handleProviderImageRead(request, env);
     if (url.pathname === "/api/provider/experiences") return handleProviderExperiences(request, env);
     if (url.pathname === "/api/provider/overview") return handleProviderOverview(request, env);
-    if (url.pathname === "/api/provider/connect-status" || url.pathname === "/api/provider/connect-onboarding") return json({ error: "Stripe Connect is not used for the FiiViu 20/80 payment model." }, 410);
+    if (url.pathname === "/api/provider/complete-booking") return handleProviderCompleteBooking(request, env);
+    if (url.pathname === "/api/provider/connect-status") return handleProviderConnectStatus(request, env);
+    if (url.pathname === "/api/provider/connect-onboarding") return handleProviderConnectOnboarding(request, env);
 
 
     if (url.pathname === "/api/admin/provider-payout") {
@@ -310,18 +329,16 @@ export default {
           return json({error:"Stripe secret not configured"},500);
         }
 
-        // FiiViu remains in Stripe test mode until company registration and a separate live-launch review.
-        // Fail closed if a live secret is configured by mistake.
-        if (!String(env.STRIPE_SECRET_KEY).startsWith("sk_test_")) {
-          console.error("FiiViu checkout blocked: only Stripe test-mode keys are allowed.");
-          return json({error:"FiiViu checkout is currently restricted to Stripe test mode."},503);
+        // Test checkout requires STRIPE_MODE=test. Live checkout additionally
+        // requires a separate explicit switch after company and Stripe verification.
+        if (!isStripeCheckoutExecutionAllowed(env)) {
+          console.error("FiiViu checkout blocked: Stripe mode mismatch or live checkout switch disabled.");
+          return json({error:"FiiViu checkout is disabled for the configured Stripe mode."},503);
         }
 
-        // This worker is called internally by marketplace-entry.js, which has
-        // already loaded the active experience/provider from D1 and calculated
-        // the exact total, 20% fee and 80% on-site balance. Validate that trusted
-        // server-to-server handoff; never accept a legacy/client-priced checkout.
-        if (String(data.paymentModel || "") !== "fiiviu_fee_20_direct_80") {
+        // This internal route accepts only the new full-value Connect checkout.
+        // The platform is the charge owner; provider/partner transfers happen later.
+        if (String(data.paymentModel || "") !== "connect_separate_charges_transfers_v1") {
           return json({error:"Unsupported payment model"},400);
         }
         const amount = Number(data.amount);
@@ -329,16 +346,18 @@ export default {
         const totalAmountCents = Number(data.totalAmountCents);
         const fiiviuFeeCents = Number(data.fiiviuFeeCents);
         const providerDueCents = Number(data.providerDueCents);
+        const partnerDueCents = Number(data.partnerDueCents || 0);
         const guests = Number(data.guests || 1);
         if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(totalAmountCents) ||
             !Number.isSafeInteger(fiiviuFeeCents) || !Number.isSafeInteger(providerDueCents) ||
-            amount < 50 || totalAmountCents < 250 || amount !== fiiviuFeeCents ||
-            totalAmountCents !== fiiviuFeeCents + providerDueCents ||
+            !Number.isSafeInteger(partnerDueCents) || amount !== totalAmountCents ||
+            amount < 50 || totalAmountCents !== fiiviuFeeCents + providerDueCents + partnerDueCents ||
             !Number.isSafeInteger(guests) || guests < 1 || guests > 50 ||
             !["eur","ron","usd","gbp"].includes(currency) ||
             !/^FV-[A-F0-9]{12}$/.test(String(data.bookingId || "")) ||
             !String(data.providerRef || "").trim() ||
-            !String(data.experienceId || "").trim()) {
+            !String(data.experienceId || "").trim() ||
+            !/^acct_[A-Za-z0-9]+$/.test(String(data.providerConnectAccountId || ""))) {
           return json({error:"Invalid server-calculated marketplace payment"},400);
         }
         if (!Number.isInteger(amount) || amount < 50) {
@@ -349,10 +368,11 @@ export default {
         params.set("amount",String(amount));
         params.set("currency",currency);
         params.set("metadata[fiiviu_checkout]","1");
-        params.set("metadata[payment_model]","fiiviu_fee_20_direct_80");
+        params.set("metadata[payment_model]","connect_separate_charges_transfers_v1");
         params.set("metadata[total_amount_cents]",String(totalAmountCents));
         params.set("metadata[fiiviu_fee_cents]",String(fiiviuFeeCents));
         params.set("metadata[provider_due_cents]",String(providerDueCents));
+        params.set("metadata[partner_due_cents]",String(partnerDueCents));
         params.set("metadata[provider_ref]",String(data.providerRef||""));
         params.set("metadata[booking_id]",String(data.bookingId||""));
         params.set("metadata[tour_name]",String(data.tourName||data.experienceName||""));
@@ -381,6 +401,9 @@ export default {
         // Persist the verified ref in Stripe metadata so webhook settlement can
         // calculate and retain the partner commission.
         params.set("metadata[partner_ref]",String(data.partnerRef||""));
+        // Snapshot an already-linked partner account so later account changes
+        // cannot redirect an existing booking's commission.
+        params.set("metadata[partner_connect_account_id]",String(data.partnerConnectAccountId||""));
         params.set("automatic_payment_methods[enabled]","true");
 
         const stripeResponse=await fetch("https://api.stripe.com/v1/payment_intents",{
@@ -396,16 +419,17 @@ export default {
         const response=json({
           clientSecret:stripeData.client_secret,
           paymentIntentId:stripeData.id,
-          partnerRef:""
+          bookingId:String(data.bookingId),
+          partnerRef:String(data.partnerRef||"")
         },200);
 
         return response;
-      } catch (_) {
-        return legacyWorker.fetch(
-          new Request(request, { body }),
-          env,
-          ctx
-        );
+      } catch (error) {
+        // Never fall back to the legacy 20/80 checkout after a Connect checkout
+        // error. A fallback could create a second PaymentIntent under a different
+        // payment model when the original Stripe request timed out ambiguously.
+        console.error("FiiViu Connect PaymentIntent creation failed", error);
+        return json({error:"Stripe payment could not be created. Please retry checkout."},502);
       }
     }
 
@@ -1175,7 +1199,8 @@ async function handleCancellation(request, env) {
 
     const cancellation = getCancellationState(booking);
 
-    const directPaymentModel = String(booking.payment_model || "legacy_connect") === "fiiviu_fee_20_direct_80";
+    const paymentModel=String(booking.payment_model||"legacy_connect");
+    const directPaymentModel=["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1"].includes(paymentModel);
     if (!cancellation.canCancel || (!cancellation.allowed && !directPaymentModel)) {
       return json(
         {
@@ -1189,7 +1214,7 @@ async function handleCancellation(request, env) {
 
     const lock = await env.DB
       .prepare(
-        "UPDATE bookings SET status='cancellation_processing', updated_at=CURRENT_TIMESTAMP WHERE cancellation_token=? AND status='confirmed' AND payment_status='paid'"
+        "UPDATE bookings SET status='cancellation_processing', updated_at=CURRENT_TIMESTAMP WHERE cancellation_token=? AND status='confirmed' AND payment_status IN ('paid','partially_refunded')"
       )
       .bind(token)
       .run();
@@ -1213,9 +1238,12 @@ async function handleCancellation(request, env) {
         .prepare(
           "UPDATE bookings SET status='cancelled', payment_status=?, cancelled_at=CURRENT_TIMESTAMP, cancellation_refund_id=?, cancellation_reason='customer', updated_at=CURRENT_TIMESTAMP WHERE cancellation_token=? AND status='cancellation_processing'"
         )
-        .bind(refund ? "refunded" : "paid", refund?.id || null, token)
+        .bind(refund ? "refunded" : (String(booking.payment_status||"")==="partially_refunded"?"partially_refunded":"paid"), refund?.id || null, token)
         .run();
 
+      if(paymentModel==="connect_separate_charges_transfers_v1"){
+        await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(booking.booking_id).run();
+      }
       const cancelledBooking = await env.DB
         .prepare("SELECT * FROM bookings WHERE cancellation_token=? LIMIT 1")
         .bind(token)
@@ -1233,8 +1261,12 @@ async function handleCancellation(request, env) {
           refunded: Boolean(refund),
           refund_id: refund?.id || null,
           message: refund
-            ? "Deine Buchung wurde storniert. Die Rückerstattung der Onlinegebühr wurde bei Stripe angestoßen."
-            : "Deine Buchung wurde storniert. Da die Stornierung weniger als 24 Stunden vor Beginn erfolgt, bleibt die Onlinegebühr bei FiiViu.",
+            ? (paymentModel==="connect_separate_charges_transfers_v1"
+              ? "Deine Buchung wurde storniert. Die Rückerstattung des vollständig online bezahlten Betrags wurde bei Stripe angestoßen."
+              : "Deine Buchung wurde storniert. Die Rückerstattung der Onlinegebühr wurde bei Stripe angestoßen.")
+            : (paymentModel==="connect_separate_charges_transfers_v1"
+              ? "Deine Buchung wurde storniert. Da die Stornierung weniger als 24 Stunden vor Beginn erfolgt, wird der online bezahlte Gesamtbetrag nicht automatisch erstattet."
+              : "Deine Buchung wurde storniert. Da die Stornierung weniger als 24 Stunden vor Beginn erfolgt, bleibt die Onlinegebühr bei FiiViu."),
           notifications: notificationStatus
         },
         200,
@@ -1291,17 +1323,18 @@ async function handleProviderCancellation(request, env) {
     if (String(booking.status || "") === "cancelled" && String(booking.cancellation_reason || "") === "provider") {
       return json({ success: true, status: "cancelled", refunded: true, refund_id: booking.cancellation_refund_id || null });
     }
-    if (String(booking.status || "") !== "confirmed" || String(booking.payment_status || "") !== "paid") {
+    if (String(booking.status || "") !== "confirmed" || !["paid","partially_refunded"].includes(String(booking.payment_status || ""))) {
       return json({ error: "Diese Buchung kann nicht mehr storniert werden." }, 409);
     }
-    const lock = await env.DB.prepare("UPDATE bookings SET status='cancellation_processing',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed' AND payment_status='paid'").bind(bookingId).run();
+    const lock = await env.DB.prepare("UPDATE bookings SET status='cancellation_processing',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed' AND payment_status IN ('paid','partially_refunded')").bind(bookingId).run();
     if (Number(lock.meta?.changes || 0) !== 1) return json({ error: "Die Stornierung wird bereits bearbeitet." }, 409);
     try {
       const refund = await stripeRefundPaymentIntent(env, booking.payment_intent_id, "provider-cancel-" + booking.booking_id);
       await env.DB.prepare("UPDATE bookings SET status='cancelled',payment_status='refunded',cancelled_at=CURRENT_TIMESTAMP,cancellation_refund_id=?,cancellation_reason='provider',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(refund.id, bookingId).run();
+      if(String(booking.payment_model||"")==="connect_separate_charges_transfers_v1")await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(bookingId).run();
       const cancelledBooking = await env.DB.prepare("SELECT * FROM bookings WHERE booking_id=? LIMIT 1").bind(bookingId).first();
       const notifications = await sendCancellationNotifications(env, cancelledBooking || { ...booking, status: "cancelled", payment_status: "refunded", cancellation_refund_id: refund.id });
-      return json({ success: true, status: "cancelled", refunded: true, refund_id: refund.id, message: "Anbieter-Stornierung: Die Onlinegebühr wurde vollständig zur Rückerstattung angewiesen.", notifications });
+      return json({ success: true, status: "cancelled", refunded: true, refund_id: refund.id, message: String(booking.payment_model||"")==="connect_separate_charges_transfers_v1" ? "Anbieter-Stornierung: Der vollständige online bezahlte Betrag wurde zur Rückerstattung angewiesen." : "Anbieter-Stornierung: Die Onlinegebühr wurde vollständig zur Rückerstattung angewiesen.", notifications });
     } catch (error) {
       await env.DB.prepare("UPDATE bookings SET status='confirmed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(bookingId).run();
       throw error;
@@ -1314,16 +1347,25 @@ async function handleProviderCancellation(request, env) {
 
 function buildCancellationView(booking) {
   const cancellation = getCancellationState(booking);
-  const directPaymentModel = String(booking.payment_model || "legacy_connect") === "fiiviu_fee_20_direct_80";
-  const policyText = directPaymentModel
+  const paymentModel=String(booking.payment_model||"legacy_connect");
+  const directPaymentModel=paymentModel==="fiiviu_fee_20_direct_80";
+  const fullValueConnectPayment=paymentModel==="connect_separate_charges_transfers_v1";
+  const fullOnlinePaymentModel=directPaymentModel||fullValueConnectPayment;
+  const policyText = fullValueConnectPayment
     ? cancellation.allowed
-      ? "Wenn du mindestens 24 Stunden vor Beginn stornierst, wird die online bezahlte Gebühr von 20 % vollständig erstattet. Bei späterer Stornierung bleibt sie bei FiiViu."
+      ? "Wenn du mindestens 24 Stunden vor Beginn stornierst, wird der online bezahlte Gesamtbetrag vollständig erstattet. Bei späterer Stornierung erfolgt keine automatische Erstattung."
       : cancellation.canCancel
-        ? "Du kannst noch stornieren, aber bei weniger als 24 Stunden vor Beginn wird die online bezahlte Gebühr von 20 % nicht erstattet."
+        ? "Du kannst noch stornieren, aber bei weniger als 24 Stunden vor Beginn erfolgt keine automatische Erstattung des online bezahlten Gesamtbetrags."
         : "Das Erlebnis hat bereits begonnen; eine Online-Stornierung ist nicht mehr möglich."
-    : cancellation.allowed
-      ? "Kostenlose Stornierung bis " + CANCELLATION_HOURS + " Stunden vor Beginn."
-      : "Die kostenlose Stornierungsfrist ist abgelaufen.";
+    : directPaymentModel
+      ? cancellation.allowed
+        ? "Wenn du mindestens 24 Stunden vor Beginn stornierst, wird die online bezahlte Gebühr von 20 % vollständig erstattet. Bei späterer Stornierung bleibt sie bei FiiViu."
+        : cancellation.canCancel
+          ? "Du kannst noch stornieren, aber bei weniger als 24 Stunden vor Beginn wird die online bezahlte Gebühr von 20 % nicht erstattet."
+          : "Das Erlebnis hat bereits begonnen; eine Online-Stornierung ist nicht mehr möglich."
+      : cancellation.allowed
+        ? "Kostenlose Stornierung bis " + CANCELLATION_HOURS + " Stunden vor Beginn."
+        : "Die kostenlose Stornierungsfrist ist abgelaufen.";
 
   return {
     booking_id: booking.booking_id,
@@ -1333,12 +1375,12 @@ function buildCancellationView(booking) {
     booking_time: booking.booking_time || "",
     guests: Number(booking.guests || 1),
     total_price: Number(booking.total_amount_cents || booking.amount_cents || 0) / 100 + " " + String(booking.currency || "eur").toUpperCase(),
-    paid_online: Number(booking.fiiviu_fee_cents || booking.amount_cents || 0) / 100 + " " + String(booking.currency || "eur").toUpperCase(),
-    due_to_provider: Number(booking.provider_due_cents || 0) / 100 + " " + String(booking.currency || "eur").toUpperCase(),
+    paid_online: Number(fullValueConnectPayment ? booking.amount_cents : (booking.fiiviu_fee_cents || booking.amount_cents || 0)) / 100 + " " + String(booking.currency || "eur").toUpperCase(),
+    due_to_provider: Number(fullValueConnectPayment ? 0 : (booking.provider_due_cents || 0)) / 100 + " " + String(booking.currency || "eur").toUpperCase(),
     payment_model: String(booking.payment_model || "legacy_connect"),
     status: booking.status,
     allowed: cancellation.allowed,
-    can_cancel: directPaymentModel ? cancellation.canCancel : cancellation.allowed,
+    can_cancel: fullOnlinePaymentModel ? cancellation.canCancel : cancellation.allowed,
     cancellation_deadline: cancellation.deadline,
     cancellation_hours: CANCELLATION_HOURS,
     policy_text: policyText
@@ -1787,7 +1829,16 @@ export async function finalizePaidBooking(
     if (paymentModel === "fiiviu_fee_20_direct_80" &&
         (!Number.isSafeInteger(totalAmountCents) || totalAmountCents < amountCents ||
          fiiviuFeeCents !== amountCents || providerDueCents !== totalAmountCents - fiiviuFeeCents)) {
-      throw new Error("PaymentIntent metadata has an invalid FiiViu payment split");
+      throw new Error("PaymentIntent metadata has an invalid legacy FiiViu payment split");
+    }
+    if (paymentModel === "connect_separate_charges_transfers_v1") {
+      const partnerDueCents = Number(metadata.partner_due_cents || 0);
+      if (!Number.isSafeInteger(totalAmountCents) || totalAmountCents !== amountCents ||
+          !Number.isSafeInteger(fiiviuFeeCents) || !Number.isSafeInteger(providerDueCents) ||
+          !Number.isSafeInteger(partnerDueCents) || fiiviuFeeCents + providerDueCents + partnerDueCents !== totalAmountCents ||
+          !/^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || ""))) {
+        throw new Error("PaymentIntent metadata has an invalid Connect marketplace allocation");
+      }
     }
 
     const currency = String(
@@ -1899,8 +1950,8 @@ export async function finalizePaidBooking(
         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
         ON CONFLICT(payment_intent_id) DO UPDATE SET
           booking_id=excluded.booking_id,
-          status='confirmed',
-          payment_status='paid',
+          status=CASE WHEN bookings.status IN ('cancelled','canceled','completed') THEN bookings.status ELSE 'confirmed' END,
+          payment_status=CASE WHEN bookings.payment_status IN ('refunded','partially_refunded','disputed') THEN bookings.payment_status ELSE 'paid' END,
           customer_name=excluded.customer_name,
           customer_email=excluded.customer_email,
           customer_phone=excluded.customer_phone,
@@ -2232,6 +2283,7 @@ async function sendProviderBookingNotification(env, booking) {
   const meetingPoint = String(romanianOffer?.meetingPoint || booking.meeting_point_name || "").trim();
   const instructions = String(romanianOffer?.instructions || booking.meeting_instructions || "").trim();
   const directPayment = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
+  const fullValueConnectPayment = String(booking.payment_model || "") === "connect_separate_charges_transfers_v1";
   const subject = "Neue Buchung erhalten! – " + experience;
   const html = renderFiiViuBookingEmail({
     eyebrow: "Notificare pentru organizator",
@@ -2250,10 +2302,11 @@ async function sendProviderBookingNotification(env, booking) {
       {label:"Telefon",value:booking.customer_phone},
       {label:"Nachricht des Kunden",value:customerNote},
       ...(directPayment ? [{label:"Avans online (20%)",value:onlineFee},{label:"De încasat direct (80%)",value:providerDue},{label:"Metode de plată la fața locului",value:onSiteMethods}] : []),
+      ...(fullValueConnectPayment ? [{label:"Plată client",value:"Achitată integral online"},{label:"Partea furnizorului",value:providerDue+" (80%, plată lunară după confirmarea activității)"}] : []),
       {label:"Punct de întâlnire",value:meetingPoint},
       {label:"Adresă",value:[booking.meeting_address,booking.meeting_city,booking.meeting_country].filter(Boolean).join(", ")}
     ],
-    note: instructions || (directPayment ? "Restul de 80% se încasează direct de la client, conform condițiilor ofertei." : ""),
+    note: instructions || (directPayment ? "Restul de 80% se încasează direct de la client, conform condițiilor ofertei." : fullValueConnectPayment ? "Clientul a plătit integral online. Partea furnizorului se plătește lunar după confirmarea efectuării activității." : ""),
     footer: "Notificare automată de rezervare trimisă de FiiViu."
   });
   const text = [
@@ -2263,7 +2316,7 @@ async function sendProviderBookingNotification(env, booking) {
     "E-mail client: " + (booking.customer_email || ""), "Telefon: " + (booking.customer_phone || ""),
     customerNote ? "Mesaj de la client: " + customerNote : "",
     "Valoarea totală a rezervării: " + amount,
-    ...(directPayment ? ["Avans online (20%): " + onlineFee, "De încasat direct (80%): " + providerDue, "Metode de plată: " + onSiteMethods] : []),
+    ...(directPayment ? ["Avans online (20%): " + onlineFee, "De încasat direct (80%): " + providerDue, "Metode de plată: " + onSiteMethods] : fullValueConnectPayment ? ["Plată client: achitată integral online", "Partea furnizorului: " + providerDue + " (80%, plată lunară după confirmarea activității)"] : []),
     "Punct de întâlnire: " + meetingPoint,
     "Adresă: " + [booking.meeting_address,booking.meeting_city,booking.meeting_country].filter(Boolean).join(", "),
     instructions
@@ -2407,7 +2460,9 @@ async function sendCancellationNotifications(env, booking) {
     ? "Rambursarea a fost inițiată prin Stripe."
     : booking.cancellation_reason === "customer" && booking.payment_model === "fiiviu_fee_20_direct_80"
       ? "Taxa online de 20% nu a fost rambursată, deoarece anularea a avut loc cu mai puțin de 24 de ore înainte de începerea experienței."
-      : "Nu a fost inițiată nicio rambursare.";
+      : booking.cancellation_reason === "customer" && booking.payment_model === "connect_separate_charges_transfers_v1"
+        ? "Suma integrală plătită online nu a fost rambursată automat, deoarece anularea a avut loc cu mai puțin de 24 de ore înainte."
+        : "Nu a fost inițiată nicio rambursare.";
   const providerText = [
     "O rezervare la FiiViu a fost anulată.",
     "",
@@ -2443,7 +2498,7 @@ async function sendCancellationNotifications(env, booking) {
     (refundId ? "<p><strong>Rambursare Stripe:</strong> " + safe(refundId) + "</p>" : "") +
     (providerMeetingPoint ? "<p><strong>Punct de întâlnire:</strong> " + safe(providerMeetingPoint) + "</p>" : "") +
     (providerInstructions ? "<p><strong>Instrucțiuni:</strong> " + safe(providerInstructions) + "</p>" : "") +
-    "<p>Rezervarea este acum anulată în sistem, iar rambursarea a fost inițiată.</p>";
+    "<p>Rezervarea este acum anulată în sistem.</p><p>"+safe(providerRefundExplanation)+"</p>";
 
   const adminSubject = "Stornierung – " + experience + " – " + bookingId;
   const adminText = [
@@ -2730,6 +2785,7 @@ async function sendResendConfirmation(env, booking) {
   const onlineFee = (Number(booking.fiiviu_fee_cents || booking.amount_cents || 0) / 100).toFixed(2) + " " + currency;
   const providerDue = (Number(booking.provider_due_cents || 0) / 100).toFixed(2) + " " + currency;
   const directPayment = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
+  const fullValueConnectPayment = String(booking.payment_model || "") === "connect_separate_charges_transfers_v1";
   const bookingId = String(booking.booking_id || "");
   const provider = String(booking.provider_name || "FiiViu");
   const meetingPoint = String(localizedOffer?.meetingPoint || booking.meeting_point_name || "");
@@ -2748,21 +2804,24 @@ async function sendResendConfirmation(env, booking) {
   const copy = language === "de" ? {
     eyebrow:"Dein FiiViu-Erlebnis",title:"Deine Buchung ist bestätigt",greeting:"Hallo " + String(booking.customer_name || "") + ",",
     intro:"Vielen Dank für deine Buchung. Wir freuen uns, dass du dabei bist!",
-    date:"Datum",time:"Beginn",guests:"Personen",total:"Gesamtpreis",paymentSummary:"Deine Zahlung im Überblick",online:"Online bezahlt (20%)",due:"Vor Ort an Anbieter (80%)",
+    date:"Datum",time:"Beginn",guests:"Personen",total:"Gesamtpreis",paymentSummary:"Deine Zahlung im Überblick",online:"Online bezahlt (20%)",due:"Vor Ort an Anbieter (80%)",paidInFull:"Vollständig online bezahlt",
+    fullOnlinePolicy:"Du hast den Gesamtbetrag online bezahlt. Bei einer Stornierung mindestens " + cancellationHours + " Stunden vor Beginn wird der Gesamtbetrag erstattet. Bei einer späteren Stornierung erfolgt keine automatische Erstattung. Bei einer Stornierung durch den Anbieter wird der Gesamtbetrag vollständig erstattet.",
     paymentMethods:"Vor Ort möglich",id:"Buchungsnummer",provider:"Veranstalter",meeting:"Treffpunkt",address:"Adresse · Google Maps",
     cancel:"Buchung stornieren",policy:"Die Onlinegebühr wird bei einer Stornierung mindestens " + cancellationHours + " Stunden vor Beginn erstattet. Bei einer Stornierung durch den Anbieter wird sie vollständig erstattet.",
     note:"Die restlichen 80 % bezahlst du direkt beim Erlebnisanbieter vor Ort. Zahlungsmöglichkeiten: " + onSitePaymentMethods + "."
   } : language === "ro" ? {
     eyebrow:"Experiența ta FiiViu",title:"Rezervarea ta este confirmată",greeting:"Bună " + String(booking.customer_name || "") + ",",
     intro:"Îți mulțumim pentru rezervare. Ne bucurăm că vei participa!",
-    date:"Data",time:"Ora",guests:"Persoane",total:"Preț total",paymentSummary:"Detaliile plății",online:"Plătit online (20%)",due:"De plătit direct operatorului (80%)",
+    date:"Data",time:"Ora",guests:"Persoane",total:"Preț total",paymentSummary:"Detaliile plății",online:"Plătit online (20%)",due:"De plătit direct operatorului (80%)",paidInFull:"Plătit integral online",
+    fullOnlinePolicy:"Ai plătit integral online. Dacă anulezi cu cel puțin " + cancellationHours + " ore înainte, suma integrală va fi rambursată. Pentru anulările mai târzii nu se acordă automat rambursare. Dacă operatorul anulează, suma integrală va fi rambursată.",
     paymentMethods:"Metode de plată la fața locului",id:"Cod rezervare",provider:"Organizator",meeting:"Punct de întâlnire",address:"Adresă · Google Maps",
     cancel:"Anulează rezervarea",policy:"Taxa online se rambursează la anularea cu cel puțin " + cancellationHours + " ore înainte. În cazul anulării de către operator, aceasta se rambursează integral.",
     note:"Restul de 80% se achită direct organizatorului, la fața locului. Metode disponibile: " + onSitePaymentMethods + "."
   } : {
     eyebrow:"Your FiiViu experience",title:"Your booking is confirmed",greeting:"Hello " + String(booking.customer_name || "") + ",",
     intro:"Thank you for booking with us. We’re looking forward to having you!",
-    date:"Date",time:"Start time",guests:"Guests",total:"Total price",paymentSummary:"Your payment breakdown",online:"Paid online (20%)",due:"Pay the provider in person (80%)",
+    date:"Date",time:"Start time",guests:"Guests",total:"Total price",paymentSummary:"Your payment breakdown",online:"Paid online (20%)",due:"Pay the provider in person (80%)",paidInFull:"Paid online in full",
+    fullOnlinePolicy:"You paid the full amount online. If you cancel at least " + cancellationHours + " hours before the start, the full amount is refunded. Later cancellations are not automatically refunded. If the provider cancels, the full amount is refunded.",
     paymentMethods:"Payment methods on site",id:"Booking reference",provider:"Provider",meeting:"Meeting point",address:"Address · Google Maps",
     cancel:"Cancel booking",policy:"The online fee is refunded if you cancel at least " + cancellationHours + " hours before the start. If the provider cancels, it is refunded in full.",
     note:"The remaining 80% is paid directly to the experience provider in person. Available payment methods: " + onSitePaymentMethods + "."
@@ -2775,24 +2834,26 @@ async function sendResendConfirmation(env, booking) {
           {label:copy.online,value:onlineFee},
           {label:copy.due,value:providerDue,detail:copy.paymentMethods+": "+onSitePaymentMethods}
         ]}
-      : {label:copy.total,value:total},
+      : fullValueConnectPayment
+        ? {label:copy.paymentSummary,items:[{label:copy.paidInFull,value:total}]}
+        : {label:copy.total,value:total},
     rows:[
       {label:copy.total,value:total},{label:copy.date,value:bookingDate},{label:copy.time,value:bookingTime},
       {label:copy.guests,value:guests},{label:copy.id,value:bookingId},{label:copy.provider,value:provider},
       {label:copy.meeting,value:meetingPoint},{label:copy.address,value:address,url:mapLink}
     ],
-    note:(directPayment?copy.note+" ":"")+copy.policy,
+    note:(directPayment?copy.note+" ":fullValueConnectPayment?copy.paidInFull+". ":"")+(fullValueConnectPayment?copy.fullOnlinePolicy:copy.policy),
     actionUrl:cancellationUrl,actionLabel:copy.cancel,
     footer:"FiiViu – experiențe autentice. Această confirmare nu înlocuiește documentele fiscale emise de organizator."
   });
   const text = [
     copy.greeting,copy.title,experience,copy.total+": "+total,
-    ...(directPayment?[copy.online+": "+onlineFee,copy.due+": "+providerDue,copy.paymentMethods+": "+onSitePaymentMethods]:[]),
+    ...(directPayment?[copy.online+": "+onlineFee,copy.due+": "+providerDue,copy.paymentMethods+": "+onSitePaymentMethods]:fullValueConnectPayment?[copy.paidInFull+": "+total]:[]),
     copy.date+": "+bookingDate,copy.time+": "+bookingTime,copy.guests+": "+guests,
     copy.id+": "+bookingId,copy.provider+": "+provider,copy.meeting+": "+meetingPoint,
     copy.address+": "+address,mapLink?"Google Maps: "+mapLink:"",
     cancellationUrl?copy.cancel+": "+cancellationUrl:"",
-    directPayment?copy.note:"",copy.policy,"FiiViu"
+    directPayment?copy.note:"",fullValueConnectPayment?copy.fullOnlinePolicy:copy.policy,"FiiViu"
   ].filter(Boolean).join("\n");
 
   await sendResendEmailWithRetry(env,{
@@ -2885,12 +2946,15 @@ async function sendEmailJsConfirmation(
 
   const mapLink = makeMeetingMapLink(booking);
   const directPaymentModel = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
+  const fullValueConnectPayment = String(booking.payment_model || "") === "connect_separate_charges_transfers_v1";
   const onSitePaymentMethods = directPaymentModel
     ? await getCustomerOnSitePaymentMethods(env, booking, language) : "";
   const bookingTotal = (Number(booking.total_amount_cents || booking.amount_cents || 0) / 100).toFixed(2) + " " + String(booking.currency || "eur").toUpperCase();
   const onlineFee = (Number(booking.fiiviu_fee_cents || booking.amount_cents || 0) / 100).toFixed(2) + " " + String(booking.currency || "eur").toUpperCase();
   const providerDue = (Number(booking.provider_due_cents || 0) / 100).toFixed(2) + " " + String(booking.currency || "eur").toUpperCase();
-  const totalPriceDisplay = !directPaymentModel ? bookingTotal : language === "de"
+  const totalPriceDisplay = fullValueConnectPayment
+    ? bookingTotal + (language === "de" ? " (vollständig online bezahlt)" : language === "ro" ? " (plătit integral online)" : " (paid online in full)")
+    : !directPaymentModel ? bookingTotal : language === "de"
     ? bookingTotal + " (davon " + onlineFee + " online an FiiViu; " + providerDue + " vor Ort an den Anbieter)"
     : language === "ro"
       ? bookingTotal + " (din care " + onlineFee + " avans achitat online; " + providerDue + " rest de plată direct operatorului)"
@@ -2906,12 +2970,14 @@ async function sendEmailJsConfirmation(
     booking_time: bookingTime,
     guests: String(booking.guests || 1),
     total_price: totalPriceDisplay,
-    online_fee_price: `${(Number(booking.fiiviu_fee_cents || booking.amount_cents || 0) / 100).toFixed(2)} ${String(booking.currency || "eur").toUpperCase()}`,
-    provider_due_price: `${(Number(booking.provider_due_cents || 0) / 100).toFixed(2)} ${String(booking.currency || "eur").toUpperCase()}`,
-    mail_online_fee_label: language === "de" ? "Online geleistete Anzahlung (20 %)" : language === "ro" ? "Avans plătit online (20%)" : "Deposit paid online (20%)",
-    mail_provider_due_label: language === "de" ? "Vor Ort an Anbieter (80 %)" : language === "ro" ? "De plătit la operator (80%)" : "Due to provider in person (80%)",
-    mail_payment_note: language === "de" ? "Die restlichen 80 % werden direkt vor Ort an den Anbieter bezahlt. Zahlungsmöglichkeiten: " + onSitePaymentMethods + "." : language === "ro" ? "Restul de 80% se plătește direct operatorului, la fața locului. Metode disponibile: " + onSitePaymentMethods + "." : "The remaining 80% is paid directly to the provider in person. Available payment methods: " + onSitePaymentMethods + ".",
-    mail_payment_methods_label: language === "de" ? "Vor Ort möglich" : language === "ro" ? "Metode de plată la fața locului" : "Payment methods on site",
+    online_fee_price: `${(Number(fullValueConnectPayment ? booking.amount_cents : (booking.fiiviu_fee_cents || booking.amount_cents || 0)) / 100).toFixed(2)} ${String(booking.currency || "eur").toUpperCase()}`,
+    provider_due_price: `${(Number(fullValueConnectPayment ? 0 : (booking.provider_due_cents || 0)) / 100).toFixed(2)} ${String(booking.currency || "eur").toUpperCase()}`,
+    mail_online_fee_label: fullValueConnectPayment ? (language === "de" ? "Vollständig online bezahlt" : language === "ro" ? "Plătit integral online" : "Paid online in full") : language === "de" ? "Online geleistete Anzahlung (20 %)" : language === "ro" ? "Avans plătit online (20%)" : "Deposit paid online (20%)",
+    mail_provider_due_label: fullValueConnectPayment ? (language === "de" ? "Keine Zahlung vor Ort" : language === "ro" ? "Nicio plată la fața locului" : "No payment due at venue") : language === "de" ? "Vor Ort an Anbieter (80 %)" : language === "ro" ? "De plătit la operator (80%)" : "Due to provider in person (80%)",
+    mail_payment_note: fullValueConnectPayment
+      ? (language === "de" ? "Der Gesamtbetrag wurde vollständig online bezahlt. Vor Ort ist keine weitere Zahlung erforderlich." : language === "ro" ? "Suma integrală a fost plătită online. Nu este necesară nicio plată la fața locului." : "The full amount was paid online. No additional payment is due at the venue.")
+      : language === "de" ? "Die restlichen 80 % werden direkt vor Ort an den Anbieter bezahlt. Zahlungsmöglichkeiten: " + onSitePaymentMethods + "." : language === "ro" ? "Restul de 80% se plătește direct operatorului, la fața locului. Metode disponibile: " + onSitePaymentMethods + "." : "The remaining 80% is paid directly to the provider in person. Available payment methods: " + onSitePaymentMethods + ".",
+    mail_payment_methods_label: fullValueConnectPayment ? (language === "de" ? "Zahlung" : language === "ro" ? "Plată" : "Payment") : language === "de" ? "Vor Ort möglich" : language === "ro" ? "Metode de plată la fața locului" : "Payment methods on site",
     mail_payment_methods: onSitePaymentMethods,
     booking_id: booking.booking_id,
     booking_url: booking.booking_access_token
@@ -3905,64 +3971,128 @@ async function handleProviderExperiences(request,env){
 
 async function handleProviderConnectOnboarding(request,env){
   if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
-  if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect ist nicht konfiguriert."},500);
+  if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503);
+  if(!isStripeModeConsistent(env))return json({error:"Connect onboarding Stripe mode does not match STRIPE_MODE."},503);
   const providerRef=await providerRefFromSession(request,env);
   if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
-    const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,connect_account_id,active FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
-    if(!provider||Number(provider.active)!==1)return json({error:"Veranstalter nicht gefunden oder deaktiviert."},404);
-    let accountId=String(provider.connect_account_id||"").trim();
+    await ensureProvidersTable(env);
+    const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,connect_account_id,active FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
+    if(!provider)return json({error:"Provider not found."},404);
+    const existingRecipient=await env.DB.prepare("SELECT stripe_account_id,stripe_api_version FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(providerRef).first();
+    let accountId=String(provider.connect_account_id||existingRecipient?.stripe_account_id||"").trim();
+    let apiVersion=accountId ? String(existingRecipient?.stripe_api_version||"v1") : "v2";
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId)){
-      const account=await stripePostJson(env,"/v2/core/accounts",{
-        contact_email:String(provider.contact_email||"").trim(),
-        display_name:String(provider.name||provider.provider_ref||"FiiViu Provider").trim(),
-        identity:{country:"RO",entity_type:"individual"},
-        configuration:{recipient:{capabilities:{stripe_balance:{stripe_transfers:{requested:true}}}}},
-        dashboard:"express",
-        defaults:{responsibilities:{fees_collector:"application",losses_collector:"application"}},
-        include:["configuration.recipient","identity","defaults"]
+      const account=await createMarketplaceRecipientAccount(env,{
+        recipientRef:providerRef,recipientKind:"provider",displayName:provider.name,
+        email:provider.contact_email,businessType:"company"
       });
-      accountId=String(account.id||"").trim();
-      if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe-Konto konnte nicht erstellt werden.");
-      await env.DB.prepare("UPDATE providers SET connect_account_id=? WHERE provider_ref=?").bind(accountId,providerRef).run();
+      accountId=String(account.id||"");
+      if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe did not return a valid Accounts v2 recipient ID.");
+      apiVersion="v2";
     }
-    const link=await stripePostForm(env,"/v1/account_links",{
-      account:accountId,
-      refresh_url:"https://fiiviu.ro/provider.html?connect=refresh",
-      return_url:"https://fiiviu.ro/provider.html?connect=return",
-      type:"account_onboarding"
-    });
-    return json({success:true,accountId,onboarding:{url:link.url}});
+    await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status,stripe_api_version)
+      VALUES('provider',?,?,'company','pending',?)
+      ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET
+      stripe_account_id=CASE WHEN connect_recipients.stripe_account_id IS NULL OR connect_recipients.stripe_account_id='' THEN excluded.stripe_account_id ELSE connect_recipients.stripe_account_id END,
+      stripe_api_version=CASE WHEN connect_recipients.stripe_account_id=excluded.stripe_account_id THEN excluded.stripe_api_version ELSE connect_recipients.stripe_api_version END,
+      business_type='company',updated_at=CURRENT_TIMESTAMP`).bind(providerRef,accountId,apiVersion).run();
+    await env.DB.prepare("UPDATE providers SET connect_account_id=? WHERE provider_ref=?").bind(accountId,providerRef).run();
+    const base=String(env.PUBLIC_APP_URL||"https://fiiviu.ro").replace(/\/$/,"");
+    let link;
+    if(apiVersion==="v2"){
+      link=await createMarketplaceRecipientAccountLink(env,accountId,base+"/provider.html?connect=refresh",base+"/provider.html?connect=return");
+    }else{
+      const params=new URLSearchParams();
+      params.set("account",accountId);
+      params.set("refresh_url",base+"/provider.html?connect=refresh");
+      params.set("return_url",base+"/provider.html?connect=return");
+      params.set("type","account_onboarding");
+      const response=await fetch("https://api.stripe.com/v1/account_links",{method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded"},body:params});
+      link=await response.json();
+      if(!response.ok)throw new Error(link?.error?.message||"Stripe onboarding link could not be created.");
+    }
+    return json({success:true,url:link.url,expires_at:link.expires_at,account_id:accountId},200);
   }catch(error){
     console.error("FiiViu provider Connect onboarding failed",error);
-    return json({error:error?.message||"Stripe-Onboarding konnte nicht gestartet werden."},500);
+    const status=error?.code==="account_creation_liability_unacknowledged"||error?.code==="account_creation_identity_verification_incomplete"?409:(error?.status===400?400:500);
+    return json({error:error?.message||"Connect onboarding failed.",stripe_error_code:error?.code||undefined},status);
   }
 }
 
 async function handleProviderConnectStatus(request,env){
   if(request.method!=="GET")return json({error:"Method Not Allowed"},405);
-  if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect ist nicht konfiguriert."},500);
+  if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503);
+  if(!isStripeModeConsistent(env))return json({error:"Connect status Stripe mode does not match STRIPE_MODE."},503);
   const providerRef=await providerRefFromSession(request,env);
   if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
-    const provider=await env.DB.prepare("SELECT connect_account_id FROM providers WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
+    const provider=await env.DB.prepare("SELECT provider_ref,connect_account_id FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
     const accountId=String(provider?.connect_account_id||"").trim();
-    if(!accountId)return json({error:"Noch kein Stripe Connect-Konto angelegt. Bitte zuerst „Stripe-Onboarding öffnen“ wählen."},400);
-    const account=await stripeGetV2(env,"/v2/core/accounts/"+encodeURIComponent(accountId)+"?include[0]=configuration.recipient&include[1]=identity&include[2]=defaults&include[3]=requirements");
-    const transfersStatus=String(account?.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status||"");
-    const currentlyDue=Array.isArray(account?.requirements?.currently_due)?account.requirements.currently_due:[];
-    const pastDue=Array.isArray(account?.requirements?.past_due)?account.requirements.past_due:[];
-    return json({account:{
-      id:account.id,
-      detailsSubmitted:currentlyDue.length===0,
-      payoutsEnabled:transfersStatus==="active",
-      transfersEnabled:transfersStatus==="active",
-      transfersStatus,
-      currentlyDue,
-      pastDue
-    }});
+    if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started"},200);
+    const recipient=await env.DB.prepare("SELECT stripe_api_version FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(providerRef).first();
+    const apiVersion=String(recipient?.stripe_api_version||"v1");
+    let account,transfersActive,status,requirements,payoutsEnabled=false,detailsSubmitted=false;
+    if(apiVersion==="v2"){
+      account=await retrieveMarketplaceRecipientAccount(env,accountId);
+      const state=marketplaceRecipientStatus(account);
+      transfersActive=state.transfersActive;payoutsEnabled=state.payoutsActive;
+      status=state.status;requirements=state.requirements;detailsSubmitted=status==="verified";
+    }else{
+      const response=await fetch("https://api.stripe.com/v1/accounts/"+encodeURIComponent(accountId),{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});
+      account=await response.json();
+      if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account lookup failed.");
+      transfersActive=String(account.capabilities?.transfers||"")==="active";
+      payoutsEnabled=Boolean(account.payouts_enabled);
+      detailsSubmitted=Boolean(account.details_submitted);
+      status=payoutsEnabled&&transfersActive?"verified":(detailsSubmitted?"pending":"restricted");
+      requirements=account.requirements||{};
+    }
+    await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status,
+      charges_enabled,payouts_enabled,details_submitted,requirements_json,stripe_api_version,last_synced_at)
+      VALUES('provider',? ,?,'company',?,?,?,?,?,?,CURRENT_TIMESTAMP)
+      ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET stripe_account_id=excluded.stripe_account_id,
+      onboarding_status=excluded.onboarding_status,charges_enabled=excluded.charges_enabled,
+      payouts_enabled=excluded.payouts_enabled,details_submitted=excluded.details_submitted,
+      requirements_json=excluded.requirements_json,stripe_api_version=excluded.stripe_api_version,
+      last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP`)
+      .bind(providerRef,accountId,status,0,payoutsEnabled?1:0,detailsSubmitted?1:0,JSON.stringify(requirements||{}),apiVersion).run();
+    return json({connected:true,account_id:accountId,onboarding_status:status,
+      charges_enabled:false,payouts_enabled:payoutsEnabled,transfers_enabled:transfersActive,
+      details_submitted:detailsSubmitted,requirements:requirements||{},stripe_api_version:apiVersion},200);
   }catch(error){
-    return json({error:error?.message||"Stripe-Status konnte nicht geladen werden."},500);
+    console.error("FiiViu provider Connect status failed",error);
+    return json({error:error?.message||"Connect status lookup failed."},500);
+  }
+}
+
+async function handleProviderCompleteBooking(request,env){
+  if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
+  if(!env.DB)return json({error:"D1 database not configured"},500);
+  const providerRef=await providerRefFromSession(request,env);
+  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
+  try{
+    const body=await request.json().catch(()=>({}));
+    const bookingId=String(body.bookingId||body.booking_id||"").trim();
+    if(!/^FV-[A-F0-9]{12}$/.test(bookingId))return json({error:"Invalid booking ID"},400);
+    const booking=await env.DB.prepare("SELECT booking_id,provider_ref,status,payment_status,booking_date,booking_time,customer_language FROM bookings WHERE booking_id=? AND provider_ref=? LIMIT 1").bind(bookingId,providerRef).first();
+    if(!booking)return json({error:"Booking not found for this provider"},404);
+    if(!["paid","partially_refunded"].includes(String(booking.payment_status||""))||!["confirmed","completed"].includes(String(booking.status||"")))return json({error:"Only paid, confirmed bookings can be completed."},409);
+    const scheduled=parseBookingDateTime(booking.booking_date,booking.booking_time,booking.customer_language);
+    if(!scheduled||scheduled.getTime()>Date.now())return json({error:"Die Aktivität kann erst nach dem gebuchten Termin als durchgeführt bestätigt werden."},409);
+
+    const allocation=await env.DB.prepare("SELECT id,refund_amount_cents,gross_amount_cents,payout_status FROM marketplace_payment_allocations WHERE booking_id=? LIMIT 1").bind(bookingId).first();
+    if(!allocation)return json({error:"Connect payment allocation is not available for this booking."},409);
+    await env.DB.prepare("INSERT OR IGNORE INTO marketplace_completion_events(booking_id,event_key,actor_type,actor_ref,outcome,notes) VALUES(?,?,'provider',?,'completed',?)")
+      .bind(bookingId,"provider-complete:"+bookingId,providerRef,String(body.notes||"").slice(0,500)).run();
+    await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='completed',completed_at=COALESCE(completed_at,CURRENT_TIMESTAMP),payout_status=CASE WHEN refund_amount_cents>=gross_amount_cents THEN 'refunded' ELSE 'eligible' END,updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND dispute_status IN ('none','won')")
+      .bind(bookingId).run();
+    await env.DB.prepare("UPDATE bookings SET status='completed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed'").bind(bookingId).run();
+    const updated=await env.DB.prepare("SELECT completion_status,payout_status,completed_at FROM marketplace_payment_allocations WHERE booking_id=? LIMIT 1").bind(bookingId).first();
+    return json({success:true,booking_id:bookingId,allocation:updated},200);
+  }catch(error){
+    console.error("FiiViu provider activity completion failed",error);
+    return json({error:error?.message||"Activity completion could not be saved."},500);
   }
 }
 
@@ -3996,20 +4126,27 @@ async function handleProviderOverview(request,env){
     const all=rows.results||[];
 
     const directBookings=all.filter(r=>r.payment_model==="fiiviu_fee_20_direct_80");
-    const grossRevenueCents=directBookings.reduce((sum,r)=>sum+Number(r.total_amount_cents||r.amount_cents||0),0);
-    const providerDueCents=directBookings.reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0);
-    // This is money the provider collects from the customer at the venue,
-    // not a FiiViu balance and not a Stripe payout.
-    const paidOutCents=0;
+    const connectRows=await env.DB.prepare("SELECT * FROM marketplace_payment_allocations WHERE provider_ref=? ORDER BY booking_date DESC,id DESC").bind(providerRef).all().catch(()=>({results:[]}));
+    const allocations=connectRows.results||[];
+    const legacyGross=directBookings.reduce((sum,r)=>sum+Number(r.total_amount_cents||r.amount_cents||0),0);
+    const legacyProvider=directBookings.reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0);
+    const connectGross=allocations.reduce((sum,r)=>sum+Number(r.gross_amount_cents||0),0);
+    const connectProvider=allocations.reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
+    const grossRevenueCents=legacyGross+connectGross;
+    const providerDueCents=legacyProvider+connectProvider;
     const availableCents=directBookings.filter(r=>r.status==="confirmed"&&r.payment_status==="paid")
-      .reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0);
-    const pendingCents=0;
+      .reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0)+allocations.filter(r=>r.completion_status==="completed"&&["eligible","partially_transferred"].includes(String(r.payout_status||"")))
+      .reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
+    const pendingCents=allocations.filter(r=>r.completion_status!=="completed"&&r.payout_status!=="refunded")
+      .reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
+    const payoutRows=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents-COALESCE(reversed_amount_cents,0)),0) AS total FROM marketplace_payout_items WHERE recipient_kind='provider' AND recipient_ref=? AND status IN ('transferred','reversed')").bind(providerRef).first().catch(()=>null);
+    const paidOutCents=Number(payoutRows?.total||0);
     const today=new Date().toISOString().slice(0,10);
     const upcoming=all.filter(r=>String(r.booking_date||"")>=today&&r.status==="confirmed");
     const past=all.filter(r=>String(r.booking_date||"")<today||["cancelled","completed","refunded"].includes(String(r.status||"").toLowerCase()));
     return json({
       provider,
-      stripeConnectConfigured:false,
+      stripeConnectConfigured:allocations.length>0 || /^acct_[A-Za-z0-9]+$/.test(String(provider.connect_account_id||"")),
       stats:{bookings:all.length,grossRevenueCents,providerRevenueCents:providerDueCents,availableCents,pendingCents,paidOutCents},
       upcomingBookings:upcoming,
       pastBookings:past

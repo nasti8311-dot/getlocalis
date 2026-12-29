@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>FiiViu – QA-Partner einrichten</title>
+  <style>
+    body{font:16px system-ui,sans-serif;max-width:620px;margin:48px auto;padding:0 18px;color:#18212b}
+    main{border:1px solid #d9e0e7;border-radius:14px;padding:24px}
+    label{display:block;font-weight:600;margin:18px 0 8px}
+    input{box-sizing:border-box;width:100%;padding:13px;border:1px solid #9aa8b5;border-radius:8px;font:inherit}
+    button{margin-top:16px;padding:12px 18px;border:0;border-radius:8px;background:#183b56;color:white;font:inherit;font-weight:600}
+    button:disabled{opacity:.55}
+    #status{white-space:pre-wrap;margin-top:18px}
+    .hint{color:#536271;font-size:14px}
+  </style>
+</head>
+<body>
+<main>
+  <h1>QA-Partner-Zugang einrichten</h1>
+  <p>Dieser einmalige Vorgang erstellt den Test-Login für den Preview-Partner und sendet die Zugangsdaten an die hinterlegte QA-E-Mail-Adresse.</p>
+  <p class="hint">Nur für die isolierte Testumgebung. Der Schlüssel wird nicht gespeichert und ausschließlich im Request-Header an diese Preview-Adresse gesendet.</p>
+  <form id="bootstrap">
+    <label for="key">Preview-Bootstrap-Schlüssel</label>
+    <input id="key" name="key" type="password" autocomplete="off" required>
+    <button id="submit" type="submit">QA-Partner einrichten</button>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
+</main>
+<script>
+document.getElementById('bootstrap').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const keyInput = document.getElementById('key');
+  const button = document.getElementById('submit');
+  const status = document.getElementById('status');
+  const key = keyInput.value;
+  if (!key) return;
+  button.disabled = true;
+  status.textContent = 'Anfrage wird gesendet …';
+  try {
+    const response = await fetch('/api/preview/qa-partner-bootstrap', {
+      method: 'POST',
+      headers: {'X-Preview-QA-Key': key, 'Accept': 'application/json'}
+    });
+    const body = await response.json().catch(() => ({}));
+    keyInput.value = '';
+    status.textContent = response.ok
+      ? 'Erfolgreich. Die Zugangsdaten wurden an die hinterlegte QA-E-Mail-Adresse gesendet.'
+      : 'Nicht erfolgreich (' + response.status + '): ' + (body.error || body.message || 'Bitte Schlüssel und Preview-Konfiguration prüfen.');
+  } catch (error) {
+    keyInput.value = '';
+    status.textContent = 'Netzwerkfehler. Bitte Verbindung prüfen und erneut versuchen.';
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

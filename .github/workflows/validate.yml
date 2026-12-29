@@ -30,5 +30,9 @@ jobs:
         run: node --test tests/launch-hardening.test.js
       - name: Run privacy and consent regression tests
         run: node --test tests/privacy-consent.test.js
+      - name: Run marketplace financial allocation tests
+        run: node --test tests/marketplace-financials.test.js
+      - name: Run Stripe Accounts v2 regression tests
+        run: node --test tests/stripe-connect-v2.test.js
       - name: Validate Wrangler configuration and worker bundle
         run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-dry-run

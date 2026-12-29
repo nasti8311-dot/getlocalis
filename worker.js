@@ -1,4 +1,5 @@
-import { handleStripeWebhook } from "./stripe-webhook.js";
+import { handleStripeWebhook, handleStripeConnectV2Webhook } from "./stripe-webhook.js";
+import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent } from "./stripe-connect-v2.js";
 
 export default {
   async fetch(request, env) {
@@ -131,6 +132,9 @@ export default {
 
     if (url.pathname === "/api/stripe/webhook") {
       return handleStripeWebhook(request, env);
+    }
+    if (url.pathname === "/api/stripe/connect-v2-webhook") {
+      return handleStripeConnectV2Webhook(request, env);
     }
 
     if (url.pathname === "/api/create-payment-intent") {
@@ -353,6 +357,95 @@ if (url.pathname === "/api/offers") {
       return new Response(JSON.stringify({success:true}),{status:200,headers:{"Content-Type":"application/json",...corsHeaders,"Set-Cookie":partnerSessionCookie("",0)}});
     }
 
+    if (url.pathname === "/api/partner/connect-onboarding") {
+      if(request.method!=="POST")return json({error:"Method Not Allowed"},405,corsHeaders);
+      if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503,corsHeaders);
+      if(!isStripeModeConsistent(env))return json({error:"Connect onboarding Stripe mode does not match STRIPE_MODE."},503,corsHeaders);
+      try{
+        const partnerRef=await authenticatePartner(request,env);
+        if(!partnerRef)return json({error:"Unauthorized"},401,corsHeaders);
+        const body=await request.json().catch(()=>({}));
+        const businessType=String(body.businessType||"").trim().toLowerCase();
+        if(!["individual","company"].includes(businessType))return json({error:"Alege dacă parteneriatul este pe persoană fizică sau pe firmă."},400,corsHeaders);
+        await ensurePartnersTable(env);
+        const partner=await env.DB.prepare("SELECT partner_ref,name,contact_email,active FROM partners WHERE partner_ref=? LIMIT 1").bind(partnerRef).first();
+        if(!partner||Number(partner.active)!==1)return json({error:"Partner not found."},404,corsHeaders);
+        const recipient=await env.DB.prepare("SELECT stripe_account_id,business_type,stripe_api_version FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1").bind(partnerRef).first();
+        let accountId=String(recipient?.stripe_account_id||"").trim();
+        if(accountId&&String(recipient?.business_type||"")!==businessType)return json({error:"Pentru schimbarea tipului juridic este necesară verificarea manuală FiiViu."},409,corsHeaders);
+        let apiVersion=accountId?String(recipient?.stripe_api_version||"v1"):"v2";
+        if(!/^acct_[A-Za-z0-9]+$/.test(accountId)){
+          const account=await createMarketplaceRecipientAccount(env,{
+            recipientRef:partnerRef,recipientKind:"partner",displayName:partner.name,
+            email:partner.contact_email,businessType
+          });
+          accountId=String(account.id||"");
+          if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe did not return a valid Accounts v2 recipient ID.");
+          apiVersion="v2";
+        }
+        await env.DB.prepare(`INSERT INTO connect_recipients(recipient_kind,recipient_ref,stripe_account_id,business_type,onboarding_status,stripe_api_version)
+          VALUES('partner',?,?,?,'pending',?)
+          ON CONFLICT(recipient_kind,recipient_ref) DO UPDATE SET
+          stripe_account_id=CASE WHEN connect_recipients.stripe_account_id IS NULL OR connect_recipients.stripe_account_id='' THEN excluded.stripe_account_id ELSE connect_recipients.stripe_account_id END,
+          stripe_api_version=CASE WHEN connect_recipients.stripe_account_id=excluded.stripe_account_id THEN excluded.stripe_api_version ELSE connect_recipients.stripe_api_version END,
+          business_type=excluded.business_type,updated_at=CURRENT_TIMESTAMP`).bind(partnerRef,accountId,businessType,apiVersion).run();
+        const base=String(env.PUBLIC_APP_URL||"https://fiiviu.ro").replace(/\/$/,"");
+        let link;
+        if(apiVersion==="v2"){
+          link=await createMarketplaceRecipientAccountLink(env,accountId,base+"/partner.html?connect=refresh",base+"/partner.html?connect=return");
+        }else{
+          const params=new URLSearchParams();
+          params.set("account",accountId);
+          params.set("refresh_url",base+"/partner.html?connect=refresh");
+          params.set("return_url",base+"/partner.html?connect=return");
+          params.set("type","account_onboarding");
+          const response=await fetch("https://api.stripe.com/v1/account_links",{method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded"},body:params});
+          link=await response.json();
+          if(!response.ok)throw new Error(link?.error?.message||"Stripe onboarding link could not be created.");
+        }
+        return json({success:true,url:link.url,expires_at:link.expires_at,account_id:accountId},200,corsHeaders);
+      }catch(error){
+        const status=error?.code==="account_creation_liability_unacknowledged"||error?.code==="account_creation_identity_verification_incomplete"?409:(error?.status===400?400:500);
+        return json({error:error?.message||"Connect onboarding failed.",stripe_error_code:error?.code||undefined},status,corsHeaders);
+      }
+    }
+
+    if (url.pathname === "/api/partner/connect-status") {
+      if(request.method!=="GET")return json({error:"Method Not Allowed"},405,corsHeaders);
+      if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503,corsHeaders);
+      if(!isStripeModeConsistent(env))return json({error:"Connect status Stripe mode does not match STRIPE_MODE."},503,corsHeaders);
+      try{
+        const partnerRef=await authenticatePartner(request,env);
+        if(!partnerRef)return json({error:"Unauthorized"},401,corsHeaders);
+        const recipient=await env.DB.prepare("SELECT stripe_account_id,business_type,stripe_api_version FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1").bind(partnerRef).first();
+        const accountId=String(recipient?.stripe_account_id||"").trim();
+        if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({connected:false,onboarding_status:"not_started"},200,corsHeaders);
+        const apiVersion=String(recipient?.stripe_api_version||"v1");
+        let account,transfersActive,payoutsActive,status,requirements,detailsSubmitted;
+        if(apiVersion==="v2"){
+          account=await retrieveMarketplaceRecipientAccount(env,accountId);
+          const state=marketplaceRecipientStatus(account);
+          transfersActive=state.transfersActive;payoutsActive=state.payoutsActive;
+          status=state.status;requirements=state.requirements;detailsSubmitted=status==="verified";
+        }else{
+          const response=await fetch("https://api.stripe.com/v1/accounts/"+encodeURIComponent(accountId),{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});
+          account=await response.json();
+          if(!response.ok)throw new Error(account?.error?.message||"Stripe connected account lookup failed.");
+          transfersActive=String(account.capabilities?.transfers||"")==="active";
+          payoutsActive=Boolean(account.payouts_enabled);
+          status=payoutsActive&&transfersActive?"verified":(account.details_submitted?"pending":"restricted");
+          requirements=account.requirements||{};detailsSubmitted=Boolean(account.details_submitted);
+        }
+        await env.DB.prepare(`UPDATE connect_recipients SET onboarding_status=?,charges_enabled=?,payouts_enabled=?,
+          details_submitted=?,requirements_json=?,stripe_api_version=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP
+          WHERE recipient_kind='partner' AND recipient_ref=?`).bind(status,0,payoutsActive?1:0,detailsSubmitted?1:0,
+          JSON.stringify(requirements||{}),apiVersion,partnerRef).run();
+        return json({connected:true,business_type:recipient.business_type,account_id:accountId,onboarding_status:status,
+          charges_enabled:false,payouts_enabled:payoutsActive,transfers_enabled:transfersActive,
+          details_submitted:detailsSubmitted,requirements:requirements||{},stripe_api_version:apiVersion},200,corsHeaders);
+      }catch(error){return json({error:error?.message||"Connect status lookup failed."},500,corsHeaders)}
+    }
+
     if (url.pathname === "/api/partner-stats") {
       if(request.method!=="GET")return json({error:"Method Not Allowed"},405,corsHeaders);
       try{
@@ -366,6 +459,42 @@ if (url.pathname === "/api/offers") {
         if(requestedRef&&authenticatedRef!==requestedRef)return json({error:"Unauthorized"},401,corsHeaders);
         return json(await getPartnerStats(env,authenticatedRef),200,corsHeaders);
       }catch(error){return json({error:error?.message||"Server error"},500,corsHeaders)}
+    }
+
+    if (url.pathname === "/api/preview/qa-partner-bootstrap") {
+      if(request.method!=="POST")return json({error:"Method Not Allowed"},405,corsHeaders);
+      const expected=String(env.PREVIEW_QA_BOOTSTRAP_KEY||"");
+      const provided=String(request.headers.get("X-Preview-QA-Key")||"");
+      if(url.hostname!=="getlocalis-preview.nasti8311.workers.dev"||env.STRIPE_MODE!=="test"||
+         !/^sk_test_/.test(String(env.STRIPE_SECRET_KEY||""))||!expected||!provided||
+         await hashText(expected)!==await hashText(provided)){
+        return json({error:"Not found"},404,corsHeaders);
+      }
+      if(!env.DB||!env.EMAIL)return json({error:"Preview QA bootstrap is not configured."},503,corsHeaders);
+      try{
+        const partnerRef="PREVIEW-QA-PARTNER-20261228";
+        const email="nasti8311@gmail.com";
+        await ensurePartnersTable(env); await ensurePartnerAccountsTable(env);
+        const partner=await env.DB.prepare("SELECT partner_ref,contact_email,active FROM partners WHERE partner_ref=? LIMIT 1").bind(partnerRef).first();
+        if(!partner||Number(partner.active)!==1||String(partner.contact_email||"").trim().toLowerCase()!==email){
+          return json({error:"The fixed preview QA partner is missing or does not match the approved contact."},409,corsHeaders);
+        }
+        const existing=await env.DB.prepare("SELECT partner_ref FROM partner_accounts WHERE partner_ref=? LIMIT 1").bind(partnerRef).first();
+        if(existing)return json({error:"The preview QA login already exists; bootstrap will not rotate its password."},409,corsHeaders);
+        const password=generateTemporaryPassword();
+        const salt=randomHex(16), passwordHash=await hashPassword(password,salt);
+        const conflict=await env.DB.prepare("SELECT partner_ref FROM partner_accounts WHERE lower(email)=? LIMIT 1").bind(email).first();
+        if(conflict)return json({error:"The approved QA email is already assigned to another partner."},409,corsHeaders);
+        await env.DB.prepare("INSERT INTO partner_accounts (partner_ref,email,password_salt,password_hash,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP)").bind(partnerRef,email,salt,passwordHash).run();
+        const loginUrl=url.origin+"/partner.html";
+        try{
+          await sendPartnerLoginEmail(env,{email,partnerRef,password,loginUrl});
+        }catch(mailError){
+          await env.DB.prepare("DELETE FROM partner_accounts WHERE partner_ref=?").bind(partnerRef).run();
+          throw mailError;
+        }
+        return json({success:true,email,loginUrl},200,corsHeaders);
+      }catch(error){return json({error:error?.message||"Preview QA login could not be created."},500,corsHeaders)}
     }
 
     if (url.pathname === "/api/admin/partner-password") {
@@ -847,59 +976,61 @@ async function getPartnerStats(env,partnerRef){
   if(!env.STRIPE_SECRET_KEY)throw new Error("Stripe secret not configured");
   if(env.DB)await ensurePartnerTrackingTable(env);
   const payments=await searchPartnerPayments(env,partnerRef);
-  const successful=payments.filter(payment=>payment.status==="succeeded");
+  const successful=payments.filter(payment=>payment.status==="succeeded"&&String(payment.metadata?.payment_model||"")!=="connect_separate_charges_transfers_v1");
   const holdDays=getPartnerHoldDays(env);
   const cutoff=Math.floor(Date.now()/1000)-(holdDays*86400);
-  let revenueCents=0;
-  let commissionCents=0;
-  let availableCommissionCents=0;
-  let pendingCommissionCents=0;
+  let revenueCents=0,commissionCents=0,availableCommissionCents=0,pendingCommissionCents=0;
   const bookingDetails=[];
   for(const payment of successful){
     const receivedCents=Number(payment.amount_received||payment.amount||0);
     const refundedDepositCents=Math.min(receivedCents,await getSuccessfulRefundAmount(env,payment.id));
     const grossBookingCents=Math.max(0,Number(payment.metadata?.total_amount_cents)||receivedCents);
-    // Stripe collects only FiiViu's 20% deposit. Convert a partial deposit refund
-    // proportionally to the corresponding share of the full booking value.
-    const refundedBookingCents=receivedCents>0
-      ? Math.min(grossBookingCents,Math.round(grossBookingCents*refundedDepositCents/receivedCents))
-      : grossBookingCents;
+    const refundedBookingCents=receivedCents>0?Math.min(grossBookingCents,Math.round(grossBookingCents*refundedDepositCents/receivedCents)):grossBookingCents;
     const netBookingCents=Math.max(grossBookingCents-refundedBookingCents,0);
     const bookingCommissionCents=Math.round(netBookingCents*0.05);
     const bookingDate=String(payment.metadata?.booking_date||"").trim();
     const bookingTime=String(payment.metadata?.booking_time||"").trim();
     const eventTimestamp=getBookingEventTimestamp(bookingDate,bookingTime);
     const commissionAvailable=eventTimestamp!==null&&eventTimestamp<=cutoff;
-    revenueCents+=netBookingCents;
-    commissionCents+=bookingCommissionCents;
+    revenueCents+=netBookingCents;commissionCents+=bookingCommissionCents;
     if(commissionAvailable)availableCommissionCents+=bookingCommissionCents;else pendingCommissionCents+=bookingCommissionCents;
-    bookingDetails.push({
-      paymentIntentId:payment.id,
-      bookingId:payment.metadata?.booking_id||payment.id,
-      tourName:payment.metadata?.tour_name||"Buchung",
-      guests:Number(payment.metadata?.guests||1),
-      amount:grossBookingCents/100,
-      refunded:refundedBookingCents/100,
-      netAmount:netBookingCents/100,
-      commission:bookingCommissionCents/100,
-      commissionStatus:commissionAvailable?"available":"pending",
+    bookingDetails.push({paymentIntentId:payment.id,bookingId:payment.metadata?.booking_id||payment.id,
+      tourName:payment.metadata?.tour_name||"Buchung",guests:Number(payment.metadata?.guests||1),
+      amount:grossBookingCents/100,refunded:refundedBookingCents/100,netAmount:netBookingCents/100,
+      commission:bookingCommissionCents/100,commissionStatus:commissionAvailable?"available":"pending",
       commissionAvailableAt:eventTimestamp===null?null:new Date((eventTimestamp+holdDays*86400)*1000).toISOString(),
-      bookingDate,
-      bookingTime,
-      currency:String(payment.currency||"eur").toLowerCase(),
-      created:Number(payment.created||0)
-    });
+      bookingDate,bookingTime,currency:String(payment.currency||"eur").toLowerCase(),created:Number(payment.created||0)});
+  }
+  let connectAllocations=[];
+  if(env.DB){
+    const result=await env.DB.prepare("SELECT * FROM marketplace_payment_allocations WHERE partner_ref=? ORDER BY created_at DESC,id DESC").bind(partnerRef).all().catch(()=>({results:[]}));
+    connectAllocations=result.results||[];
+  }
+  for(const allocation of connectAllocations){
+    const gross=Number(allocation.gross_amount_cents||0);
+    const refunded=Math.min(gross,Number(allocation.refund_amount_cents||0));
+    const net=Math.max(0,gross-refunded);
+    const commission=Math.max(0,Number(allocation.partner_amount_cents||0)-Number(allocation.partner_refund_cents||0));
+    const available=String(allocation.completion_status)==="completed"&&["none","won"].includes(String(allocation.dispute_status))&&String(allocation.payout_status)!=="refunded";
+    revenueCents+=net;commissionCents+=commission;
+    if(available)availableCommissionCents+=commission;else pendingCommissionCents+=commission;
+    bookingDetails.push({paymentIntentId:allocation.payment_intent_id,bookingId:allocation.booking_id,
+      tourName:allocation.booking_id,guests:1,amount:gross/100,refunded:refunded/100,netAmount:net/100,
+      commission:commission/100,commissionStatus:available?"available":"pending",
+      commissionAvailableAt:allocation.completed_at||null,bookingDate:allocation.booking_date||"",
+      bookingTime:allocation.booking_time||"",currency:String(allocation.currency||"ron").toLowerCase(),
+      created:allocation.created_at?Math.floor(Date.parse(allocation.created_at.replace(" ","T")+"Z")/1000):0});
   }
   bookingDetails.sort((a,b)=>b.created-a.created);
   let paidCents=0;
   if(env.DB){
     await ensurePayoutsTable(env);
-    const payoutResult=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS paid_cents FROM partner_payouts WHERE partner_ref = ? AND status = 'paid'").bind(partnerRef).first();
-    paidCents=Number(payoutResult?.paid_cents||0);
+    const legacyPaid=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS paid_cents FROM partner_payouts WHERE partner_ref=? AND status='paid'").bind(partnerRef).first();
+    const connectPaid=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents-COALESCE(reversed_amount_cents,0)),0) AS paid_cents FROM marketplace_payout_items WHERE recipient_kind='partner' AND recipient_ref=? AND status IN ('transferred','reversed')").bind(partnerRef).first().catch(()=>null);
+    paidCents=Number(legacyPaid?.paid_cents||0)+Number(connectPaid?.paid_cents||0);
   }
-  const openCommissionCents=availableCommissionCents-paidCents;
-  let scanCount=0;
-  let uniqueVisitors=0;
+  const openCommissionCents=Math.max(0,availableCommissionCents-paidCents);
+  let scanCount=0,uniqueVisitors=0;
   if(env.DB){
     const scanResult=await env.DB.prepare("SELECT COUNT(*) AS scan_count FROM partner_scan_events WHERE partner_ref=?").bind(partnerRef).first();
     scanCount=Number(scanResult?.scan_count||0);
@@ -907,7 +1038,10 @@ async function getPartnerStats(env,partnerRef){
     uniqueVisitors=Number(visitorResult?.visitor_count||0);
   }
   const link=buildPartnerLink(partnerRef);
-  return{partnerRef,partnerLink:link,qrUrl:buildQrUrl(partnerRef),bookings:successful.length,revenue:revenueCents/100,commission:commissionCents/100,openCommission:openCommissionCents/100,availableCommission:availableCommissionCents/100,pendingCommission:pendingCommissionCents/100,paidCommission:paidCents/100,holdDays,scanCount,uniqueVisitors,currency:"ron",bookingDetails};
+  return{partnerRef,partnerLink:link,qrUrl:buildQrUrl(partnerRef),bookings:successful.length+connectAllocations.length,
+    revenue:revenueCents/100,commission:commissionCents/100,openCommission:openCommissionCents/100,
+    availableCommission:availableCommissionCents/100,pendingCommission:pendingCommissionCents/100,
+    paidCommission:paidCents/100,holdDays,scanCount,uniqueVisitors,currency:"ron",bookingDetails};
 }
 async function searchPartnerPayments(env,partnerRef){const allPayments=[];let page="";for(let i=0;i<100;i++){const query="metadata['partner_ref']:"+"'"+partnerRef.replace(/'/g,"\\'")+"'";const stripeUrl="https://api.stripe.com/v1/payment_intents/search?query="+encodeURIComponent(query)+"&limit=100"+(page?"&page="+encodeURIComponent(page):"");const stripeResponse=await fetch(stripeUrl,{method:"GET",headers:{"Authorization":"Bearer "+env.STRIPE_SECRET_KEY}});const data=await stripeResponse.json();if(!stripeResponse.ok)throw new Error(data?.error?.message||"Stripe error");allPayments.push(...(data.data||[]));if(!data.next_page)break;page=data.next_page}return allPayments}
 async function getSuccessfulRefundAmount(env,paymentIntentId){let refundedCents=0;let startingAfter="";for(let i=0;i<100;i++){let stripeUrl="https://api.stripe.com/v1/refunds?payment_intent="+encodeURIComponent(paymentIntentId)+"&limit=100";if(startingAfter)stripeUrl+="&starting_after="+encodeURIComponent(startingAfter);const stripeResponse=await fetch(stripeUrl,{method:"GET",headers:{"Authorization":"Bearer "+env.STRIPE_SECRET_KEY}});const data=await stripeResponse.json();if(!stripeResponse.ok)throw new Error(data?.error?.message||"Stripe refund lookup error");for(const refund of data.data||[])if(refund.status==="succeeded")refundedCents+=Number(refund.amount||0);if(!data.has_more||!(data.data||[]).length)break;startingAfter=data.data[data.data.length-1].id}return refundedCents}

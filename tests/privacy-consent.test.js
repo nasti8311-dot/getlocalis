@@ -92,7 +92,8 @@ test("affiliate application requires and records explicit agreement acceptance",
   assert.match(agreement, /No permanent cookie attribution/);
   assert.match(agreement, /Plățile nu sunt efectuate automat/);
   assert.match(dashboard, /Rezervări plătite cu succes/);
-  assert.match(dashboard, /Plățile sunt procesate manual/);
+  assert.match(dashboard, /Plățile sunt procesate lunar prin Stripe/);
+  assert.match(dashboard, /furnizorul confirmă că activitatea a avut loc/);
   assert.match(privacy, /Browser-User-Agent/);
   assert.match(privacy, /browser user-agent/);
   assert.match(privacy, /identificatorul browserului/);

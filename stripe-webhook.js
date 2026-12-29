@@ -1,4 +1,6 @@
 import { finalizePaidBooking } from "./worker-entry.js";
+import { allocateProportionalRefund } from "./marketplace-financials.js";
+import { isConnectPayoutExecutionAllowed, isStripeModeConsistent } from "./stripe-connect-v2.js";
 const DEFAULT_TOLERANCE_SECONDS = 300;
 export { calculateSettlementReleaseAt, parseBookingDateTime };
 const PROVIDER_SHARE_PERCENT = 82.5;
@@ -19,6 +21,7 @@ export async function handleStripeWebhook(request, env) {
   if (!event?.id || !event?.type) return webhookError("Invalid Stripe event", 400);
   const stripeSecretKey = String(env.STRIPE_SECRET_KEY || "").trim();
   if (!stripeSecretKey) return webhookError("Stripe secret key not configured", 500);
+  if (!isStripeModeConsistent(env)) return webhookError("Stripe webhook mode does not match STRIPE_MODE", 503);
   const configuredTestMode = stripeSecretKey.startsWith("sk_test_");
   const eventIsTestMode = event?.livemode === false;
   if (configuredTestMode !== eventIsTestMode) {
@@ -44,10 +47,13 @@ export async function handleStripeWebhook(request, env) {
         paymentIntent?.id &&
         String(metadata.fiiviu_checkout || "") === "1" &&
         String(metadata.booking_id || "").startsWith("FV-") &&
-        String(metadata.payment_model || "") === "fiiviu_fee_20_direct_80"
+        ["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1"].includes(String(metadata.payment_model || ""))
       ) {
         try {
           await finalizePaidBooking(env, paymentIntent);
+          if (String(metadata.payment_model || "") === "connect_separate_charges_transfers_v1") {
+            await createMarketplacePaymentAllocation(env, paymentIntent);
+          }
         } catch (error) {
           console.error("FiiViu duplicate payment event finalization failed", error);
           return webhookError(error?.message || "Booking finalization failed", 500);
@@ -61,22 +67,28 @@ export async function handleStripeWebhook(request, env) {
       await recordPaymentIntentEvent(env,event);
       const paymentIntent = event.data?.object;
       const metadata = paymentIntent?.metadata || {};
-      const directProviderPayment = String(metadata.payment_model || "") === "fiiviu_fee_20_direct_80";
+      const paymentModel = String(metadata.payment_model || "");
+      const legacyConnectPayment = paymentModel === "legacy_connect";
+      const directProviderPayment = paymentModel === "fiiviu_fee_20_direct_80";
+      const fullValueConnectPayment = paymentModel === "connect_separate_charges_transfers_v1";
       const isFiiViuCheckout =
         String(metadata.fiiviu_checkout || "") === "1" &&
         String(metadata.booking_id || "").startsWith("FV-") &&
-        (directProviderPayment || /^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || "")));
-      if (isFiiViuCheckout && !directProviderPayment) {
+        (directProviderPayment || fullValueConnectPayment || /^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || "")));
+      if (isFiiViuCheckout && fullValueConnectPayment) {
+        await finalizePaidBooking(env, paymentIntent);
+        await createMarketplacePaymentAllocation(env, paymentIntent);
+      } else if (isFiiViuCheckout && !directProviderPayment) {
         await createBookingSettlement(env,event);
       } else if (directProviderPayment) {
-        // Stripe Connect settlement skipped: the customer pays the FiiViu fee
-        // directly, but the paid booking must still be finalized in D1.
+        // Historical 20/80 booking: preserve its original deposit semantics.
         await finalizePaidBooking(env, paymentIntent);
       } else {
         console.warn("FiiViu Stripe payment intent is not a recognized checkout; settlement skipped");
       }
     } else if (event.type === "payment_intent.payment_failed") await recordPaymentIntentEvent(env,event);
     else if (["charge.refunded","charge.refund.updated","refund.created","refund.updated"].includes(event.type)) await recordRefundEvent(env,event);
+    else if (["charge.dispute.created","charge.dispute.updated","charge.dispute.closed","charge.dispute.funds_withdrawn","charge.dispute.funds_reinstated"].includes(event.type)) await recordMarketplaceDisputeEvent(env,event);
   } catch(error) {
     if (env.DB) {
       try {
@@ -89,7 +101,81 @@ export async function handleStripeWebhook(request, env) {
   return webhookJson({received:true});
 }
 
+export function isSupportedMarketplaceConnectV2Event(type){
+  return new Set([
+    "v2.core.account[requirements].updated",
+    "v2.core.account[configuration.recipient].capability_status_updated",
+    "v2.core.account[configuration.recipient].updated"
+  ]).has(String(type||""));
+}
+
+export async function handleStripeConnectV2Webhook(request,env){
+  if(request.method!=="POST")return webhookError("Method Not Allowed",405);
+  if(!env.STRIPE_CONNECT_V2_WEBHOOK_SECRET)return webhookError("Stripe Accounts v2 webhook secret not configured",503);
+  const secretKey=String(env.STRIPE_SECRET_KEY||"").trim();
+  if(!isStripeModeConsistent(env))return webhookError("Accounts v2 webhook Stripe mode does not match STRIPE_MODE",503);
+  const signature=request.headers.get("Stripe-Signature");
+  if(!signature)return webhookError("Missing Stripe-Signature",400);
+  const rawBody=await request.text();
+  if(!await verifyStripeSignature(rawBody,signature,env.STRIPE_CONNECT_V2_WEBHOOK_SECRET,DEFAULT_TOLERANCE_SECONDS))return webhookError("Invalid Stripe signature",400);
+  let event;
+  try{event=JSON.parse(rawBody)}catch{return webhookError("Invalid JSON payload",400)}
+  const expectedLivemode=secretKey.startsWith("sk_live_");
+  if(!event?.id||!event?.type||event.livemode!==expectedLivemode)return webhookError("Invalid Accounts v2 event or Stripe mode mismatch",400);
+  if(!isSupportedMarketplaceConnectV2Event(event.type))return webhookJson({received:true,ignored:true});
+  if(!env.DB)return webhookError("D1 database not configured",503);
+  const accountId=String(event.related_object?.id||event.data?.related_object?.id||"").trim();
+  if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return webhookError("Accounts v2 event is missing a valid related account",400);
+  try{
+    await ensureStripeWebhookEventsTable(env);
+    const claim=await env.DB.prepare("INSERT OR IGNORE INTO stripe_webhook_events (event_id,event_type,created_at) VALUES (?,?,CURRENT_TIMESTAMP)").bind(event.id,event.type).run();
+    if(Number(claim.meta?.changes||0)!==1)return webhookJson({received:true,duplicate:true});
+    const recipient=await env.DB.prepare("SELECT recipient_kind,recipient_ref FROM connect_recipients WHERE stripe_account_id=? AND stripe_api_version='v2' LIMIT 1").bind(accountId).first();
+    if(!recipient)return webhookJson({received:true,unmatched:true});
+    const account=await retrieveMarketplaceRecipientAccount(env,accountId);
+    const state=marketplaceRecipientStatus(account);
+    await env.DB.prepare("UPDATE connect_recipients SET onboarding_status=?,charges_enabled=0,payouts_enabled=?,details_submitted=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE recipient_kind=? AND recipient_ref=? AND stripe_account_id=?")
+      .bind(state.status,state.payoutsActive?1:0,state.status==="verified"?1:0,JSON.stringify(state.requirements||{}),recipient.recipient_kind,recipient.recipient_ref,accountId).run();
+    return webhookJson({received:true,updated:true});
+  }catch(error){
+    try{await env.DB.prepare("DELETE FROM stripe_webhook_events WHERE event_id=?").bind(event.id).run()}catch(_){}
+    console.error("Stripe Accounts v2 webhook processing failed",error);
+    return webhookError(error?.message||"Accounts v2 webhook processing failed",500);
+  }
+}
+
 async function recordPaymentIntentEvent(env,event){if(!env.DB)return;await ensureStripePaymentEventsTable(env);const p=event.data?.object||{},m=p.metadata||{};await env.DB.prepare(`INSERT INTO stripe_payment_events (event_id,payment_intent_id,event_type,booking_id,partner_ref,amount,currency,payment_status,created_at) VALUES (?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(event_id) DO NOTHING`).bind(event.id,p.id||null,event.type,m.booking_id||null,m.partner_ref||null,Number(p.amount||0),p.currency||null,p.status||null).run();}
+export function resolveMarketplaceDisputeStatus(dispute,existingStatus="none"){
+  const existing=String(existingStatus||"none").toLowerCase();
+  // Stripe can deliver updated/funds-reinstated events after the closed event.
+  // Never let an out-of-order non-terminal snapshot reopen a final decision.
+  if(existing==="won"||existing==="lost")return existing;
+  const stripeStatus=String(dispute?.status||"").toLowerCase();
+  return stripeStatus==="won"||stripeStatus==="lost"?stripeStatus:"open";
+}
+
+async function recordMarketplaceDisputeEvent(env,event){
+  if(!env.DB)return;
+  const dispute=event.data?.object||{};
+  const paymentIntentId=String(dispute.payment_intent||"").trim();
+  const chargeId=String(dispute.charge||"").trim();
+  if(!paymentIntentId&&!chargeId)return;
+  const allocations=await env.DB.prepare("SELECT id,booking_id,completion_status,refund_amount_cents,gross_amount_cents,dispute_status FROM marketplace_payment_allocations WHERE payment_intent_id=? OR charge_id=?").bind(paymentIntentId||"",chargeId||"").all();
+  for(const allocation of allocations.results||[]){
+    const status=resolveMarketplaceDisputeStatus(dispute,allocation.dispute_status);
+    const payoutStatus=status==="won"
+      ? (allocation.completion_status==="completed"&&Number(allocation.refund_amount_cents||0)<Number(allocation.gross_amount_cents||0)?"eligible":"held")
+      : "held";
+    await env.DB.prepare("UPDATE marketplace_payment_allocations SET dispute_status=?,payout_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(status,payoutStatus,allocation.id).run();
+    if(status==="open"){
+      await env.DB.prepare("UPDATE bookings SET payment_status='disputed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND payment_status='paid'").bind(allocation.booking_id).run();
+    }else if(status==="won"){
+      await env.DB.prepare("UPDATE bookings SET payment_status='paid',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND payment_status='disputed'").bind(allocation.booking_id).run();
+    }
+  }
+}
+
 async function recordRefundEvent(env,event){
   if(!env.DB)return;
   const o=event.data?.object||{};
@@ -98,14 +184,70 @@ async function recordRefundEvent(env,event){
     ? Number(o.amount_refunded||0)>0 || o.refunded===true
     : ["charge.refund.updated","refund.created","refund.updated"].includes(event.type) && String(o.status||"").toLowerCase()==="succeeded";
   if(refundSucceeded&&paymentIntentId){
-    await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='paid'").bind(paymentIntentId).run();
+    const booking=await env.DB.prepare("SELECT payment_model FROM bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first();
+    if(String(booking?.payment_model||"")!=="connect_separate_charges_transfers_v1"){
+      await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='paid'").bind(paymentIntentId).run();
+    }
   }
   if(!env.STRIPE_SECRET_KEY)return;
   const chargeId=["charge.refunded","charge.refund.updated"].includes(event.type)?String(o.id||"").trim():String(o.charge||"").trim();
   if(!chargeId)throw new Error("Refund event is missing a valid charge ID");
   await syncChargeRefunds(env,chargeId);
 }
-async function syncChargeRefunds(env,chargeId){let startingAfter="",paymentIntentId="",pages=0;while(pages<20){const params=new URLSearchParams({charge:chargeId,limit:"100"});if(startingAfter)params.set("starting_after",startingAfter);const response=await fetch(`https://api.stripe.com/v1/refunds?${params.toString()}`,{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});const data=await response.json();if(!response.ok)throw new Error(data?.error?.message||"Stripe refund reconciliation failed");for(const refund of data.data||[]){const refundPaymentIntentId=String(refund.payment_intent||"").trim();if(refundPaymentIntentId)paymentIntentId=refundPaymentIntentId;if(!refund.id||!refundPaymentIntentId||!Number.isInteger(Number(refund.amount))||Number(refund.amount)<=0)continue;await env.DB.prepare(`INSERT INTO stripe_refund_events (refund_id,payment_intent_id,charge_id,amount,status,event_type,created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(refund_id) DO UPDATE SET payment_intent_id=excluded.payment_intent_id,charge_id=excluded.charge_id,amount=excluded.amount,status=excluded.status,event_type=excluded.event_type`).bind(String(refund.id),refundPaymentIntentId,chargeId,Number(refund.amount),String(refund.status||"").trim(),"refund.reconciled").run();}if(!data.has_more||!data.data?.length)break;startingAfter=String(data.data[data.data.length-1].id||"");if(!startingAfter)break;pages++;}if(paymentIntentId)await applyRefundToSettlement(env,paymentIntentId);}
+async function syncChargeRefunds(env,chargeId){let startingAfter="",paymentIntentId="",pages=0;while(pages<20){const params=new URLSearchParams({charge:chargeId,limit:"100"});if(startingAfter)params.set("starting_after",startingAfter);const response=await fetch(`https://api.stripe.com/v1/refunds?${params.toString()}`,{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});const data=await response.json();if(!response.ok)throw new Error(data?.error?.message||"Stripe refund reconciliation failed");for(const refund of data.data||[]){const refundPaymentIntentId=String(refund.payment_intent||"").trim();if(refundPaymentIntentId)paymentIntentId=refundPaymentIntentId;if(!refund.id||!refundPaymentIntentId||!Number.isInteger(Number(refund.amount))||Number(refund.amount)<=0)continue;await env.DB.prepare(`INSERT INTO stripe_refund_events (refund_id,payment_intent_id,charge_id,amount,status,event_type,created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(refund_id) DO UPDATE SET payment_intent_id=excluded.payment_intent_id,charge_id=excluded.charge_id,amount=excluded.amount,status=excluded.status,event_type=excluded.event_type`).bind(String(refund.id),refundPaymentIntentId,chargeId,Number(refund.amount),String(refund.status||"").trim(),"refund.reconciled").run();}if(!data.has_more||!data.data?.length)break;startingAfter=String(data.data[data.data.length-1].id||"");if(!startingAfter)break;pages++;}if(paymentIntentId){await applyRefundToSettlement(env,paymentIntentId);await applyRefundToMarketplaceAllocation(env,paymentIntentId);}}
+async function applyRefundToMarketplaceAllocation(env,paymentIntentId){
+  const allocation=await env.DB.prepare("SELECT id,gross_amount_cents,provider_amount_cents,partner_amount_cents,fiiviu_amount_cents,payout_status,completion_status,dispute_status FROM marketplace_payment_allocations WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first();
+  if(!allocation)return;
+  const refundRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS refunded_cents FROM stripe_refund_events WHERE payment_intent_id=? AND status='succeeded'").bind(paymentIntentId).first();
+  const gross=Number(allocation.gross_amount_cents||0);
+  const refunded=Math.min(gross,Math.max(0,Number(refundRow?.refunded_cents||0)));
+  if(!Number.isSafeInteger(gross)||gross<=0||!Number.isSafeInteger(refunded))throw new Error("Invalid refund amount for Connect allocation");
+  const refundMap=allocateProportionalRefund({
+    provider:Number(allocation.provider_amount_cents||0),
+    partner:Number(allocation.partner_amount_cents||0),
+    fiiviu:Number(allocation.fiiviu_amount_cents||0)
+  },refunded);
+  const providerRefund=refundMap.provider;
+  const partnerRefund=refundMap.partner;
+  const fiiviuRefund=refundMap.fiiviu;
+  await env.DB.prepare(`UPDATE marketplace_payment_allocations SET refund_amount_cents=?,
+    provider_refund_cents=?,partner_refund_cents=?,fiiviu_refund_cents=?,
+    payout_status=CASE WHEN ?>=gross_amount_cents THEN 'refunded' WHEN completion_status='completed' AND dispute_status IN ('none','won') THEN 'eligible' ELSE 'held' END,
+    updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(refunded,providerRefund,partnerRefund,fiiviuRefund,refunded,allocation.id).run();
+  await env.DB.prepare("UPDATE bookings SET payment_status=CASE WHEN ?>=total_amount_cents THEN 'refunded' WHEN ?>0 THEN 'partially_refunded' ELSE 'paid' END,updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?")
+    .bind(refunded,refunded,paymentIntentId).run();
+  await reverseConnectTransfersForRefund(env,allocation.id,paymentIntentId,providerRefund,partnerRefund);
+}
+
+async function reverseConnectTransfersForRefund(env,allocationId,paymentIntentId,providerRefund,partnerRefund){
+  const allocation=await env.DB.prepare("SELECT provider_amount_cents,partner_amount_cents FROM marketplace_payment_allocations WHERE id=? LIMIT 1").bind(allocationId).first();
+  const items=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE allocation_id=? AND status IN ('transferred','reversed') AND transfer_id IS NOT NULL").bind(allocationId).all();
+  for(const item of items.results||[]){
+    const originalShare=item.recipient_kind==="provider"?Number(allocation?.provider_amount_cents||0):(item.recipient_kind==="partner"?Number(allocation?.partner_amount_cents||0):0);
+    const cumulativeRefund=item.recipient_kind==="provider"?providerRefund:(item.recipient_kind==="partner"?partnerRefund:0);
+    const refundAlreadyAccountedAtPayout=Math.max(0,originalShare-Number(item.amount_cents||0));
+    const target=Math.min(Number(item.amount_cents||0),Math.max(0,cumulativeRefund-refundAlreadyAccountedAtPayout));
+    const already=Number(item.reversed_amount_cents||0);
+    const delta=target-already;
+    if(delta<=0)continue;
+    if(!isConnectPayoutExecutionAllowed(env))throw new Error("Connect transfer reversals require a matching Stripe mode; live reversals additionally require STRIPE_CONNECT_PAYOUTS_ENABLED=true.");
+    const params=new URLSearchParams();
+    params.set("amount",String(delta));
+    params.set("metadata[payment_intent_id]",paymentIntentId);
+    params.set("metadata[recipient_kind]",String(item.recipient_kind));
+    params.set("metadata[refund_reversal]","proportional_marketplace_refund");
+    const idempotencyKey="fiiviu-refund-reversal-"+paymentIntentId+"-"+item.recipient_kind+"-"+target;
+    const response=await fetch("https://api.stripe.com/v1/transfers/"+encodeURIComponent(item.transfer_id)+"/reversals",{
+      method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":idempotencyKey},body:params
+    });
+    const result=await response.json();
+    if(!response.ok)throw new Error(result?.error?.message||"Stripe Connect transfer reversal failed");
+    const newReversed=already+Number(result.amount||delta);
+    await env.DB.prepare("UPDATE marketplace_payout_items SET reversed_amount_cents=?,status=CASE WHEN ?>=amount_cents THEN 'reversed' ELSE 'transferred' END,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(newReversed,newReversed,item.id).run();
+  }
+}
+
 async function applyRefundToSettlement(env,paymentIntentId){const refundRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS refunded_cents FROM stripe_refund_events WHERE payment_intent_id = ? AND status = 'succeeded'").bind(paymentIntentId).first();const refundedCents=Number(refundRow?.refunded_cents||0);const settlement=await env.DB.prepare("SELECT id,total_amount_cents,provider_amount_cents,provider_transfer_amount_cents,provider_transfer_id,partner_amount_cents,partner_ref,settlement_status FROM booking_settlements WHERE payment_intent_id = ? LIMIT 1").bind(paymentIntentId).first();if(!settlement)return;const totalCents=Number(settlement.total_amount_cents||0),providerTransferAmountCents=Number(settlement.provider_transfer_amount_cents||settlement.provider_amount_cents||0);if(totalCents<=0)return;const partnerAmountCents=Number(settlement.partner_amount_cents||0);if(partnerAmountCents>0){const targetPartnerReversal=Math.min(partnerAmountCents,Math.round(partnerAmountCents*Math.min(refundedCents,totalCents)/totalCents));const reversedPartnerRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS reversed_cents FROM stripe_partner_reversal_events WHERE payment_intent_id = ? AND status = 'succeeded'").bind(paymentIntentId).first();const reversedPartner=Number(reversedPartnerRow?.reversed_cents||0);const partnerDelta=targetPartnerReversal-reversedPartner;if(partnerDelta>0)await recordPartnerReversal(env,paymentIntentId,settlement.partner_ref,partnerDelta);await env.DB.prepare("UPDATE booking_settlements SET partner_reversal_amount_cents=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(Math.min(partnerAmountCents,reversedPartner+Math.max(partnerDelta,0)),settlement.id).run();}
 if(providerTransferAmountCents<=0||!settlement.provider_transfer_id){if(refundedCents>=totalCents)await env.DB.prepare("UPDATE booking_settlements SET settlement_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(settlement.id).run();return;}const target=Math.min(providerTransferAmountCents,Math.round(providerTransferAmountCents*Math.min(refundedCents,totalCents)/totalCents));const reversedRow=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS reversed_cents FROM stripe_transfer_reversal_events WHERE payment_intent_id = ? AND status = 'succeeded'").bind(paymentIntentId).first();const reversed=Number(reversedRow?.reversed_cents||0),delta=target-reversed;if(delta>0)await reverseProviderTransfer(env,settlement.provider_transfer_id,delta,paymentIntentId,refundedCents,totalCents);const newReversed=reversed+Math.max(delta,0);if(refundedCents>=totalCents&&newReversed>=providerTransferAmountCents)await env.DB.prepare("UPDATE booking_settlements SET settlement_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(settlement.id).run();else if(refundedCents>0)await env.DB.prepare("UPDATE booking_settlements SET updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(settlement.id).run();}
 async function recordPartnerReversal(env,paymentIntentId,partnerRef,amountCents){if(!env.DB||!Number.isInteger(amountCents)||amountCents<=0)return;await env.DB.prepare("INSERT OR IGNORE INTO stripe_partner_reversal_events (reversal_id,payment_intent_id,partner_ref,amount,status,event_type,created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)").bind(`partner-reversal-${paymentIntentId}-${amountCents}`,paymentIntentId,partnerRef||null,amountCents,"succeeded","partner.refund.reversal").run();}
@@ -123,6 +265,69 @@ async function requireTableColumns(env,table,required){
   const missing=required.filter(name=>!existing.has(name));
   if(missing.length)throw new Error("D1 table schema is incomplete: "+table+" missing "+missing.join(", "));
 }
+async function createMarketplacePaymentAllocation(env,paymentIntent){
+  if(!env.DB)throw new Error("D1 database is not configured for Connect allocations");
+  const metadata=paymentIntent?.metadata||{};
+  const bookingId=String(metadata.booking_id||"").trim();
+  const paymentIntentId=String(paymentIntent?.id||"").trim();
+  const currency=String(paymentIntent?.currency||"eur").toLowerCase();
+  const gross=Number(paymentIntent?.amount_received||paymentIntent?.amount||0);
+  const providerRef=String(metadata.provider_ref||"").trim();
+  const providerAccount=String(metadata.provider_connect_account_id||"").trim();
+  const providerCents=Number(metadata.provider_due_cents);
+  const partnerRef=String(metadata.partner_ref||"").trim().toUpperCase();
+  const partnerCents=Number(metadata.partner_due_cents||0);
+  const fiiviuCents=Number(metadata.fiiviu_fee_cents);
+  if(!/^FV-[A-F0-9]{12}$/.test(bookingId)||!paymentIntentId||!/^acct_[A-Za-z0-9]+$/.test(providerAccount)||
+     !providerRef||!Number.isSafeInteger(gross)||gross<=0||
+     !Number.isSafeInteger(providerCents)||!Number.isSafeInteger(partnerCents)||
+     !Number.isSafeInteger(fiiviuCents)||providerCents+partnerCents+fiiviuCents!==gross||
+     !["eur","ron","usd","gbp"].includes(currency)){
+    throw new Error("Invalid Connect marketplace allocation metadata");
+  }
+
+
+  let partnerAccount=String(metadata.partner_connect_account_id||"").trim()||null;
+  if(partnerAccount&&!/^acct_[A-Za-z0-9]+$/.test(partnerAccount)){
+    throw new Error("Invalid snapshotted partner Connect account");
+  }
+  // Older bookings without a snapshot may still be associated with a partner
+  // account created later; new bookings retain the account chosen at checkout.
+  if(partnerRef&&!partnerAccount){
+    const partner=await env.DB.prepare("SELECT stripe_account_id FROM connect_recipients WHERE recipient_kind='partner' AND recipient_ref=? LIMIT 1").bind(partnerRef).first();
+    partnerAccount=String(partner?.stripe_account_id||"").trim()||null;
+  }
+  let stripeFee=0;
+  try{
+    const charge=String(paymentIntent?.latest_charge||"").trim();
+    if(charge){
+      const balance=await getChargeBalanceTransaction(env,charge);
+      const candidate=Number(balance?.fee||0);
+      if(Number.isSafeInteger(candidate)&&candidate>=0)stripeFee=candidate;
+    }
+  }catch(error){console.warn("Connect allocation fee lookup deferred",error?.message||error);}
+  await env.DB.prepare(`INSERT INTO marketplace_payment_allocations
+    (booking_id,payment_intent_id,charge_id,currency,gross_amount_cents,provider_ref,provider_connect_account_id,
+     provider_amount_cents,partner_ref,partner_connect_account_id,partner_amount_cents,fiiviu_amount_cents,
+     stripe_fee_cents,payment_model,completion_status,payout_status,dispute_status,booking_date,booking_time)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'connect_separate_charges_transfers_v1','pending','held','none',?,?)
+    ON CONFLICT(booking_id) DO UPDATE SET
+      payment_intent_id=excluded.payment_intent_id,charge_id=excluded.charge_id,
+      currency=excluded.currency,gross_amount_cents=excluded.gross_amount_cents,
+      provider_ref=excluded.provider_ref,provider_connect_account_id=excluded.provider_connect_account_id,
+      provider_amount_cents=excluded.provider_amount_cents,partner_ref=excluded.partner_ref,
+      partner_connect_account_id=excluded.partner_connect_account_id,
+      partner_amount_cents=excluded.partner_amount_cents,fiiviu_amount_cents=excluded.fiiviu_amount_cents,
+      stripe_fee_cents=excluded.stripe_fee_cents,updated_at=CURRENT_TIMESTAMP`)
+    .bind(bookingId,paymentIntentId,String(paymentIntent?.latest_charge||"")||null,currency,gross,providerRef,
+      providerAccount,providerCents,partnerRef||null,partnerAccount,partnerCents,fiiviuCents,stripeFee,
+      String(metadata.booking_date||"")||null,String(metadata.booking_time||"")||null).run();
+  // Stripe does not guarantee webhook delivery order. Reconcile any refund that
+  // may have arrived before this successful-payment event created the allocation.
+  const chargeId=String(paymentIntent?.latest_charge||"").trim();
+  if(chargeId)await syncChargeRefunds(env,chargeId);
+}
+
 async function ensureStripeWebhookEventsTable(env){await requireTableColumns(env,"stripe_webhook_events",["event_id","event_type","created_at"]);}
 async function ensureStripePaymentEventsTable(env){await requireTableColumns(env,"stripe_payment_events",["event_id","payment_intent_id","event_type","booking_id","partner_ref","amount","currency","payment_status","created_at"]);}
 async function ensureStripeRefundEventsTable(env){await requireTableColumns(env,"stripe_refund_events",["refund_id","payment_intent_id","charge_id","amount","status","event_type","created_at"]);}
@@ -137,6 +342,7 @@ function webhookJson(data){return new Response(JSON.stringify(data),{status:200,
 
 export async function releaseDueProviderSettlements(env){
   if(!env.DB||!env.STRIPE_SECRET_KEY)return {processed:0,transferred:0,tested:0};
+  if(!isConnectPayoutExecutionAllowed(env))throw new Error("Provider settlement execution requires a matching Stripe mode; live transfers additionally require STRIPE_CONNECT_PAYOUTS_ENABLED=true.");
   await ensureBookingSettlementsTable(env);
   const rows=await env.DB.prepare("SELECT * FROM booking_settlements WHERE settlement_status='pending' AND release_at IS NOT NULL AND release_at<=CURRENT_TIMESTAMP AND provider_transfer_id IS NULL AND settlement_test_transfer_id IS NULL ORDER BY id ASC LIMIT 50").all();
   let transferred=0,tested=0,processed=0;
@@ -186,6 +392,106 @@ export async function releaseDueProviderSettlements(env){
   }
   return {processed,transferred,tested};
 }
+export async function runMonthlyConnectPayouts(env,now=new Date()){
+  if(!env.DB||!env.STRIPE_SECRET_KEY)return {processed:0,transferred:0,failed:0,skipped:0};
+  if(!isConnectPayoutExecutionAllowed(env))throw new Error("Connect payout execution requires STRIPE_MODE to match the Stripe key; live payouts additionally require STRIPE_CONNECT_PAYOUTS_ENABLED=true.");
+  const periodEnd=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),0));
+  const periodStart=new Date(Date.UTC(periodEnd.getUTCFullYear(),periodEnd.getUTCMonth(),1));
+  const dateOnly=value=>value.toISOString().slice(0,10);
+  const batchKey="connect-monthly-"+dateOnly(periodEnd).slice(0,7);
+
+
+
+  await env.DB.prepare(`INSERT OR IGNORE INTO marketplace_payout_batches(batch_key,period_start,period_end,currency,status)
+    VALUES(?,?,?,'mixed','processing')`).bind(batchKey,dateOnly(periodStart),dateOnly(periodEnd)).run();
+  const batch=await env.DB.prepare("SELECT id FROM marketplace_payout_batches WHERE batch_key=? LIMIT 1").bind(batchKey).first();
+  const rows=await env.DB.prepare(`SELECT * FROM marketplace_payment_allocations
+    WHERE completion_status='completed' AND dispute_status IN ('none','won')
+      AND payout_status IN ('eligible','partially_transferred')
+      AND booking_date IS NOT NULL AND booking_date<=?
+      AND refund_amount_cents<gross_amount_cents
+    ORDER BY booking_date ASC,id ASC LIMIT 500`).bind(dateOnly(periodEnd)).all();
+  let processed=0,transferred=0,failed=0,skipped=0,total=0;
+  for(const allocation of rows.results||[]){
+    const recipients=[
+      {kind:"provider",ref:String(allocation.provider_ref||""),account:String(allocation.provider_connect_account_id||""),gross:Number(allocation.provider_amount_cents||0),refund:Number(allocation.provider_refund_cents||0)},
+      {kind:"partner",ref:String(allocation.partner_ref||""),account:String(allocation.partner_connect_account_id||""),gross:Number(allocation.partner_amount_cents||0),refund:Number(allocation.partner_refund_cents||0)}
+    ].filter(r=>r.ref&&r.gross>r.refund);
+    let allocationTransferred=0,allocationPending=0;
+    for(const recipient of recipients){
+      const amount=recipient.gross-recipient.refund;
+      const storedAccountId=recipient.account;
+      const verified=await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
+      const accountId=String(verified?.stripe_account_id||"").trim();
+      let recipientReady=Number(verified?.payouts_enabled)===1&&String(verified?.onboarding_status)==="verified";
+      if(String(verified?.stripe_api_version||"v1")==="v2"&&/^acct_[A-Za-z0-9]+$/.test(accountId)){
+        try{
+          const liveAccount=await retrieveMarketplaceRecipientAccount(env,accountId);
+          const liveStatus=marketplaceRecipientStatus(liveAccount);
+          recipientReady=liveStatus.transfersActive&&liveStatus.payoutsActive&&liveStatus.status==="verified";
+          await env.DB.prepare("UPDATE connect_recipients SET onboarding_status=?,payouts_enabled=?,details_submitted=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE recipient_kind=? AND recipient_ref=?")
+            .bind(liveStatus.status,liveStatus.payoutsActive?1:0,liveStatus.status==="verified"?1:0,JSON.stringify(liveStatus.requirements||{}),recipient.kind,recipient.ref).run();
+        }catch(error){
+          console.error("FiiViu Connect v2 recipient status refresh failed; payout held",recipient.kind,recipient.ref,error);
+          recipientReady=false;
+        }
+      }
+      if(!/^acct_[A-Za-z0-9]+$/.test(accountId)||!recipientReady||(storedAccountId&&storedAccountId!==accountId)){
+        skipped++;allocationPending++;
+        if(storedAccountId&&storedAccountId!==accountId)console.error("FiiViu Connect payout held because allocation and verified recipient account IDs differ",allocation.booking_id,recipient.kind);
+        continue;
+      }
+      const idempotencyKey="fiiviu-connect-"+recipient.kind+"-"+String(allocation.payment_intent_id);
+      await env.DB.prepare(`INSERT OR IGNORE INTO marketplace_payout_items
+        (batch_id,allocation_id,recipient_kind,recipient_ref,destination_account_id,amount_cents,currency,idempotency_key,status)
+        VALUES(?,?,?,?,?,?,?,?, 'pending')`).bind(batch.id,allocation.id,recipient.kind,recipient.ref,accountId,amount,String(allocation.currency||"eur"),idempotencyKey).run();
+      let item=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE allocation_id=? AND recipient_kind=? LIMIT 1").bind(allocation.id,recipient.kind).first();
+      if(["transferred","reversed"].includes(String(item?.status||""))){allocationTransferred++;continue;}
+      if(item){
+        await env.DB.prepare("UPDATE marketplace_payout_items SET batch_id=?,destination_account_id=?,amount_cents=?,currency=?,status='pending',error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind(batch.id,accountId,amount,String(allocation.currency||"eur"),item.id).run();
+        item=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE id=? LIMIT 1").bind(item.id).first();
+      }
+      if(!allocation.charge_id){failed++;allocationPending++;continue;}
+      processed++;
+      try{
+        const params=new URLSearchParams();
+        params.set("amount",String(amount));
+        params.set("currency",String(allocation.currency||"eur").toLowerCase());
+        params.set("destination",accountId);
+        params.set("source_transaction",String(allocation.charge_id));
+        params.set("metadata[booking_id]",String(allocation.booking_id));
+        params.set("metadata[payment_intent_id]",String(allocation.payment_intent_id));
+        params.set("metadata[recipient_kind]",recipient.kind);
+        params.set("metadata[recipient_ref]",recipient.ref);
+        params.set("metadata[payment_model]","connect_separate_charges_transfers_v1");
+        const response=await fetch("https://api.stripe.com/v1/transfers",{
+          method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":idempotencyKey},body:params
+        });
+        const result=await response.json();
+        if(!response.ok)throw new Error(result?.error?.message||"Stripe transfer failed");
+        await env.DB.prepare("UPDATE marketplace_payout_items SET transfer_id=?,status='transferred',error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(String(result.id),item.id).run();
+        allocationTransferred++;transferred++;total+=amount;
+      }catch(error){
+        failed++;allocationPending++;
+        await env.DB.prepare("UPDATE marketplace_payout_items SET status='failed',error_message=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(String(error?.message||error).slice(0,1000),item.id).run();
+        console.error("FiiViu Connect monthly transfer failed",allocation.booking_id,recipient.kind,error);
+      }
+    }
+    const requiredRecipients=recipients.length;
+    const complete=requiredRecipients>0&&allocationTransferred===requiredRecipients&&allocationPending===0;
+    const partial=allocationTransferred>0&&!complete;
+    await env.DB.prepare("UPDATE marketplace_payment_allocations SET payout_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(complete?"transferred":partial?"partially_transferred":"eligible",allocation.id).run();
+  }
+  const status=(failed>0||skipped>0)?"partially_failed":"completed";
+  const batchTotalRow=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents-COALESCE(reversed_amount_cents,0)),0) AS total FROM marketplace_payout_items WHERE batch_id=? AND status IN ('transferred','reversed')").bind(batch.id).first();
+  total=Number(batchTotalRow?.total||0);
+  await env.DB.prepare("UPDATE marketplace_payout_batches SET status=?,total_amount_cents=?,processed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+    .bind(status,total,batch.id).run();
+  return {period_start:dateOnly(periodStart),period_end:dateOnly(periodEnd),processed,transferred,failed,skipped,total_amount_cents:total};
+}
+
 async function stripeGetPaymentIntent(env,id){const response=await fetch("https://api.stripe.com/v1/payment_intents/"+encodeURIComponent(id),{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});const data=await response.json();if(!response.ok)throw new Error(data?.error?.message||"PaymentIntent lookup failed");return data;}
 function calculateSettlementReleaseAt(dateValue,timeValue){const start=parseBookingDateTime(dateValue,timeValue);if(!start)return null;return start.toISOString().replace("T"," ").replace("Z","");}
 function parseBookingDateTime(dateValue,timeValue){let date=String(dateValue||"").trim(),time=String(timeValue||"").trim();if(/^\d{2}\.\d{2}\.\d{4}$/.test(date)){const p=date.split(".");date=p[2]+"-"+p[1]+"-"+p[0];}if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{1,2}:\d{2}$/.test(time))return null;const [h,m]=time.padStart(5,"0").split(":").map(Number);const guess=Date.UTC(Number(date.slice(0,4)),Number(date.slice(5,7))-1,Number(date.slice(8,10)),h,m);const parts=new Intl.DateTimeFormat("en-US",{timeZone:BOOKING_TIME_ZONE,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date(guess));const v=Object.fromEntries(parts.map(p=>[p.type,p.value]));const offset=Date.UTC(Number(v.year),Number(v.month)-1,Number(v.day),Number(v.hour),Number(v.minute),Number(v.second))-guess;return new Date(guess-offset);}

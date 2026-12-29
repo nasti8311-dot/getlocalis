@@ -1,0 +1,99 @@
+name: Deploy isolated FiiViu Connect preview
+
+on:
+  push:
+    branches:
+      - feat/stripe-connect-marketplace-test
+      - feat/preview-qa-partner-bootstrap
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fiiviu-connect-preview-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Connect code to existing isolated preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require the dedicated preview branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${GITHUB_REF}" in
+            refs/heads/feat/stripe-connect-marketplace-test|refs/heads/feat/preview-qa-partner-bootstrap) ;;
+            *) echo "This workflow may only deploy an approved isolated-preview branch."; exit 1 ;;
+          esac
+
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Confirm existing preview Stripe secret is present
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] || { echo "Existing CLOUDFLARE_API_TOKEN repository secret is missing"; exit 1; }
+          [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]] || { echo "Existing CLOUDFLARE_ACCOUNT_ID repository secret is missing"; exit 1; }
+          response="$(curl --silent --show-error --fail-with-body \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/getlocalis-preview/secrets")"
+          printf '%s' "$response" | jq -e '.success == true and any(.result[]; .name == "STRIPE_SECRET_KEY" and .type == "secret_text") and any(.result[]; .name == "STRIPE_CONNECT_V2_WEBHOOK_SECRET" and .type == "secret_text")' >/dev/null
+          echo "Existing Stripe test and Accounts v2 webhook secrets are present. Their values are never read or printed."
+
+      - name: Apply Accounts v2 marker migration to isolated preview D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          database_id="52aa2de4-6587-4ad5-a598-b4d8a6a1d5f0"
+          endpoint="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database/$database_id/query"
+          headers=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json")
+          columns="$(curl --silent --show-error --fail-with-body "${headers[@]}" -d '{"sql":"PRAGMA table_info(connect_recipients)"}' "$endpoint")"
+          if ! printf '%s' "$columns" | jq -e '.result[0].results | any(.name == "stripe_api_version")' >/dev/null; then
+            curl --silent --show-error --fail-with-body "${headers[@]}" \
+              -d "{\"sql\":\"ALTER TABLE connect_recipients ADD COLUMN stripe_api_version TEXT NOT NULL DEFAULT 'v1' CHECK (stripe_api_version IN ('v1','v2'))\"}" "$endpoint" >/dev/null
+          fi
+          verify="$(curl --silent --show-error --fail-with-body "${headers[@]}" -d '{"sql":"PRAGMA table_info(connect_recipients)"}' "$endpoint")"
+          printf '%s' "$verify" | jq -e '.success == true and (.result[0].results | any(.name == "stripe_api_version"))' >/dev/null
+          echo "Accounts v2 compatibility marker is present in isolated preview D1."
+
+      - name: Validate isolated Worker bundle
+        run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-connect-preview --config wrangler.connect-preview.jsonc
+
+      - name: Deploy to the existing isolated preview Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.connect-preview.jsonc
+
+      - name: Verify preview endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            status="$(curl --silent --show-error --max-time 20 -o /tmp/offers.json -w '%{http_code}' -H 'Accept: application/json' https://getlocalis-preview.nasti8311.workers.dev/api/offers || true)"
+            if [ "$status" = "200" ]; then
+              node -e 'const d=require("/tmp/offers.json"); if(!Array.isArray(d.offers)) throw new Error("Preview offers response is invalid");'
+              echo "Isolated Connect preview is responding."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Preview endpoint did not return a valid offers response (last HTTP status: $status)."
+          exit 1

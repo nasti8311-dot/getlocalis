@@ -67,6 +67,19 @@ main>div:first-child h1,main>div:first-child p,main>div:first-child a{color:#fff
     <section id="dashboard" class="hidden">
       <div class="bg-white rounded-2xl p-5 shadow-sm mb-6 flex items-center justify-between gap-4"><div><div class="text-sm text-gray-500">Cod partener</div><div id="partner-ref" class="text-2xl font-bold mt-1"></div><div class="text-sm text-gray-500 mt-2">Linkul și codul QR sunt pregătite de echipa FiiViu pentru afișajul tău.</div></div><button onclick="logout()" class="rounded-xl border border-gray-200 px-4 py-2 font-semibold">Deconectare</button></div>
       <div class="bg-white rounded-2xl p-6 shadow-sm mb-6 grid md:grid-cols-[220px_1fr] gap-6 items-center"><div class="text-center"><img id="partner-qr" class="w-48 h-48 mx-auto object-contain" alt="Cod QR partener"><a id="qr-download" class="inline-block mt-3 text-sm font-semibold text-orange-700 underline" download="fiiviu-partner-qr.png">Descarcă QR</a></div><div><h2 class="font-bold text-lg">Linkul tău de recomandare</h2><p class="text-sm text-gray-600 mt-2">Folosește codul QR de pe afișajul oferit de FiiViu. Acest link este asociat contului tău.</p><a id="partner-link" class="text-sm text-orange-700 underline break-all mt-3 inline-block" target="_blank" rel="noopener"></a><p class="text-xs text-gray-500 mt-3">FiiViu pregătește și livrează suportul fizic cu acest cod QR.</p></div></div>
+      <div class="bg-white rounded-2xl p-6 shadow-sm mb-6">
+        <h2 class="font-bold text-lg">Plata comisioanelor prin Stripe</h2>
+        <p class="text-sm text-gray-600 mt-2">Comisionul de 5% este plătit lunar după ce furnizorul confirmă că activitatea a avut loc. Stripe verifică identitatea și contul bancar înainte de prima plată.</p>
+        <label for="partnerBusinessType" class="block text-sm font-semibold mt-4 mb-2">Tipul beneficiarului</label>
+        <select id="partnerBusinessType" class="w-full md:w-80 rounded-xl border border-gray-200 px-4 py-3">
+          <option value="individual">Persoană fizică</option>
+          <option value="company">Firmă</option>
+        </select>
+        <div id="partnerConnectStatus" class="text-sm text-gray-600 mt-3" role="status" aria-live="polite">Starea Stripe nu a fost verificată.</div>
+        <button id="partnerConnectStart" type="button" class="mt-3 rounded-xl bg-black text-white px-5 py-3 font-semibold">Configurează plata</button>
+        <button id="partnerConnectRefresh" type="button" class="mt-3 ml-2 rounded-xl border border-gray-200 px-5 py-3 font-semibold">Verifică din nou</button>
+        <div id="partnerConnectError" class="text-sm text-red-600 mt-3"></div>
+      </div>
       <div class="grid md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-4">
         <div class="bg-white rounded-2xl p-6 shadow-sm"><div class="text-sm text-gray-500">Accesări QR/link</div><div id="scan-count" class="text-3xl font-bold mt-2">0</div></div>
         <div class="bg-white rounded-2xl p-6 shadow-sm"><div class="text-sm text-gray-500">Vizitatori unici</div><div id="unique-visitors" class="text-3xl font-bold mt-2">0</div></div>
@@ -83,7 +96,7 @@ main>div:first-child h1,main>div:first-child p,main>div:first-child a{color:#fff
         <div id="no-bookings" class="hidden rounded-xl bg-gray-50 p-5 text-sm text-gray-600">Nu există încă rezervări reușite prin acest cod de partener.</div>
       </div>
 
-      <div class="bg-white rounded-2xl p-6 shadow-sm mt-6"><h2 class="font-bold text-lg">Comisionul tău</h2><p class="text-gray-600 mt-2">Primești un comision de 5% din valoarea netă a fiecărei rezervări plătite cu succes și înregistrate cu codul tău. Rambursările reduc comisionul proporțional. Suma devine disponibilă pentru plată, de regulă, la 14 zile după data programată a experienței.</p><div class="mt-4 rounded-xl bg-gray-50 p-4 text-sm"><b>Plată</b><br>Plățile sunt procesate manual de FiiViu după expirarea perioadei de așteptare și verificarea datelor de plată. Comisioanele aflate în așteptare nu pot fi încă plătite.</div></div>
+      <div class="bg-white rounded-2xl p-6 shadow-sm mt-6"><h2 class="font-bold text-lg">Comisionul tău</h2><p class="text-gray-600 mt-2">Primești un comision de 5% din valoarea netă a fiecărei rezervări atribuite codului tău. Rambursările reduc comisionul proporțional. Comisionul devine eligibil numai după ce furnizorul confirmă că activitatea a avut loc.</p><div class="mt-4 rounded-xl bg-gray-50 p-4 text-sm"><b>Plată</b><br>Plățile sunt procesate lunar prin Stripe după confirmarea activității și verificarea contului beneficiarului. Comisioanele aflate în așteptare sau în dispută nu pot fi încă plătite.</div></div>
     </section>
   </main>
   <script>
@@ -122,6 +135,36 @@ main>div:first-child h1,main>div:first-child p,main>div:first-child a{color:#fff
         </div>`;
       }).join('');
     }
+    async function loadPartnerConnectStatus(){
+      const status=document.getElementById('partnerConnectStatus');
+      const start=document.getElementById('partnerConnectStart');
+      if(!status||!start)return;
+      try{
+        const response=await fetch('/api/partner/connect-status',{credentials:'same-origin',headers:authHeaders()});
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(data.error||'Starea Stripe nu a putut fi verificată.');
+        if(!data.connected){
+          status.textContent='Configurează beneficiarul și adaugă contul bancar pentru a primi comisioanele.';
+          return;
+        }
+        if(data.business_type)document.getElementById('partnerBusinessType').value=data.business_type;
+        status.textContent=data.payouts_enabled?'Stripe este verificat. Comisioanele pot fi plătite lunar.':'Verificarea Stripe este în curs. '+(data.requirements?.currently_due||[]).join(', ');
+        start.textContent=data.payouts_enabled?'Actualizează datele Stripe':'Continuă verificarea Stripe';
+      }catch(error){status.textContent=error.message||'Starea Stripe nu a putut fi verificată.';}
+    }
+    document.getElementById('partnerConnectStart')?.addEventListener('click',async()=>{
+      const button=document.getElementById('partnerConnectStart');
+      const error=document.getElementById('partnerConnectError');
+      button.disabled=true;error.textContent='';
+      try{
+        const response=await fetch('/api/partner/connect-onboarding',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({businessType:document.getElementById('partnerBusinessType').value})});
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok||!data.url)throw new Error(data.error||'Stripe nu a putut deschide verificarea.');
+        window.location.href=data.url;
+      }catch(err){error.textContent=err.message||'Configurarea plăților a eșuat.';button.disabled=false;}
+    });
+    document.getElementById('partnerConnectRefresh')?.addEventListener('click',loadPartnerConnectStatus);
+
     async function loadPartner(){
       try{
         const response=await fetch('/api/partner-stats'+(ref?'?ref='+encodeURIComponent(ref):''),{credentials:'same-origin',headers:authHeaders()});
@@ -144,6 +187,7 @@ main>div:first-child h1,main>div:first-child p,main>div:first-child a{color:#fff
         document.getElementById('paid-commission').textContent=euro(data.paidCommission,data.currency||'RON');
         renderBookings(Array.isArray(data.bookingDetails)?data.bookingDetails:[]);
         message.classList.add('hidden'); login.classList.add('hidden'); dashboard.classList.remove('hidden');
+        loadPartnerConnectStatus();
       }catch(error){message.textContent=error.message||'Datele partenerului nu au putut fi încărcate.'}
     }
     document.getElementById('login').addEventListener('submit',async event=>{
