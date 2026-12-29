@@ -516,7 +516,7 @@ test("provider Direct Charge dashboard reports net ledger earnings and no monthl
   assert.doesNotMatch(provider,/Plata va fi inclusă în următoarea plată lunară/);
   assert.match(provider,/providerBusinessType/);
   assert.match(worker,/businessType=String\(body\.businessType\|\|""\)/);
-  assert.match(worker,/businessType\);/);
+  assert.match(worker,/businessType\s*\}\);/);
 });
 
 test("Direct Charge refunds and disputes reconcile in provider account context", () => {
@@ -1253,7 +1253,7 @@ test("iOS app icon references an existing static asset", () => {
 test("signed refund webhooks revoke paid booking deposit proofs", () => {
   const webhook = read("stripe-webhook.js");
   assert.match(webhook, /async function recordRefundEvent/);
-  assert.match(webhook, /refundSucceeded/);
+  assert.match(webhook, /applyRefundToDirectChargeLedger/);
   assert.match(webhook, /UPDATE bookings SET payment_status='refunded'/);
   const worker = read("worker-entry.js");
   assert.match(worker, /!== "paid"/);
