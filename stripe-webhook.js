@@ -231,6 +231,14 @@ async function reverseConnectTransfersForRefund(env,allocationId,paymentIntentId
     const already=Number(item.reversed_amount_cents||0);
     const delta=target-already;
     if(delta<=0)continue;
+    if(String(item.transfer_id||"").startsWith("demo_transfer_")){
+      const simulated=createDemoTransferReversal(env,{transferId:String(item.transfer_id),amountCents:delta,idempotencyKey:"fiiviu-refund-reversal-"+paymentIntentId+"-"+item.recipient_kind+"-"+target});
+      const newReversed=already+simulated.amount;
+      await env.DB.prepare("UPDATE marketplace_payout_items SET reversed_amount_cents=?,status=CASE WHEN ?>=amount_cents THEN 'reversed' ELSE 'transferred' END,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind(newReversed,newReversed,item.id).run();
+      continue;
+    }
+    if(isDemoConnectSimulationEnabled(env))throw new Error("Demo mode refuses to reverse a non-demo Stripe transfer.");
     if(!isConnectPayoutExecutionAllowed(env))throw new Error("Connect transfer reversals require a matching Stripe mode; live reversals additionally require STRIPE_CONNECT_PAYOUTS_ENABLED=true.");
     const params=new URLSearchParams();
     params.set("amount",String(delta));
