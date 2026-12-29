@@ -70,7 +70,10 @@ export async function createMarketplaceMerchantAccount(env, {
       dashboard: "express",
       defaults: {
         responsibilities: {
-          fees_collector: "application"
+          // FiiViu pays processing fees; Stripe retains responsibility for
+          // unrecoverable negative balances on provider Merchant accounts.
+          fees_collector: "application",
+          losses_collector: "stripe"
         }
       },
       metadata: {
