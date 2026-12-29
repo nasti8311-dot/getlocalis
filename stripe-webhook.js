@@ -281,7 +281,17 @@ async function applyRefundToDirectChargeLedger(env,paymentIntentId){
   const total=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS refunded FROM stripe_refund_events WHERE payment_intent_id=? AND status='succeeded'").bind(paymentIntentId).first();
   const gross=Number(ledger.gross_amount_cents||0);
   const refunded=Math.min(gross,Math.max(0,Number(total?.refunded||0)));
-  if(!Number.isSafeInteger(gross)||gross<=0||!Number.isSafeInteger(refunded)||refunded<=0)return;
+  if(!Number.isSafeInteger(gross)||gross<=0||!Number.isSafeInteger(refunded))return;
+  if(refunded<=0){
+    const failed=await env.DB.prepare("SELECT refund_id FROM stripe_refund_events WHERE payment_intent_id=? AND status='failed' ORDER BY created_at DESC LIMIT 1").bind(paymentIntentId).first();
+    if(failed&&String(ledger.refund_status||"") === "pending"){
+      await env.DB.prepare("UPDATE marketplace_direct_charge_bookings SET refund_id=?,refund_status='failed',payment_status='paid',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?")
+        .bind(String(failed.refund_id||""),paymentIntentId).run();
+      await env.DB.prepare("UPDATE bookings SET payment_status='paid',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='refund_pending'")
+        .bind(paymentIntentId).run();
+    }
+    return;
+  }
   if(refunded<gross){
     await env.DB.prepare(`UPDATE marketplace_direct_charge_bookings
       SET refunded_amount_cents=?,payment_status='partially_refunded',
@@ -293,7 +303,11 @@ async function applyRefundToDirectChargeLedger(env,paymentIntentId){
     return;
   }
   const applicationFee=Number(ledger.fiiviu_application_fee_cents||0);
-  const appFeeRefunded=Number(ledger.application_fee_refunded_cents||0);
+  // A refund created by our Direct Charge helper explicitly sets
+  // refund_application_fee=true; once Stripe reports that refund succeeded,
+  // the corresponding application-fee refund has succeeded as well.
+  const appFeeRefunded=Math.max(Number(ledger.application_fee_refunded_cents||0),
+    String(ledger.refund_status||"")==="pending"?applicationFee:0);
   let transferStatus=String(ledger.partner_transfer_status||"not_required");
   let partnerReversed=Number(ledger.partner_transfer_reversed_cents||0);
   if(appFeeRefunded<applicationFee){
@@ -310,11 +324,12 @@ async function applyRefundToDirectChargeLedger(env,paymentIntentId){
     else{transferStatus="reconciliation_required";console.error("Direct Charge affiliate reversal failed",{payment_intent_id:paymentIntentId,stripe_error:result?.error?.message||"Unknown Stripe error"});}
   }else if(!String(ledger.partner_transfer_id||"").startsWith("tr_"))transferStatus="not_required";
   await env.DB.prepare(`UPDATE marketplace_direct_charge_bookings
-    SET refunded_amount_cents=gross_amount_cents,provider_refund_cents=provider_amount_cents,
-        partner_refund_cents=partner_amount_cents,fiiviu_refund_cents=fiiviu_application_fee_cents-partner_amount_cents,
+    SET refunded_amount_cents=gross_amount_cents,application_fee_refunded_cents=?,
+        provider_refund_cents=provider_amount_cents,partner_refund_cents=partner_amount_cents,
+        fiiviu_refund_cents=fiiviu_application_fee_cents-partner_amount_cents,
         partner_transfer_reversed_cents=?,partner_transfer_status=?,refund_status=CASE WHEN ?='reconciliation_required' THEN 'reconciliation_required' ELSE 'succeeded' END,
         payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?`)
-    .bind(partnerReversed,transferStatus,transferStatus,paymentIntentId).run();
+    .bind(appFeeRefunded,partnerReversed,transferStatus,transferStatus,paymentIntentId).run();
   await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?").bind(paymentIntentId).run();
 }
 async function applyRefundToMarketplaceAllocation(env,paymentIntentId){
