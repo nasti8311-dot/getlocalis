@@ -4964,7 +4964,6 @@ async function handleProviderDirectChargeOnboarding(request,env){
   try{
     const body=await request.json().catch(()=>({}));
     const businessType=String(body.businessType||"").trim();
-    if(!["individual","company"].includes(businessType))return json({error:"Bitte wähle aus, ob dein Stripe-Konto als Einzelperson oder Unternehmen geführt wird."},400);
     await ensureProvidersTable(env);
     await ensureMarketplaceProviderMerchantsTable(env);
     const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,active FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
@@ -4972,6 +4971,7 @@ async function handleProviderDirectChargeOnboarding(request,env){
     let merchant=await env.DB.prepare("SELECT stripe_account_id FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
     let accountId=String(merchant?.stripe_account_id||"").trim();
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId)){
+      if(!["individual","company"].includes(businessType))return json({error:"Bitte wähle aus, ob dein Stripe-Konto als Einzelperson oder Unternehmen geführt wird."},400);
       const account=await createMarketplaceMerchantAccount(env,{
         providerRef,displayName:provider.name,email:provider.contact_email,businessType
       });
