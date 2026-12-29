@@ -474,17 +474,11 @@ async function createMarketplacePaymentIntent(request,env,ctx){
 }
 
 async function ensureDirectChargeProviderRegistry(env){
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_provider_merchants (
-    provider_ref TEXT PRIMARY KEY,
-    stripe_account_id TEXT NOT NULL UNIQUE,
-    stripe_api_version TEXT NOT NULL DEFAULT 'v2',
-    onboarding_status TEXT NOT NULL DEFAULT 'pending',
-    card_payments_enabled INTEGER NOT NULL DEFAULT 0,
-    requirements_json TEXT NOT NULL DEFAULT '{}',
-    last_synced_at TEXT,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-  )`).run();
+  const columns=await env.DB.prepare("PRAGMA table_info(marketplace_provider_merchants)").all();
+  const required=["provider_ref","stripe_account_id","onboarding_status","card_payments_enabled","requirements_json"];
+  const existing=new Set((columns.results||[]).map(row=>String(row.name||"")));
+  const missing=required.filter(name=>!existing.has(name));
+  if(missing.length)throw new Error("Provider Merchant registry schema is missing. Apply migration 030_marketplace_direct_charges.sql before checkout: "+missing.join(", "));
 }
 
 function normalizeMarketplaceBookingTime(value){
