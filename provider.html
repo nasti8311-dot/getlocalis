@@ -321,12 +321,12 @@ accountCancelButton?.addEventListener('click',async()=>{
 });
 
 async function cancelProviderBooking(bookingId){
-  if(!confirm('Sigur dorești să anulezi această rezervare? Plata online va fi rambursată integral clientului.')) return;
+  if(!confirm('Sigur dorești să anulezi această rezervare? Se va solicita rambursarea integrală a plății online.')) return;
   try{
     const response=await fetch('/api/provider/cancel-booking',{method:'POST',headers:headers(),credentials:'same-origin',body:JSON.stringify({bookingId})});
     const data=await response.json().catch(()=>({}));
     if(!response.ok||!data.success) throw new Error(data.error||'Anularea a eșuat.');
-    alert('Rezervarea a fost anulată. Rambursarea online a fost solicitată.');
+    alert(data.refund_pending?'Rezervarea a fost anulată. Stripe procesează încă rambursarea.':'Rezervarea a fost anulată, iar Stripe a confirmat rambursarea.');
     await loadProviderOverview();
   }catch(error){alert(providerError(error.message||'Anularea a eșuat.'));}
 }
