@@ -115,4 +115,4 @@ Not launch-ready yet:
 - Refund processing now distinguishes succeeded, pending, and failed refunds. Pending refunds do not trigger affiliate transfer reversals or display as completed; failed refunds restore the booking payment state for manual follow-up. Partial/external refunds that cannot be fully allocated are flagged for reconciliation.
 - Direct Charge checkout now enforces the explicit live-checkout safety switch. Affiliate transfers enforce the live payout safety switch.
 - Stripe Accounts v2 provider Merchant accounts use platform-owned processing-fee collection with Stripe-managed negative-balance responsibility. Stripe's current Accounts v2 documentation describes this as a supported Express configuration; verify it in the connected Sandbox before launch.
-- Latest validation before this note passed for the preceding code head; rerun validation for the newest webhook account-context fallback commit.
+- GitHub Actions Validate passed for code head fe432c8dd4974db3f425ec08cd4a82c7fd366e6e, including the newest webhook account-context fallback and the checkout/affiliate live-safety guards.
