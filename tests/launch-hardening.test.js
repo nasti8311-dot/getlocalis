@@ -538,7 +538,7 @@ test("Direct Charge cancellation distinguishes succeeded, pending and failed ref
   const worker=read("worker-entry.js");
   const webhook=read("stripe-webhook.js");
   const cancel=read("cancel.html");
-  assert.match(worker,/refundStatus=String\(refund\?\.status\|\|" "\)\.toLowerCase\(\)/);
+  assert.match(worker,/refundStatus=String\(refund\?\.status\|\|""\)\.toLowerCase\(\)/);
   assert.match(worker,/payment_status='refund_pending'/);
   assert.match(worker,/refund_status='pending',payment_status='refund_pending'/);
   assert.match(webhook,/ledger\.refund_status\|\|""\)==="pending"/);
