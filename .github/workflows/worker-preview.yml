@@ -5,6 +5,7 @@ on:
     branches:
       - preview/multi-currency-control-center
       - feat/stripe-connect-marketplace-test
+      - feat/fiiviu-demo-payout-simulator
   pull_request:
     branches:
       - main
