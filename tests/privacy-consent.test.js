@@ -78,7 +78,7 @@ test("affiliate application requires and records explicit agreement acceptance",
   assert.match(worker, /body\.privacyNoticeAcknowledged[^\n]*!==["']yes["']/);
   assert.match(worker, /body\.affiliateTermsAccepted[^\n]*!==["']yes["']/);
   assert.match(worker, /INSERT INTO affiliate_contract_acceptances/);
-  assert.match(worker, /affiliateContractVersion="affiliate-v1\.0-2026-11-07"/);
+  assert.match(worker, /affiliateContractVersion="affiliate-v1.1-2026-12-29"/);
   assert.match(worker, /affiliate_contract_accepted_at/);
   assert.match(worker, /affiliateContractBlobSha=/);
   assert.match(migration, /contract_blob_sha TEXT NOT NULL/);
