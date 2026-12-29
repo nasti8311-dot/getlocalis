@@ -4184,6 +4184,9 @@ async function handleProviderCompleteBooking(request,env){
       const ledger=await env.DB.prepare("SELECT * FROM marketplace_direct_charge_bookings WHERE booking_id=? AND payment_intent_id=? LIMIT 1")
         .bind(bookingId,String(booking.payment_intent_id||"")).first();
       if(!ledger)return json({error:"Direct Charge ledger entry is missing; manual reconciliation is required."},409);
+      if(["open","lost"].includes(String(ledger.dispute_status||"none"))){
+        return json({error:"Diese Buchung hat einen offenen oder verlorenen Zahlungsstreit. Die Durchführung kann bis zur Klärung nicht bestätigt oder eine Affiliate-Provision ausgezahlt werden."},409);
+      }
       // Record the provider-confirmed completion before affiliate settlement.
       // A failed transfer can then be retried without asking the provider to reconfirm the activity.
       await env.DB.prepare("UPDATE bookings SET status='completed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed'")
@@ -4547,7 +4550,7 @@ async function ensureDirectChargeLedgerTable(env){
     "fiiviu_application_fee_cents","partner_amount_cents","partner_transfer_id","partner_transfer_reversed_cents",
     "refunded_amount_cents","application_fee_refunded_cents","provider_refund_cents","partner_refund_cents",
     "fiiviu_refund_cents","booking_date","booking_time","booking_timezone","cancellation_cutoff_at",
-    "refund_id","refund_status","payment_status","partner_transfer_status"];
+    "refund_id","refund_status","payment_status","dispute_id","dispute_status","disputed_amount_cents","partner_transfer_status"];
   const existing=new Set((columns.results||[]).map(row=>String(row.name||"")));
   const missing=required.filter(name=>!existing.has(name));
   if(missing.length)throw new Error("Direct-charge ledger schema is missing. Apply migration 030_marketplace_direct_charges.sql before accepting payments: "+missing.join(", "));
