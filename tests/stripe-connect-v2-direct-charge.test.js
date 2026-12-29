@@ -222,7 +222,7 @@ test("Direct-charge provider onboarding creates a Merchant account and assigns S
     assert.equal(request.body.configuration.merchant.capabilities.card_payments.requested, true);
     assert.equal(request.body.configuration.recipient, undefined);
     assert.equal(request.body.defaults.responsibilities.fees_collector, "application");
-    assert.equal(request.body.defaults.responsibilities.losses_collector, undefined);
+    assert.equal(request.body.defaults.responsibilities.losses_collector, "stripe");
     assert.equal(request.body.metadata.fiiviu_account_role, "direct_charge_merchant_v1");
     assert.equal(request.options.headers["Idempotency-Key"], "fiiviu-connect-v2-provider-direct-charge-v1-provider-direct-1");
   } finally {
