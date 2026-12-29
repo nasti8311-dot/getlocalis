@@ -38,7 +38,7 @@ export async function createMarketplaceMerchantAccount(env, {
   providerRef, displayName, email, businessType
 }) {
   const cleanEmail = String(email || "").trim();
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(cleanEmail)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     const error = new Error("A valid provider contact email is required before Stripe onboarding.");
     error.code = "contact_email_required";
     error.status = 400;
