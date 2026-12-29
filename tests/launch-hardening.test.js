@@ -493,6 +493,16 @@ test("provider offer editor presents full online payment and no on-site balance"
   assert.doesNotMatch(provider,/Avansul de 20% se achită online/);
 });
 
+test("booking confirmation email shows payment-model-specific summary and cancellation terms", () => {
+  const worker=read("worker-entry.js");
+  const template=read("emailjs-booking-confirmation.html");
+  assert.match(worker,/mail_payment_summary:/);
+  assert.match(worker,/The full amount was paid online/);
+  assert.match(worker,/The 20% online fee was paid/);
+  assert.match(template,/{{mail_payment_summary}}/);
+  assert.match(template,/{{mail_cancel_policy}}/);
+});
+
 test("legacy direct 20/80 bookings retain their historical model", () => {
   const worker = read("worker-entry.js");
   const webhook = read("stripe-webhook.js");
