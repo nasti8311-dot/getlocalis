@@ -185,10 +185,18 @@ export default {
           return json({ error: "Booking finalization is not configured." }, 500);
         }
 
-        const paymentIntent = await stripeGet(
-          env,
-          "/v1/payment_intents/" + encodeURIComponent(paymentIntentId)
-        );
+        const requestedProviderAccount=String(body?.providerConnectAccountId||"").trim();
+        const paymentIntent = /^acct_[A-Za-z0-9]+$/.test(requestedProviderAccount)
+          ? await retrieveProviderDirectChargePaymentIntent(env,requestedProviderAccount,paymentIntentId)
+          : await stripeGet(env,"/v1/payment_intents/" + encodeURIComponent(paymentIntentId));
+        if (String(paymentIntent?.metadata?.payment_model||"")==="connect_direct_charge_v1" &&
+            String(paymentIntent?.metadata?.provider_connect_account_id||"")!==requestedProviderAccount) {
+          return json({ error: "Connected provider account does not match the PaymentIntent." }, 403);
+        }
+        if (String(paymentIntent?.metadata?.payment_model||"")==="connect_direct_charge_v1" &&
+            !/^acct_[A-Za-z0-9]+$/.test(requestedProviderAccount)) {
+          return json({ error: "Provider account is required to confirm this Direct Charge." }, 400);
+        }
 
         if (paymentIntent?.status !== "succeeded") {
           return json({
