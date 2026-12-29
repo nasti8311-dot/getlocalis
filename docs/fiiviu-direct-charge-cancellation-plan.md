@@ -25,7 +25,9 @@ Preferred architecture to implement and verify: Stripe Connect **direct charges*
 - Do not create a platform charge for 100% of the booking and do not transfer the provider's 80% later.
 - Verify Stripe Connect account capabilities, charge type, fee collection, cross-account transfer availability, and fee/refund behavior in test mode before claiming this flow works. If the affiliate transfer path is not available for the connected-account/platform configuration, stop and document the limitation rather than silently switching to separate charges and transfers.
 - Store the Stripe charge/payment identifiers, recipient references, gross amount, currency, fee amounts, and idempotency keys per booking. Never derive financial shares from browser input.
-- The Stripe processing-fee payer must be explicitly confirmed and reflected in provider terms and accounting. Do not silently deduct additional amounts from the 80/20 or 80/15/5 allocation.
+- Accounts v2 responsibilities must be selected deliberately. Stripe documents that `defaults.responsibilities.fees_collector=application` makes the platform pay processing fees, while `stripe` makes the connected account pay them for direct charges. This materially changes whether FiiViu's 20%/15% is gross or net of processing fees. The owner must decide this before implementation; do not silently deduct fees from the agreed shares.
+- Confirm the connected-account merchant configuration and merchant-of-record responsibilities with Stripe and Romanian counsel. Direct charges create the payment on the connected account; this has consequences for customer-facing identity, refunds, disputes, tax and liability. Do not assume that choosing Direct Charges alone settles FiiViu's legal role.
+- For full direct-charge refunds, refund the connected-account charge and explicitly refund the application fee (Stripe's `refund_application_fee` behavior); a normal charge refund does not by itself mean the platform fee is returned. Test this exact path in Sandbox.
 
 ## Refund and cancellation behavior
 
