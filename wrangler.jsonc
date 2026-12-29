@@ -58,7 +58,8 @@
     "r2_buckets": [
       {
         "binding": "PROVIDER_IMAGES",
-        "bucket_name": "fiiviu-provider-images-preview"
+        "bucket_name": "fiiviu-provider-images-preview",
+        "jurisdiction": "eu"
       }
     ]
   }
