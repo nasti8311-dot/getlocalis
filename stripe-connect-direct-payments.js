@@ -76,7 +76,7 @@ export async function createProviderDirectChargePaymentIntent(env, {
 export async function retrieveProviderDirectChargePaymentIntent(env, providerAccountId, paymentIntentId) {
   const id = String(paymentIntentId || "").trim();
   if (!/^pi_[A-Za-z0-9]+$/.test(id)) throw new Error("A valid PaymentIntent ID is required.");
-  return stripeRequest(env, providerAccountId, "/v1/payment_intents/" + encodeURIComponent(id));
+  return stripeRequest(env, providerAccountId, "/v1/payment_intents/" + encodeURIComponent(id) + "?expand[]=payment_method");
 }
 
 /**
