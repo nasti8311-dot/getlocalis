@@ -11,7 +11,7 @@
 export function bucharestLocalDateTimeToUtc(dateValue, timeValue) {
   const date = String(dateValue || "").trim();
   const time = String(timeValue || "").trim();
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(time)) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
   const [year, month, day] = date.split("-").map(Number);
   const [hour, minute] = time.split(":").map(Number);
   const guess = Date.UTC(year, month - 1, day, hour, minute);
