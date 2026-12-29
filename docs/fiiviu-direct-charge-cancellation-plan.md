@@ -29,6 +29,20 @@ New bookings use Stripe Connect Direct Charges on the provider's Accounts v2 Mer
 - All money allocations are calculated server-side in integer cents. Browser values are never authoritative.
 - Full Direct Charge refunds explicitly refund the application fee. Any already-paid affiliate transfer must be reversed idempotently; failed reversals enter reconciliation.
 
+## Stripe architecture fit — owner confirmation required
+
+Stripe's current Connect guidance distinguishes direct charges from marketplace-style indirect charges:
+- Direct charges are transactions between the connected account and its customer. Stripe describes them as best suited to software platforms where customers often transact directly with the connected merchant.
+- Destination charges are described as best suited to marketplaces where customers transact with the platform for services provided by connected accounts.
+- Stripe's Connect integration recommendations do support direct charges with platform-owned payment fees and Stripe-owned negative-balance responsibility. The selected `fees_collector=application`, `losses_collector=stripe` combination is therefore technically consistent with the direct-charge fee/liability matrix.
+- This does not by itself establish that Stripe has approved FiiViu's specific business model or platform profile. Before production, confirm the platform profile and merchant-of-record/contracting-party description with Stripe for the actual platform country and provider countries. Do not silently switch to destination charges: that would change the payment merchant and contradict the confirmed provider-as-seller requirement.
+- If FiiViu is incorporated in a different country from its providers, obtain Stripe confirmation for the cross-border country pair before enabling connected-account payments.
+
+References:
+- https://docs.stripe.com/connect/charges
+- https://docs.stripe.com/connect/integration-recommendations
+- https://docs.stripe.com/connect/saas/tasks/app-fees
+
 ## Implementation currently on PR #314
 
 - Marketplace checkout resolves a provider Merchant account, requires active `card_payments`, calculates 80/20 or 80/15/5 server-side, and creates the PaymentIntent in provider-account context with `application_fee_amount`.
@@ -55,7 +69,7 @@ Migration `030_marketplace_direct_charges.sql` was applied successfully to the i
 
 ## Validation
 
-Latest PR head: `9eca4fb4c2ee96285d25a2a426e01f72563511fa`.
+Latest PR head before this documentation update: `961b42bb6268d7faedb6fcebca328957e8f347af`.
 - Cloudflare Pages preview check: passed.
 - Cloudflare Workers build: passed.
 - Both syntax checks: passed.
@@ -67,12 +81,12 @@ These checks do not prove that Stripe Sandbox onboarding, payment, webhook, affi
 
 ## Remaining launch blockers
 
-1. Create a real test Accounts v2 Merchant account for a consenting test provider. The connected Stripe integration available to this session does not expose the Accounts v2 account-create operation; do not substitute Accounts v1 or invent provider identity/contact details.
+1. Create a real test Accounts v2 Merchant account for a consenting test provider. Stripe's connected API tool currently does not expose POST /v2/core/accounts; its API search returns only Accounts v1 for connected-account listing. Do not substitute Accounts v1 or invent provider identity/contact details.
 2. Run full Sandbox tests: Merchant onboarding and active capability, provider-context checkout, payment/webhook finalization, 80/20 and 80/15/5 allocations, affiliate transfer after completion, full refund with application-fee reversal, affiliate transfer reversal, pending/failed refund handling, retries and disputes.
 3. Verify Stripe processing-fee debits and the selected negative-balance/loss responsibility in Sandbox.
 4. Verify the actual remote EmailJS template contains and uses `mail_payment_summary` and `mail_cancel_policy`; repository markup alone does not update the remote template.
 5. Owner must decide late-cancellation and no-show treatment and approve the manual-review workflow.
-6. Romanian legal/accounting counsel must review provider-as-seller terms, customer disclosures, invoices/receipts, VAT/tax, consumer rights, disputes and risk allocation.
+6. Qualified counsel/accountant in the actual company jurisdiction must review provider-as-seller terms, customer disclosures, invoices/receipts, VAT/tax, consumer rights, disputes and risk allocation. Romanian review is required if the entity or operations are Romanian.
 7. Perform a browser-level smoke test on the preview when a no-cost, authorized browser path is available. No paid browser service is authorized.
 
 ## Safety and release gate
@@ -80,3 +94,8 @@ These checks do not prove that Stripe Sandbox onboarding, payment, webhook, affi
 - PR #314 remains draft and unmerged; PR #311 remains draft and unmerged.
 - No production D1 migration, production deployment, production secret/configuration change, live Stripe resource, live payment, transfer or payout has been performed.
 - Do not merge or deploy until the Sandbox, operational, EmailJS and legal blockers above are closed.
+
+
+## Release decision added 2026-12-29
+
+The direct-charge design remains the only implementation currently aligned with the owner's explicit provider-as-seller decision, but Stripe's published guidance generally positions destination charges for marketplaces and direct charges for connected merchants transacting directly with their customers. This is a platform-profile/compliance confirmation gate, not a code-only question. The platform incorporation country and provider operating countries must be confirmed before choosing a production Connect route.
