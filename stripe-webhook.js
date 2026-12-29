@@ -2,6 +2,7 @@ import { finalizePaidBooking } from "./worker-entry.js";
 import { allocateProportionalRefund } from "./marketplace-financials.js";
 import { isConnectPayoutExecutionAllowed, isStripeModeConsistent } from "./stripe-connect-v2.js";
 import { marketplaceMerchantStatus, retrieveMarketplaceMerchantAccount } from "./stripe-connect-v2-direct-charge.js";
+import { retrieveProviderDirectChargePaymentIntent } from "./stripe-connect-direct-payments.js";
 const DEFAULT_TOLERANCE_SECONDS = 300;
 export { calculateSettlementReleaseAt, parseBookingDateTime };
 const PROVIDER_SHARE_PERCENT = 82.5;
@@ -48,7 +49,7 @@ export async function handleStripeWebhook(request, env) {
         paymentIntent?.id &&
         String(metadata.fiiviu_checkout || "") === "1" &&
         String(metadata.booking_id || "").startsWith("FV-") &&
-        ["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1"].includes(String(metadata.payment_model || ""))
+        ["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(String(metadata.payment_model || ""))
       ) {
         try {
           await finalizePaidBooking(env, paymentIntent);
@@ -72,11 +73,21 @@ export async function handleStripeWebhook(request, env) {
       const legacyConnectPayment = paymentModel === "legacy_connect";
       const directProviderPayment = paymentModel === "fiiviu_fee_20_direct_80";
       const fullValueConnectPayment = paymentModel === "connect_separate_charges_transfers_v1";
+      const providerDirectCharge = paymentModel === "connect_direct_charge_v1";
+      const providerAccountId = String(metadata.provider_connect_account_id || "").trim();
+      const directChargeEventAccountMatches = providerDirectCharge &&
+        /^acct_[A-Za-z0-9]+$/.test(providerAccountId) &&
+        String(event.account || "") === providerAccountId;
       const isFiiViuCheckout =
         String(metadata.fiiviu_checkout || "") === "1" &&
         String(metadata.booking_id || "").startsWith("FV-") &&
-        (directProviderPayment || fullValueConnectPayment || /^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || "")));
-      if (isFiiViuCheckout && fullValueConnectPayment) {
+        (directProviderPayment || fullValueConnectPayment || providerDirectCharge || /^acct_[A-Za-z0-9]+$/.test(providerAccountId));
+      if (providerDirectCharge && !directChargeEventAccountMatches) {
+        throw new Error("Direct-charge webhook account does not match the provider account in PaymentIntent metadata");
+      }
+      if (isFiiViuCheckout && providerDirectCharge) {
+        await finalizePaidBooking(env, paymentIntent);
+      } else if (isFiiViuCheckout && fullValueConnectPayment) {
         await finalizePaidBooking(env, paymentIntent);
         await createMarketplacePaymentAllocation(env, paymentIntent);
       } else if (isFiiViuCheckout && !directProviderPayment) {
