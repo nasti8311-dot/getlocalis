@@ -84,3 +84,24 @@ No merge, production deployment, production schema migration, production secret/
 - The Merchant helper's provider-email validation was corrected, and its tests now cover Merchant retrieval plus Merchant capability webhook event types.
 - CI has a dedicated step for the provider-context direct-charge/refund primitives. A new successful GitHub Actions run for the latest branch commits has not yet been confirmed.
 - These are still groundwork only. The production-facing checkout route in `marketplace-entry.js` still creates the existing platform-side separate-charge PaymentIntent, provider onboarding still creates Recipient accounts, and the Stripe webhook/finalizer still follows the existing settlement path. The direct-charge flow is therefore **not enabled**. The next integration steps are: create and track separate provider Merchant accounts without overwriting existing Recipient accounts; verify Merchant `card_payments` readiness; switch only new checkout requests to provider-context PaymentIntents with server-calculated 20% application fees; finalize connected-account PaymentIntents from webhooks; and implement idempotent connected-account cancellation/refund plus affiliate commission handling. Do not activate checkout until those steps and the D1 ledger migration have been tested end to end.
+
+
+## Implementation progress — 2026-12-29
+
+The branch now contains an initial end-to-end Direct Charge path:
+- Marketplace checkout resolves the provider's Accounts v2 Merchant account, verifies active `card_payments`, calculates 80/20 or 80/15/5 server-side, and creates the PaymentIntent in the provider account with `application_fee_amount`.
+- The checkout bridge carries the connected provider account into browser-triggered booking finalization; finalization retrieves the PaymentIntent in that connected-account context.
+- Successful payment finalization writes the direct-charge ledger row, including the UTC cancellation cutoff derived from the Bucharest-local start time.
+- The Stripe webhook pays a verified affiliate's 5% share from FiiViu's application-fee proceeds using an idempotent platform transfer.
+- Full Direct Charge refunds reverse the application fee; the cancellation ledger helper also attempts to reverse a previously paid affiliate transfer and flags failed reversals for reconciliation.
+- Provider onboarding/status routes and provider-page controls for Merchant accounts are present on this branch.
+
+Validation: GitHub Actions Validate run #2494 passed on commit `3e892f583430382cb9374fc74d43d2dabdf88f5b`, including JavaScript syntax, workflow YAML, regression tests, Direct Charge tests, and Wrangler dry-run.
+
+Not launch-ready yet:
+- Migration `030_marketplace_direct_charges.sql` has not been applied to any database.
+- No end-to-end Stripe Sandbox checkout/webhook/refund run has been completed.
+- Confirm Stripe fee and loss responsibility in a real test configuration; `losses_collector` remains deliberately unspecified.
+- Provider/affiliate dashboards, customer confirmation and email wording, checkout disclosures, and legal pages still need a full consistency pass.
+- Cancellation treatment inside 24 hours and no-show treatment still require an explicit owner/legal decision.
+- PR #314 remains draft and unmerged. No deployment, production D1 change, live payment, transfer, or payout has been performed.
