@@ -2,6 +2,7 @@ import baseWorker from "./worker-entry.js";
 import partnerWorker, { translateOfferFields, translationFieldsNeedRefresh, ensureOffersTable } from "./worker.js";
 import { authenticateProviderSession } from "./provider-auth.js";
 import { calculateDirectChargeShares } from "./marketplace-direct-charges.js";
+import { isStripeCheckoutExecutionAllowed } from "./stripe-connect-v2.js";
 import { createProviderDirectChargePaymentIntent } from "./stripe-connect-direct-payments.js";
 import { retrieveMarketplaceMerchantAccount, marketplaceMerchantStatus } from "./stripe-connect-v2-direct-charge.js";
 
@@ -169,6 +170,7 @@ async function handlePublicOffers(request,env){
 }
 
 async function createMarketplacePaymentIntent(request,env,ctx){
+  if(!isStripeCheckoutExecutionAllowed(env))return json({error:"Stripe checkout is disabled for this environment. Verify STRIPE_MODE and the explicit live checkout/payout switches."},503);
   let body;
   try{ body=await request.json(); }catch(_){ return json({error:"Invalid JSON payload"},400); }
   if(!env.DB)return json({error:"D1 database not configured"},500);
