@@ -550,6 +550,15 @@ test("Direct Charge cancellation distinguishes succeeded, pending and failed ref
   assert.match(cancel,/d\.refund_pending\?tr\('refundPending'\)/);
 });
 
+test("new Direct Charge checkout and affiliate transfers retain explicit live safety switches", () => {
+  const marketplace=read("marketplace-entry.js");
+  const worker=read("worker-entry.js");
+  assert.match(marketplace,/isStripeCheckoutExecutionAllowed\(env\)/);
+  assert.match(marketplace,/Stripe checkout is disabled for this environment/);
+  assert.match(worker,/isConnectPayoutExecutionAllowed\(env\)/);
+  assert.match(worker,/Affiliate transfer is disabled by the Stripe payout safety switch/);
+});
+
 test("legacy direct 20/80 bookings retain their historical model", () => {
   const worker = read("worker-entry.js");
   const webhook = read("stripe-webhook.js");
