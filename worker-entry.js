@@ -4149,16 +4149,19 @@ async function handleProviderOverview(request,env){
     `).bind(providerRef,provider.name,providerRef).all();
     const all=rows.results||[];
 
-    const directBookings=all.filter(r=>r.payment_model==="fiiviu_fee_20_direct_80");
+    const legacyDirectBookings=all.filter(r=>r.payment_model==="fiiviu_fee_20_direct_80");
+    const providerDirectBookings=all.filter(r=>r.payment_model==="connect_direct_charge_v1"&&r.payment_status==="paid"&&["confirmed","completed"].includes(String(r.status||"")));
     const connectRows=await env.DB.prepare("SELECT * FROM marketplace_payment_allocations WHERE provider_ref=? ORDER BY booking_date DESC,id DESC").bind(providerRef).all().catch(()=>({results:[]}));
     const allocations=connectRows.results||[];
-    const legacyGross=directBookings.reduce((sum,r)=>sum+Number(r.total_amount_cents||r.amount_cents||0),0);
-    const legacyProvider=directBookings.reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0);
+    const legacyGross=legacyDirectBookings.reduce((sum,r)=>sum+Number(r.total_amount_cents||r.amount_cents||0),0);
+    const legacyProvider=legacyDirectBookings.reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0);
+    const directChargeGross=providerDirectBookings.reduce((sum,r)=>sum+Number(r.total_amount_cents||r.amount_cents||0),0);
+    const directChargeProvider=providerDirectBookings.reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0);
     const connectGross=allocations.reduce((sum,r)=>sum+Number(r.gross_amount_cents||0),0);
     const connectProvider=allocations.reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
-    const grossRevenueCents=legacyGross+connectGross;
-    const providerDueCents=legacyProvider+connectProvider;
-    const availableCents=directBookings.filter(r=>r.status==="confirmed"&&r.payment_status==="paid")
+    const grossRevenueCents=legacyGross+directChargeGross+connectGross;
+    const providerDueCents=legacyProvider+directChargeProvider+connectProvider;
+    const availableCents=legacyDirectBookings.filter(r=>r.status==="confirmed"&&r.payment_status==="paid")
       .reduce((sum,r)=>sum+Number(r.provider_due_cents||0),0)+allocations.filter(r=>r.completion_status==="completed"&&["eligible","partially_transferred"].includes(String(r.payout_status||"")))
       .reduce((sum,r)=>sum+Math.max(0,Number(r.provider_amount_cents||0)-Number(r.provider_refund_cents||0)),0);
     const pendingCents=allocations.filter(r=>r.completion_status!=="completed"&&r.payout_status!=="refunded")
@@ -4171,7 +4174,7 @@ async function handleProviderOverview(request,env){
     return json({
       provider,
       stripeConnectConfigured:allocations.length>0 || /^acct_[A-Za-z0-9]+$/.test(String(provider.connect_account_id||"")),
-      stats:{bookings:all.length,grossRevenueCents,providerRevenueCents:providerDueCents,availableCents,pendingCents,paidOutCents},
+      stats:{bookings:all.length,grossRevenueCents,providerRevenueCents:providerDueCents,directChargeProviderCents:directChargeProvider,availableCents,pendingCents,paidOutCents},
       upcomingBookings:upcoming,
       pastBookings:past
     });
