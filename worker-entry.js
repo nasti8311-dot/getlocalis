@@ -2083,7 +2083,7 @@ export async function finalizePaidBooking(
           providerDueCents,Number(metadata.application_fee_cents||0),partnerAmount,
           clean(metadata.booking_date),clean(metadata.booking_time),
           new Date(experienceStart.getTime()-CANCELLATION_HOURS*60*60*1000).toISOString(),
-          partnerAmount>0?"pending":"not_required"
+          partnerAmount>0?"pending_completion":"not_required"
         ).run();
     }
 
@@ -4138,11 +4138,64 @@ async function handleProviderCompleteBooking(request,env){
     const body=await request.json().catch(()=>({}));
     const bookingId=String(body.bookingId||body.booking_id||"").trim();
     if(!/^FV-[A-F0-9]{12}$/.test(bookingId))return json({error:"Invalid booking ID"},400);
-    const booking=await env.DB.prepare("SELECT booking_id,provider_ref,status,payment_status,booking_date,booking_time,customer_language FROM bookings WHERE booking_id=? AND provider_ref=? LIMIT 1").bind(bookingId,providerRef).first();
+    const booking=await env.DB.prepare("SELECT booking_id,provider_ref,status,payment_status,booking_date,booking_time,customer_language,payment_model,partner_ref,payment_intent_id FROM bookings WHERE booking_id=? AND provider_ref=? LIMIT 1").bind(bookingId,providerRef).first();
     if(!booking)return json({error:"Booking not found for this provider"},404);
     if(!["paid","partially_refunded"].includes(String(booking.payment_status||""))||!["confirmed","completed"].includes(String(booking.status||"")))return json({error:"Only paid, confirmed bookings can be completed."},409);
     const scheduled=parseBookingDateTime(booking.booking_date,booking.booking_time,booking.customer_language);
     if(!scheduled||scheduled.getTime()>Date.now())return json({error:"Die Aktivität kann erst nach dem gebuchten Termin als durchgeführt bestätigt werden."},409);
+
+    if(String(booking.payment_model||"")==="connect_direct_charge_v1"){
+      await ensureDirectChargeLedgerTable(env);
+      const ledger=await env.DB.prepare("SELECT * FROM marketplace_direct_charge_bookings WHERE booking_id=? AND payment_intent_id=? LIMIT 1")
+        .bind(bookingId,String(booking.payment_intent_id||"")).first();
+      if(!ledger)return json({error:"Direct Charge ledger entry is missing; manual reconciliation is required."},409);
+      const partnerAmount=Number(ledger.partner_amount_cents||0);
+      let transferId=String(ledger.partner_transfer_id||"");
+      if(partnerAmount>0&&!transferId.startsWith("tr_")){
+        const destination=String(ledger.partner_connect_account_id||"").trim();
+        const partner=String(ledger.partner_ref||"").trim().toUpperCase();
+        if(!env.STRIPE_SECRET_KEY||!/^acct_[A-Za-z0-9]+$/.test(destination)||!partner){
+          await env.DB.prepare("UPDATE marketplace_direct_charge_bookings SET partner_transfer_status='reconciliation_required',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?")
+            .bind(bookingId).run();
+          return json({error:"Affiliate destination is missing; manual reconciliation is required."},409);
+        }
+        const params=new URLSearchParams();
+        params.set("amount",String(partnerAmount));
+        params.set("currency",String(ledger.currency||"eur").toLowerCase());
+        params.set("destination",destination);
+        params.set("transfer_group",bookingId);
+        params.set("metadata[booking_id]",bookingId);
+        params.set("metadata[payment_intent_id]",String(booking.payment_intent_id||""));
+        params.set("metadata[partner_ref]",partner);
+        params.set("metadata[settlement]","fiiviu_direct_charge_affiliate_5_percent_after_completion");
+        const response=await fetch("https://api.stripe.com/v1/transfers",{
+          method:"POST",
+          headers:{
+            Authorization:"Bearer "+env.STRIPE_SECRET_KEY,
+            "Content-Type":"application/x-www-form-urlencoded",
+            "Idempotency-Key":"fiiviu-direct-affiliate-complete-"+String(booking.payment_intent_id||"")
+          },
+          body:params
+        });
+        const result=await response.json().catch(()=>({}));
+        if(!response.ok){
+          await env.DB.prepare("UPDATE marketplace_direct_charge_bookings SET partner_transfer_status='reconciliation_required',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?")
+            .bind(bookingId).run();
+          console.error("FiiViu affiliate Direct Charge transfer failed",{
+            booking_id:bookingId,partner_ref:partner,stripe_error:result?.error?.message||"Unknown Stripe error"
+          });
+          return json({error:"Activity completion was recorded, but the affiliate transfer needs manual reconciliation."},502);
+        }
+        transferId=String(result.id||"");
+        if(!transferId.startsWith("tr_"))throw new Error("Stripe returned an invalid affiliate transfer identifier.");
+        await env.DB.prepare("UPDATE marketplace_direct_charge_bookings SET partner_transfer_id=?,partner_transfer_status='transferred',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND payment_intent_id=?")
+          .bind(transferId,bookingId,String(booking.payment_intent_id||"")).run();
+      }
+      await env.DB.prepare("UPDATE bookings SET status='completed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='confirmed'")
+        .bind(bookingId).run();
+      return json({success:true,booking_id:bookingId,payment_model:"connect_direct_charge_v1",
+        affiliate_transfer_status:partnerAmount>0?"transferred":"not_required",affiliate_transfer_id:transferId||null},200);
+    }
 
     const allocation=await env.DB.prepare("SELECT id,refund_amount_cents,gross_amount_cents,payout_status FROM marketplace_payment_allocations WHERE booking_id=? LIMIT 1").bind(bookingId).first();
     if(!allocation)return json({error:"Connect payment allocation is not available for this booking."},409);
@@ -4158,7 +4211,6 @@ async function handleProviderCompleteBooking(request,env){
     return json({error:error?.message||"Activity completion could not be saved."},500);
   }
 }
-
 async function handleProviderOverview(request,env){
   if(request.method!=="GET")return json({error:"Metodă nepermisă."},405);
   if(!env.DB)return json({error:"Baza de date nu este configurată."},500);
