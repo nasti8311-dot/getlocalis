@@ -1256,7 +1256,9 @@ async function handleCancellation(request, env) {
           ? await refundProviderDirectChargePaymentIntent(env,{providerAccountId:String(booking.provider_connect_account_id||""),paymentIntentId:booking.payment_intent_id,idempotencyKey:token})
           : await stripeRefundPaymentIntent(env, booking.payment_intent_id, token))
         : null;
-      const refundSucceeded=Boolean(refund&&String(refund.status||"").toLowerCase()==="succeeded");
+      const refundStatus=String(refund?.status||"").toLowerCase();
+      if(refund&&["failed","canceled"].includes(refundStatus))throw new Error("Stripe konnte die Rückerstattung nicht ausführen.");
+      const refundSucceeded=Boolean(refund&&refundStatus==="succeeded");
       const refundPending=Boolean(refund&&!refundSucceeded);
 
       await env.DB
@@ -1370,7 +1372,9 @@ async function handleProviderCancellation(request, env) {
       const refund = String(booking.payment_model||"")==="connect_direct_charge_v1"
         ? await refundProviderDirectChargePaymentIntent(env,{providerAccountId:String(booking.provider_connect_account_id||""),paymentIntentId:booking.payment_intent_id,idempotencyKey:"provider-cancel-"+booking.booking_id})
         : await stripeRefundPaymentIntent(env, booking.payment_intent_id, "provider-cancel-" + booking.booking_id);
-      const refundSucceeded=String(refund.status||"").toLowerCase()==="succeeded";
+      const refundStatus=String(refund.status||"").toLowerCase();
+      if(["failed","canceled",""].includes(refundStatus))throw new Error("Stripe konnte die Rückerstattung nicht ausführen.");
+      const refundSucceeded=refundStatus==="succeeded";
       const refundPending=!refundSucceeded;
       await env.DB.prepare("UPDATE bookings SET status='cancelled',payment_status=?,cancelled_at=CURRENT_TIMESTAMP,cancellation_refund_id=?,cancellation_reason='provider',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'")
         .bind(refundSucceeded?"refunded":"refund_pending",refund.id,bookingId).run();
