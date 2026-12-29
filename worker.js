@@ -1010,7 +1010,7 @@ async function getPartnerStats(env,partnerRef){
       paymentIntentId:row.payment_intent_id,bookingId:row.booking_id,
       tourName:row.booking_id,guests:1,amount:gross/100,refunded:refunded/100,netAmount:net/100,
       commission:commission/100,
-      commissionStatus:transferStatus==="reconciliation_required"?"reconciliation_required":(transferred?"paid":"pending"),
+      commissionStatus:transferStatus==="reconciliation_required"?"reconciliation_required":(transferred?"paid":(transferStatus==="pending_completion"?"pending_completion":"pending")),
       commissionAvailableAt:row.updated_at||null,bookingDate:row.booking_date||"",
       bookingTime:row.booking_time||"",currency:String(row.currency||"ron").toLowerCase(),
       created:row.created_at?Math.floor(Date.parse(row.created_at.replace(" ","T")+"Z")/1000):0
