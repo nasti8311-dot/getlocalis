@@ -4959,6 +4959,9 @@ async function handleProviderDirectChargeOnboarding(request,env){
   const providerRef=await providerRefFromSession(request,env);
   if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
   try{
+    const body=await request.json().catch(()=>({}));
+    const businessType=String(body.businessType||"").trim();
+    if(!["individual","company"].includes(businessType))return json({error:"Bitte wähle aus, ob dein Stripe-Konto als Einzelperson oder Unternehmen geführt wird."},400);
     await ensureProvidersTable(env);
     await ensureMarketplaceProviderMerchantsTable(env);
     const provider=await env.DB.prepare("SELECT provider_ref,name,contact_email,active FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(providerRef).first();
@@ -4967,7 +4970,7 @@ async function handleProviderDirectChargeOnboarding(request,env){
     let accountId=String(merchant?.stripe_account_id||"").trim();
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId)){
       const account=await createMarketplaceMerchantAccount(env,{
-        providerRef,displayName:provider.name,email:provider.contact_email,businessType:"company"
+        providerRef,displayName:provider.name,email:provider.contact_email,businessType
       });
       accountId=String(account.id||"");
       if(!/^acct_[A-Za-z0-9]+$/.test(accountId))throw new Error("Stripe did not return a valid Merchant account ID.");
