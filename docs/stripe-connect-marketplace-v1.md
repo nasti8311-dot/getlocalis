@@ -25,7 +25,7 @@
 - Monthly Connect payout cron: `0 5 1 * *`; legacy settlement cron remains separate.
 - Migrations 028 and 029 were applied only to the isolated preview D1. Migration 029 adds `connect_recipients.stripe_api_version`; existing rows default to `v1` so historical connected accounts retain their API path.
 - No production migration was applied and no production deployment was run for this branch.
-- The dedicated Connect preview profile points only to the isolated D1 database and preview R2 bucket. It has no production route, production email binding or payout cron.
+- The dedicated Connect preview profile points only to the isolated D1 database and preview R2 bucket. It has no production route and no payout cron. It does have a preview email binding; any outbound email is an external side effect and must be treated as such. QA bootstrap email is gated to the preview hostname, test mode and its dedicated bootstrap secret.
 - Production deploy workflow performs read-only checks for migration 028 tables and blocks deployment while legacy 20/80 and 14-day legal wording remains.
 
 ## Isolated preview deployment and webhook
