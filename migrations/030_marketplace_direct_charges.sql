@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS marketplace_direct_charge_bookings (
   refund_status TEXT NOT NULL DEFAULT 'none'
     CHECK (refund_status IN ('none','requested','pending','succeeded','failed','reconciliation_required')),
   payment_status TEXT NOT NULL DEFAULT 'pending'
-    CHECK (payment_status IN ('pending','paid','partially_refunded','refunded','disputed','failed')),
+    CHECK (payment_status IN ('pending','paid','refund_pending','partially_refunded','refunded','disputed','failed')),
   dispute_id TEXT,
   dispute_status TEXT NOT NULL DEFAULT 'none'
     CHECK (dispute_status IN ('none','open','won','lost')),
