@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createMarketplaceRecipientAccount,
-  createMarketplaceMerchantAccount,\n  marketplaceMerchantStatus,
+  createMarketplaceMerchantAccount,
+  marketplaceMerchantStatus,
   createMarketplaceRecipientAccountLink,
   retrieveMarketplaceRecipientAccount,
   marketplaceRecipientStatus
