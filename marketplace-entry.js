@@ -650,6 +650,7 @@ function normalizeAvailableTimes(value){
   return raw.split(",").map(v=>v.trim()).filter(Boolean);
 }
 function toBucharestDate(dateValue,timeValue){
+  // The shared converter applies the Europe/Bucharest timezone and DST rules.
   return bucharestLocalDateTimeToUtc(dateValue,timeValue);
 }
 async function handleMarketplaceWebhook(request,env,ctx){
