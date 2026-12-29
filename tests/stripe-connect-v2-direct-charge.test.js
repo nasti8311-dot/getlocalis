@@ -239,7 +239,7 @@ test("Direct-charge merchant readiness requires active card_payments capability"
     configuration: { merchant: { capabilities: { card_payments: { status: "pending" } } } }
   }).status, "pending");
   assert.equal(marketplaceMerchantStatus({
-    configuration: { merchant: { capabilities: { card_payments: { status: "restricted", status_details: [{ code: "requirements_past_due" }] } } }
+    configuration: { merchant: { capabilities: { card_payments: { status: "restricted", status_details: [{ code: "requirements_past_due" }] } } } }
   }).status, "restricted");
 });
 
