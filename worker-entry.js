@@ -1360,7 +1360,7 @@ async function handleProviderCancellation(request, env) {
       if(String(booking.payment_model||"")==="connect_separate_charges_transfers_v1")await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(bookingId).run();
       const cancelledBooking = await env.DB.prepare("SELECT * FROM bookings WHERE booking_id=? LIMIT 1").bind(bookingId).first();
       const notifications = await sendCancellationNotifications(env, cancelledBooking || { ...booking, status: "cancelled", payment_status: "refunded", cancellation_refund_id: refund.id });
-      return json({ success: true, status: "cancelled", refunded: true, refund_id: refund.id, message: String(booking.payment_model||"")==="connect_separate_charges_transfers_v1" ? "Anbieter-Stornierung: Der vollständige online bezahlte Betrag wurde zur Rückerstattung angewiesen." : "Anbieter-Stornierung: Die Onlinegebühr wurde vollständig zur Rückerstattung angewiesen.", notifications });
+      return json({ success: true, status: "cancelled", refunded: true, refund_id: refund.id, message: ["connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(String(booking.payment_model||"")) ? "Anbieter-Stornierung: Der vollständige online bezahlte Betrag wurde zur Rückerstattung angewiesen." : "Anbieter-Stornierung: Die Onlinegebühr wurde vollständig zur Rückerstattung angewiesen.", notifications });
     } catch (error) {
       await env.DB.prepare("UPDATE bookings SET status='confirmed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(bookingId).run();
       throw error;
@@ -4227,7 +4227,7 @@ async function handleProviderOverview(request,env){
     // amounts. This keeps provider revenue/payout figures consistent with Stripe.
     const rows=await env.DB.prepare(`
       SELECT b.booking_id,b.booking_date,b.booking_time,b.status,b.payment_status,b.currency,
-             b.experience_name,b.customer_name,b.customer_email,b.guests,b.amount_cents,b.total_amount_cents,b.fiiviu_fee_cents,b.provider_due_cents,b.payment_model,
+             b.experience_name,b.customer_name,b.customer_email,b.guests,b.amount_cents,b.total_amount_cents,b.fiiviu_fee_cents,b.provider_due_cents,b.payment_model,b.partner_ref,
              o.pay_on_site_cash,o.pay_on_site_card,
              s.payment_intent_id,s.total_amount_cents AS settlement_total_amount_cents,s.provider_amount_cents,
              s.provider_transfer_amount_cents,s.settlement_status,s.provider_transfer_id,
