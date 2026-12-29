@@ -70,8 +70,7 @@ export async function createMarketplaceMerchantAccount(env, {
       dashboard: "express",
       defaults: {
         responsibilities: {
-          fees_collector: "application",
-          losses_collector: "application"
+          fees_collector: "application"
         }
       },
       metadata: {
