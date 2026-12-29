@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, feat/fiiviu-direct-charge-cancellation]
   pull_request:
-    branches: [main]
+    branches: [main, feat/stripe-connect-marketplace-test]
 
 jobs:
   syntax:
