@@ -19,7 +19,7 @@ Base: `feat/stripe-connect-marketplace-test`
 
 The existing PR #311 implementation uses a platform PaymentIntent with the `connect_separate_charges_transfers_v1` model and later transfers. That makes the platform charge the full customer amount first, which does not satisfy the product requirement that FiiViu should not collect the provider's 80% as platform funds.
 
-Preferred architecture to implement and verify: Stripe Connect **direct charges** on the provider's connected account, with an `application_fee_amount`:
+Preferred architecture to implement and verify: Stripe Connect **direct charges** on the provider's connected account, with an `application_fee_amount`. Accounts v2 providers must be Merchant accounts requesting `configuration.merchant.capabilities.card_payments`; recipient-only accounts cannot create direct charges. Affiliate recipients remain Recipient accounts with `configuration.recipient.capabilities.stripe_balance.stripe_transfers`. The branch now contains an isolated merchant-account creation/status helper and tests, but it is not yet wired into provider onboarding or payment creation:
 - Direct booking: provider connected account is charged 100%; FiiViu application fee is 20%.
 - Affiliate booking: provider connected account is charged 100%; FiiViu application fee is 20% total, then FiiViu pays 5% of the gross booking value to the connected affiliate account from its commission proceeds. FiiViu's net commission is 15%.
 - Do not create a platform charge for 100% of the booking and do not transfer the provider's 80% later.
@@ -70,3 +70,10 @@ Preferred architecture to implement and verify: Stripe Connect **direct charges*
 ## Explicitly not authorized
 
 No merge, production deployment, production schema migration, production secret/configuration change, live Stripe mode, real payments, or live payouts. Preview must remain isolated and use Stripe test keys.
+
+## Additional implementation groundwork added
+
+- `stripe-connect-v2-direct-charge.js` contains a separate Accounts v2 Merchant-account creation helper for provider direct charges. It requests `card_payments`, uses a distinct idempotency namespace, and assigns fee/loss responsibility to the application (FiiViu). It also exposes a fail-closed merchant capability readiness check.
+- `tests/stripe-connect-v2-direct-charge.test.js` covers the Merchant configuration, FiiViu fee responsibility and active/pending/restricted card-payments status.
+- `migrations/030_marketplace_direct_charges.sql` adds a separate direct-charge ledger with cancellation cutoff, application-fee refund, affiliate transfer/reversal and reconciliation fields. It is not applied to any database.
+- These are groundwork only. Existing provider onboarding still creates recipient accounts and existing checkout still uses the platform PaymentIntent. The direct-charge flow is therefore **not yet enabled**; provider onboarding must be migrated to Merchant accounts and the PaymentIntent call must be created with the provider's Stripe account context and application fee before this model can be used.
