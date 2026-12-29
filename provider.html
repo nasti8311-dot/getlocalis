@@ -504,8 +504,8 @@ function editOffer(id,rows){
  document.getElementById('expAddress').value=offer.meeting_address||'';
  document.getElementById('expCity').value=offer.meeting_city||'București';
  document.getElementById('expInstructions').value=offer.meeting_instructions||'';
- document.getElementById('expCash').checked=Number(offer.pay_on_site_cash)!==0;
- document.getElementById('expCard').checked=Number(offer.pay_on_site_card)!==0;
+ document.getElementById('expCash').checked=true;
+ document.getElementById('expCard').checked=true;
  document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.checked=false);
  extraScheduleDates=[];blockedScheduleDates=[];dateCapacityOverrides={};selectedScheduleDate='';
  try{const rules=JSON.parse(offer.availability_rules||'null');if(rules){scheduleStart.value=rules.startDate||localDateString(new Date());scheduleEnd.value=rules.endDate||'';const days=Array.isArray(rules.weekdays)?rules.weekdays.map(Number):[];document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.checked=days.includes(Number(el.value)));extraScheduleDates=Array.isArray(rules.extraDates)?rules.extraDates.map(String):[];blockedScheduleDates=Array.isArray(rules.blockedDates)?rules.blockedDates.map(String):[];dateCapacityOverrides=rules.dateCapacities&&typeof rules.dateCapacities==='object'?{...rules.dateCapacities}:{};}else{scheduleStart.value=localDateString(new Date());scheduleEnd.value='';}}catch(_){scheduleStart.value=localDateString(new Date());scheduleEnd.value='';}
@@ -539,13 +539,13 @@ async function uploadProviderImage(file){
 experienceForm?.addEventListener('submit',async event=>{
  event.preventDefault();if(!experienceForm.reportValidity())return;
  const result=document.getElementById('expResult');
- const cash=document.getElementById('expCash').checked,card=document.getElementById('expCard').checked;
+ const cash=true,card=true;
  const weekdays=selectedWeekdays();
  if(scheduleEnd.value&&scheduleEnd.value<scheduleStart.value){result.className='result error';result.style.display='block';result.textContent='Data de sfârșit trebuie să fie după data de început.';return;}
  if(!weekdays.length&&!extraScheduleDates.length){result.className='result error';result.style.display='block';result.textContent='Selectează cel puțin o zi recurentă sau o dată din calendar.';return;}
  const files=Array.from(document.getElementById('expImageFiles').files||[]);
  if(files.length>5||files.some(f=>f.size>8*1024*1024)){result.className='result error';result.style.display='block';result.textContent='Alege maximum 5 fotografii, fiecare de cel mult 8 MB.';return;}
- if(!cash&&!card){result.className='result error';result.style.display='block';result.textContent='Selectează cel puțin o metodă de plată la fața locului.';return;}
+
  const submit=experienceForm.querySelector('button[type=submit]');submit.disabled=true;
  try{
   const uploadedImages=[];for(const file of files)uploadedImages.push(await uploadProviderImage(file));
