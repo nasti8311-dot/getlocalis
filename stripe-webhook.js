@@ -229,6 +229,9 @@ async function recordRefundEvent(env,event){
   const directLedger=paymentIntentId
     ? await env.DB.prepare("SELECT provider_connect_account_id FROM marketplace_direct_charge_bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first().catch(()=>null)
     : null;
+  if(directLedger&&String(event.account||"")!==String(directLedger.provider_connect_account_id||"")){
+    throw new Error("Direct-charge refund webhook account does not match the provider account.");
+  }
   if(!env.STRIPE_SECRET_KEY)return;
   const chargeId=["charge.refunded","charge.refund.updated"].includes(event.type)?String(o.id||"").trim():String(o.charge||"").trim();
   if(!chargeId)throw new Error("Refund event is missing a valid charge ID");
