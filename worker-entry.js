@@ -3078,6 +3078,17 @@ async function sendEmailJsConfirmation(
     mail_time_label: language === "de" ? "Beginn" : language === "ro" ? "Ora" : "Start time",
     mail_guests_label: language === "de" ? "Personen" : language === "ro" ? "Persoane" : "Guests",
     mail_total_label: language === "de" ? "Gesamtpreis" : language === "ro" ? "Preț total" : "Total price",
+    mail_payment_summary: String(booking.payment_model||"")==="connect_direct_charge_v1"
+      ? (language === "de" ? "Der Gesamtbetrag wurde vollständig online bezahlt. Vor Ort ist keine weitere Zahlung fällig."
+        : language === "ro" ? "Întreaga sumă a fost plătită online. Nu mai este necesară nicio plată la locație."
+        : "The full amount was paid online. No further payment is due at the venue.")
+      : String(booking.payment_model||"")==="fiiviu_fee_20_direct_80"
+        ? (language === "de" ? "Die Onlinegebühr von 20 % wurde bezahlt; die verbleibenden 80 % werden direkt an den Anbieter gezahlt."
+          : language === "ro" ? "Taxa online de 20% a fost plătită; restul de 80% se achită direct furnizorului."
+          : "The 20% online fee was paid; the remaining 80% is payable directly to the provider.")
+        : (language === "de" ? "Die Zahlung wurde gemäß den Bedingungen zum Buchungszeitpunkt verarbeitet."
+          : language === "ro" ? "Plata a fost procesată conform condițiilor valabile la momentul rezervării."
+          : "Payment was processed under the terms in effect when the booking was made."),
     mail_booking_id_label: language === "de" ? "Buchungs-ID" : language === "ro" ? "ID rezervare" : "Booking ID",
     mail_meeting_label: language === "de" ? "Treffpunkt" : language === "ro" ? "Punct de întâlnire" : "Meeting point",
     mail_address_label: language === "de" ? "Adresse" : language === "ro" ? "Adresă" : "Address",
