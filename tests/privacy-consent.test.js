@@ -86,9 +86,9 @@ test("affiliate application requires and records explicit agreement acceptance",
   assert.match(deploy, /FROM affiliate_contract_acceptances LIMIT 0/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS affiliate_contract_acceptances/);
   assert.match(agreement, /5%/);
-  assert.match(agreement, /14 Tage/);
+  assert.match(agreement, /14-tägigen/);
   assert.match(agreement, /14 zile/);
-  assert.match(agreement, /14 days/);
+  assert.match(agreement, /14-day/);
   assert.match(agreement, /No permanent cookie attribution/);
   assert.match(agreement, /comisionul afiliatului este transferat automat în contul Stripe conectat/);
   assert.match(dashboard, /Rezervări plătite cu succes/);
