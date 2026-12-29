@@ -43,8 +43,8 @@ export default {
           return json({error:"Este necesar să confirmi luarea la cunoștință a politicii de confidențialitate."},400,corsHeaders);
         if(String(body.affiliateTermsAccepted||"")!=="yes")
           return json({error:"Este necesar să accepți contractul de parteneriat afiliat."},400,corsHeaders);
-        const affiliateContractVersion="affiliate-v1.0-2026-11-07";
-        const affiliateContractBlobSha="52342f8c28cd5fdb3c6c8cee79370a5c06c4e9ee";
+        const affiliateContractVersion="affiliate-v1.1-2026-12-29";
+        const affiliateContractBlobSha="2fe6bac1c720ed99916addc7fd8192d928069f2d";
         const affiliateContractLanguage=["ro","en","de"].includes(String(body.affiliateTermsLanguage||"ro").trim().toLowerCase())
           ? String(body.affiliateTermsLanguage||"ro").trim().toLowerCase() : "ro";
         const affiliateAcceptedAt=new Date().toISOString();
