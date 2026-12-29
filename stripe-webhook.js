@@ -44,8 +44,11 @@ export async function handleStripeWebhook(request, env) {
       // finalizer for direct FiiViu checkouts even on duplicate event IDs.
       const paymentIntent = event.type === "payment_intent.succeeded" ? event.data?.object : null;
       const metadata = paymentIntent?.metadata || {};
+      const duplicateDirectChargeAccountMatches=String(metadata.payment_model||"")!=="connect_direct_charge_v1" ||
+        String(event.account||"")===String(metadata.provider_connect_account_id||"");
       if (
         paymentIntent?.id &&
+        duplicateDirectChargeAccountMatches &&
         String(metadata.fiiviu_checkout || "") === "1" &&
         String(metadata.booking_id || "").startsWith("FV-") &&
         ["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(String(metadata.payment_model || ""))
