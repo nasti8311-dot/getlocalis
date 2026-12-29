@@ -4394,97 +4394,18 @@ async function ensureProviderPayoutsTable(env) {
 
 
 async function ensureDirectChargeLedgerTable(env){
-  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS marketplace_direct_charge_bookings (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    booking_id TEXT NOT NULL UNIQUE,
-    payment_intent_id TEXT NOT NULL UNIQUE,
-    charge_id TEXT,
-    provider_ref TEXT NOT NULL,
-    provider_connect_account_id TEXT NOT NULL,
-    partner_ref TEXT,
-    partner_connect_account_id TEXT,
-    currency TEXT NOT NULL,
-    gross_amount_cents INTEGER NOT NULL CHECK (gross_amount_cents >= 50),
-    provider_amount_cents INTEGER NOT NULL CHECK (provider_amount_cents >= 0),
-    fiiviu_application_fee_cents INTEGER NOT NULL CHECK (fiiviu_application_fee_cents >= 0),
-    partner_amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (partner_amount_cents >= 0),
-    stripe_processing_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (stripe_processing_fee_cents >= 0),
-    partner_transfer_id TEXT,
-    partner_transfer_reversed_cents INTEGER NOT NULL DEFAULT 0 CHECK (partner_transfer_reversed_cents >= 0),
-    refunded_amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (refunded_amount_cents >= 0),
-    application_fee_refunded_cents INTEGER NOT NULL DEFAULT 0 CHECK (application_fee_refunded_cents >= 0),
-    provider_refund_cents INTEGER NOT NULL DEFAULT 0 CHECK (provider_refund_cents >= 0),
-    partner_refund_cents INTEGER NOT NULL DEFAULT 0 CHECK (partner_refund_cents >= 0),
-    fiiviu_refund_cents INTEGER NOT NULL DEFAULT 0 CHECK (fiiviu_refund_cents >= 0),
-    booking_date TEXT NOT NULL,
-    booking_time TEXT NOT NULL,
-    booking_timezone TEXT NOT NULL DEFAULT 'Europe/Bucharest',
-    cancellation_cutoff_at TEXT NOT NULL,
-    cancellation_requested_at TEXT,
-    refund_id TEXT,
-    refund_status TEXT NOT NULL DEFAULT 'none',
-    payment_status TEXT NOT NULL DEFAULT 'pending',
-    partner_transfer_status TEXT NOT NULL DEFAULT 'not_required',
-    payment_model TEXT NOT NULL DEFAULT 'connect_direct_charge_v1',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CHECK (provider_amount_cents + fiiviu_application_fee_cents = gross_amount_cents),
-    CHECK (partner_amount_cents <= fiiviu_application_fee_cents),
-    CHECK (refunded_amount_cents <= gross_amount_cents),
-    CHECK (application_fee_refunded_cents <= fiiviu_application_fee_cents)
-  )`).run();
+  const columns=await env.DB.prepare("PRAGMA table_info(marketplace_direct_charge_bookings)").all();
+  const required=["booking_id","payment_intent_id","charge_id","provider_ref","provider_connect_account_id",
+    "partner_ref","partner_connect_account_id","currency","gross_amount_cents","provider_amount_cents",
+    "fiiviu_application_fee_cents","partner_amount_cents","partner_transfer_id","partner_transfer_reversed_cents",
+    "refunded_amount_cents","application_fee_refunded_cents","provider_refund_cents","partner_refund_cents",
+    "fiiviu_refund_cents","booking_date","booking_time","booking_timezone","cancellation_cutoff_at",
+    "refund_id","refund_status","payment_status","partner_transfer_status"];
+  const existing=new Set((columns.results||[]).map(row=>String(row.name||"")));
+  const missing=required.filter(name=>!existing.has(name));
+  if(missing.length)throw new Error("Direct-charge ledger schema is missing. Apply migration 030_marketplace_direct_charges.sql before accepting payments: "+missing.join(", "));
 }
 
-
-async function markDirectChargeLedgerRefund(env,booking,refund){
-  await ensureDirectChargeLedgerTable(env);
-  const row=await env.DB.prepare("SELECT * FROM marketplace_direct_charge_bookings WHERE booking_id=? AND payment_intent_id=? LIMIT 1")
-    .bind(String(booking.booking_id||""),String(booking.payment_intent_id||"")).first();
-  if(!row)throw new Error("Direct-charge refund succeeded but its ledger row is missing; manual reconciliation is required.");
-  let transferStatus="not_required";
-  let partnerReversed=0;
-  if(String(row.partner_transfer_id||"").startsWith("tr_")){
-    const params=new URLSearchParams();
-    params.set("amount",String(Number(row.partner_amount_cents||0)));
-    params.set("metadata[payment_intent_id]",String(booking.payment_intent_id||""));
-    params.set("metadata[booking_id]",String(booking.booking_id||""));
-    params.set("metadata[reason]","full_direct_charge_refund");
-    const response=await fetch("https://api.stripe.com/v1/transfers/"+encodeURIComponent(row.partner_transfer_id)+"/reversals",{
-      method:"POST",
-      headers:{
-        Authorization:"Bearer "+env.STRIPE_SECRET_KEY,
-        "Content-Type":"application/x-www-form-urlencoded",
-        "Idempotency-Key":"fiiviu-direct-affiliate-reversal-"+String(booking.payment_intent_id||"")
-      },
-      body:params
-    });
-    const result=await response.json().catch(()=>({}));
-    if(response.ok){
-      partnerReversed=Number(result.amount||row.partner_amount_cents||0);
-      transferStatus=partnerReversed>=Number(row.partner_amount_cents||0)?"reversed":"reversal_pending";
-    }else{
-      transferStatus="reconciliation_required";
-      console.error("FiiViu affiliate transfer reversal requires manual reconciliation",{
-        booking_id:booking.booking_id,transfer_id:row.partner_transfer_id,
-        stripe_error:result?.error?.message||"Unknown Stripe reversal error"
-      });
-    }
-  }
-  await env.DB.prepare(`UPDATE marketplace_direct_charge_bookings
-    SET refunded_amount_cents=gross_amount_cents,
-        application_fee_refunded_cents=fiiviu_application_fee_cents,
-        provider_refund_cents=provider_amount_cents,
-        partner_refund_cents=?,
-        partner_transfer_reversed_cents=?,
-        fiiviu_refund_cents=fiiviu_application_fee_cents-partner_amount_cents,
-        refund_id=?,refund_status=?,payment_status='refunded',
-        partner_transfer_status=?,
-        updated_at=CURRENT_TIMESTAMP
-    WHERE booking_id=? AND payment_intent_id=?`)
-    .bind(partnerReversed,partnerReversed,String(refund?.id||""),
-      String(refund?.status||"pending")==="succeeded"?"succeeded":"pending",
-      transferStatus,String(booking.booking_id||""),String(booking.payment_intent_id||"")).run();
-}
 async function ensureBookingSettlementsTable(env) {
   const rows = await env.DB.prepare("PRAGMA table_info(booking_settlements)").all();
   const required = new Set(["booking_id","payment_intent_id","total_amount_cents","provider_amount_cents","fiiviu_amount_cents","provider_connect_account_id","provider_transfer_id","settlement_status","release_at","settlement_error","settlement_test_transfer_id"]);
