@@ -2,6 +2,7 @@ import legacyWorker from "./worker.js";
 import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent, isStripeCheckoutExecutionAllowed, isConnectPayoutExecutionAllowed } from "./stripe-connect-v2.js";
 import { createMarketplaceMerchantAccount, marketplaceMerchantStatus, retrieveMarketplaceMerchantAccount } from "./stripe-connect-v2-direct-charge.js";
 import { retrieveProviderDirectChargePaymentIntent, refundProviderDirectChargePaymentIntent } from "./stripe-connect-direct-payments.js";
+import { bucharestLocalDateTimeToUtc } from "./marketplace-direct-charges.js";
 import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
 // FiiViu deployment sync: EmailJS private-key sender
 
@@ -1592,19 +1593,13 @@ function zonedLocalDateTimeToInstant(
   second,
   timeZone
 ) {
-  // Convert a wall-clock time in the configured booking timezone to an
-  // absolute instant. Iterating the timezone offset avoids the one-pass DST
-  // edge case around the spring/fall clock changes.
-  let instantMs = Date.UTC(year, month - 1, day, hour, minute, second);
-
-  for (let i = 0; i < 4; i++) {
-    const offsetMs = timeZoneOffsetMs(new Date(instantMs), timeZone);
-    const corrected = Date.UTC(year, month - 1, day, hour, minute, second) - offsetMs;
-    if (corrected === instantMs) break;
-    instantMs = corrected;
-  }
-
-  return new Date(instantMs);
+  // Use the shared strict Bucharest converter. It returns null for
+  // nonexistent spring-DST times and ambiguous autumn-DST repeated hours.
+  if (timeZone !== BOOKING_TIME_ZONE || second !== 0) return null;
+  const date = String(year).padStart(4, "0") + "-" +
+    String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+  const time = String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
+  return bucharestLocalDateTimeToUtc(date, time);
 }
 
 function timeZoneOffsetMs(date, timeZone) {
