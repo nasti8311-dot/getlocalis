@@ -1253,6 +1253,7 @@ async function handleCancellation(request, env) {
       if(paymentModel==="connect_separate_charges_transfers_v1"){
         await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(booking.booking_id).run();
       }
+      const fullyPaidOnlineModel=["connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(paymentModel);
       const cancelledBooking = await env.DB
         .prepare("SELECT * FROM bookings WHERE cancellation_token=? LIMIT 1")
         .bind(token)
@@ -1270,10 +1271,10 @@ async function handleCancellation(request, env) {
           refunded: Boolean(refund),
           refund_id: refund?.id || null,
           message: refund
-            ? (paymentModel==="connect_separate_charges_transfers_v1"
+            ? (fullyPaidOnlineModel
               ? "Deine Buchung wurde storniert. Die Rückerstattung des vollständig online bezahlten Betrags wurde bei Stripe angestoßen."
               : "Deine Buchung wurde storniert. Die Rückerstattung der Onlinegebühr wurde bei Stripe angestoßen.")
-            : (paymentModel==="connect_separate_charges_transfers_v1"
+            : (fullyPaidOnlineModel
               ? "Deine Buchung wurde storniert. Da die Stornierung weniger als 24 Stunden vor Beginn erfolgt, wird der online bezahlte Gesamtbetrag nicht automatisch erstattet."
               : "Deine Buchung wurde storniert. Da die Stornierung weniger als 24 Stunden vor Beginn erfolgt, bleibt die Onlinegebühr bei FiiViu."),
           notifications: notificationStatus
