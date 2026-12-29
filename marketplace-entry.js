@@ -277,36 +277,19 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       }
     }
 
-    // The isolated preview QA provider can exercise a real Stripe Sandbox
-    // platform charge before any business/Connect onboarding exists. Its
-    // synthetic acct_ identifier is metadata only: it is not a Stripe account,
-    // is never used as a transfer destination, and cannot pass the payout
-    // runner's recipient-verification checks. Keep this exception pinned to
-    // the dedicated preview hostname, test mode, and one synthetic provider.
-    const previewSandboxProvider =
-      new URL(request.url).hostname === "getlocalis-preview.nasti8311.workers.dev" &&
-      String(env.STRIPE_MODE || "") === "test" &&
-      String(activeProvider.provider_ref || "") === "PREVIEW-QA-PROVIDER-20261228";
-    const validProviderAccount = previewSandboxProvider
-      ? "acct_FiiViuPreviewOnly0001"
-      : String(activeProvider.connect_account_id || "").trim();
-    if(!/^acct_[A-Za-z0-9]+$/.test(validProviderAccount))return json({error:"Der Anbieter muss zuerst Stripe Connect einrichten."},409);
-    if (!previewSandboxProvider) {
-      await ensureDirectChargeProviderRegistry(env);
-      const merchantRow=await env.DB.prepare("SELECT stripe_account_id FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1")
-        .bind(String(activeProvider.provider_ref||"")).first();
-      const merchantAccountId=String(merchantRow?.stripe_account_id||"").trim();
-      if(!/^acct_[A-Za-z0-9]+$/.test(merchantAccountId)){
-        return json({error:"Der Anbieter muss das neue Stripe-Händlerkonto einrichten, bevor Onlinebuchungen möglich sind."},409);
-      }
-      const merchantAccount=await retrieveMarketplaceMerchantAccount(env,merchantAccountId);
-      const merchantState=marketplaceMerchantStatus(merchantAccount);
-      if(!merchantState.cardPaymentsActive){
-        return json({error:"Das Stripe-Händlerkonto des Anbieters ist noch nicht für Kartenzahlungen freigeschaltet."},409);
-      }
-      if(merchantAccountId!==validProviderAccount){
-        return json({error:"Das verbundene Stripe-Händlerkonto stimmt nicht mit dem Anbieterprofil überein."},409);
-      }
+    // Direct Charges cannot use the old platform-charge preview exception:
+    // a real provider Merchant account is mandatory for every new booking.
+    await ensureDirectChargeProviderRegistry(env);
+    const merchantRow=await env.DB.prepare("SELECT stripe_account_id FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1")
+      .bind(String(activeProvider.provider_ref||"")).first();
+    const validProviderAccount=String(merchantRow?.stripe_account_id||"").trim();
+    if(!/^acct_[A-Za-z0-9]+$/.test(validProviderAccount)){
+      return json({error:"Der Anbieter muss das neue Stripe-Händlerkonto einrichten, bevor Onlinebuchungen möglich sind."},409);
+    }
+    const merchantAccount=await retrieveMarketplaceMerchantAccount(env,validProviderAccount);
+    const merchantState=marketplaceMerchantStatus(merchantAccount);
+    if(!merchantState.cardPaymentsActive){
+      return json({error:"Das Stripe-Händlerkonto des Anbieters ist noch nicht für Kartenzahlungen freigeschaltet."},409);
     }
     const bodyProviderName=String(activeProvider.name||experience.provider_name||"").trim();
 
