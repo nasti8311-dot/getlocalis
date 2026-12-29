@@ -1257,6 +1257,9 @@ async function handleCancellation(request, env) {
         )
         .bind(refund ? "refunded" : (String(booking.payment_status||"")==="partially_refunded"?"partially_refunded":"paid"), refund?.id || null, token)
         .run();
+      if(refund&&paymentModel==="connect_direct_charge_v1"){
+        await markDirectChargeLedgerRefund(env,booking,refund);
+      }
 
       if(paymentModel==="connect_separate_charges_transfers_v1"){
         await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(booking.booking_id).run();
@@ -1351,6 +1354,9 @@ async function handleProviderCancellation(request, env) {
         ? await refundProviderDirectChargePaymentIntent(env,{providerAccountId:String(booking.provider_connect_account_id||""),paymentIntentId:booking.payment_intent_id,idempotencyKey:"provider-cancel-"+booking.booking_id})
         : await stripeRefundPaymentIntent(env, booking.payment_intent_id, "provider-cancel-" + booking.booking_id);
       await env.DB.prepare("UPDATE bookings SET status='cancelled',payment_status='refunded',cancelled_at=CURRENT_TIMESTAMP,cancellation_refund_id=?,cancellation_reason='provider',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(refund.id, bookingId).run();
+      if(String(booking.payment_model||"")==="connect_direct_charge_v1"){
+        await markDirectChargeLedgerRefund(env,booking,refund);
+      }
       if(String(booking.payment_model||"")==="connect_separate_charges_transfers_v1")await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(bookingId).run();
       const cancelledBooking = await env.DB.prepare("SELECT * FROM bookings WHERE booking_id=? LIMIT 1").bind(bookingId).first();
       const notifications = await sendCancellationNotifications(env, cancelledBooking || { ...booking, status: "cancelled", payment_status: "refunded", cancellation_refund_id: refund.id });
@@ -4427,6 +4433,26 @@ async function ensureDirectChargeLedgerTable(env){
     CHECK (refunded_amount_cents <= gross_amount_cents),
     CHECK (application_fee_refunded_cents <= fiiviu_application_fee_cents)
   )`).run();
+}
+
+
+async function markDirectChargeLedgerRefund(env,booking,refund){
+  await ensureDirectChargeLedgerTable(env);
+  const result=await env.DB.prepare(`UPDATE marketplace_direct_charge_bookings
+    SET refunded_amount_cents=gross_amount_cents,
+        application_fee_refunded_cents=fiiviu_application_fee_cents,
+        provider_refund_cents=provider_amount_cents,
+        partner_refund_cents=CASE WHEN partner_transfer_id IS NULL THEN 0 ELSE partner_amount_cents END,
+        fiiviu_refund_cents=fiiviu_application_fee_cents-partner_amount_cents,
+        refund_id=?,refund_status=?,payment_status='refunded',
+        partner_transfer_status=CASE WHEN partner_transfer_id IS NULL THEN 'not_required' ELSE 'reversal_pending' END,
+        updated_at=CURRENT_TIMESTAMP
+    WHERE booking_id=? AND payment_intent_id=?`)
+    .bind(String(refund?.id||""),String(refund?.status||"pending")==="succeeded"?"succeeded":"pending",
+      String(booking.booking_id||""),String(booking.payment_intent_id||"")).run();
+  if(Number(result?.meta?.changes||0)!==1){
+    throw new Error("Direct-charge refund succeeded but its ledger row could not be updated; manual reconciliation is required.");
+  }
 }
 
 async function ensureBookingSettlementsTable(env) {
