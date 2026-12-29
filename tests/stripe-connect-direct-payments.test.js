@@ -11,7 +11,7 @@ test("creates a direct-charge PaymentIntent in the provider account with the agr
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options, params: new URLSearchParams(options.body) };
-    return new Response(JSON.stringify({ id: "pi_direct_123", client_secret: "pi_secret" }), { status: 200 });
+    return new Response(JSON.stringify({ id: "pi_direct123", client_secret: "pi_secret" }), { status: 200 });
   };
   try {
     const result = await createProviderDirectChargePaymentIntent(
@@ -25,7 +25,7 @@ test("creates a direct-charge PaymentIntent in the provider account with the agr
         idempotencyKey: "FV-ABCDEF123456"
       }
     );
-    assert.equal(result.id, "pi_direct_123");
+    assert.equal(result.id, "pi_direct123");
     assert.equal(request.url, "https://api.stripe.com/v1/payment_intents");
     assert.equal(request.options.headers["Stripe-Account"], "acct_provider123");
     assert.equal(request.options.headers["Idempotency-Key"], "fiiviu-direct-charge-v1-FV-ABCDEF123456");
@@ -59,12 +59,12 @@ test("retrieves a PaymentIntent in the same connected-account context", async ()
   let request;
   globalThis.fetch = async (url, options) => {
     request = { url, options };
-    return new Response(JSON.stringify({ id: "pi_direct_123", status: "succeeded" }), { status: 200 });
+    return new Response(JSON.stringify({ id: "pi_direct123", status: "succeeded" }), { status: 200 });
   };
   try {
-    await retrieveProviderDirectChargePaymentIntent({ STRIPE_SECRET_KEY: "sk_test" }, "acct_provider123", "pi_direct_123");
+    await retrieveProviderDirectChargePaymentIntent({ STRIPE_SECRET_KEY: "sk_test" }, "acct_provider123", "pi_direct123");
     assert.equal(request.options.headers["Stripe-Account"], "acct_provider123");
-    assert.equal(request.url, "https://api.stripe.com/v1/payment_intents/pi_direct_123");
+    assert.equal(request.url, "https://api.stripe.com/v1/payment_intents/pi_direct123");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -80,12 +80,12 @@ test("full refund occurs in provider context and explicitly refunds FiiViu's app
   try {
     const result = await refundProviderDirectChargePaymentIntent(
       { STRIPE_SECRET_KEY: "sk_test" },
-      { providerAccountId: "acct_provider123", paymentIntentId: "pi_direct_123", idempotencyKey: "cancel-token-123" }
+      { providerAccountId: "acct_provider123", paymentIntentId: "pi_direct123", idempotencyKey: "cancel-token-123" }
     );
     assert.equal(result.status, "succeeded");
     assert.equal(request.options.headers["Stripe-Account"], "acct_provider123");
     assert.equal(request.options.headers["Idempotency-Key"], "fiiviu-direct-refund-v1-cancel-token-123");
-    assert.equal(request.params.get("payment_intent"), "pi_direct_123");
+    assert.equal(request.params.get("payment_intent"), "pi_direct123");
     assert.equal(request.params.get("refund_application_fee"), "true");
   } finally {
     globalThis.fetch = originalFetch;
