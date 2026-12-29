@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/stripe-connect-marketplace-test
+      - feat/fiiviu-demo-payout-simulator
   workflow_dispatch:
 
 permissions:
@@ -23,15 +24,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF}" != "refs/heads/feat/stripe-connect-marketplace-test" ]]; then
-            echo "This workflow may only deploy feat/stripe-connect-marketplace-test."
+          if [[ "${GITHUB_REF}" != "refs/heads/feat/stripe-connect-marketplace-test" && "${GITHUB_REF}" != "refs/heads/feat/fiiviu-demo-payout-simulator" ]]; then
+            echo "This workflow may only deploy the dedicated Connect preview branches."
             exit 1
           fi
 
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: feat/stripe-connect-marketplace-test
+          ref: ${{ github.ref_name }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v6

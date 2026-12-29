@@ -1,6 +1,7 @@
 import { finalizePaidBooking } from "./worker-entry.js";
 import { allocateProportionalRefund } from "./marketplace-financials.js";
 import { isConnectPayoutExecutionAllowed, isStripeModeConsistent } from "./stripe-connect-v2.js";
+import { isDemoConnectSimulationEnabled, demoRecipientAccountId, createDemoTransfer, createDemoTransferReversal } from "./demo-connect-simulator.js";
 const DEFAULT_TOLERANCE_SECONDS = 300;
 export { calculateSettlementReleaseAt, parseBookingDateTime };
 const PROVIDER_SHARE_PERCENT = 82.5;
@@ -230,6 +231,14 @@ async function reverseConnectTransfersForRefund(env,allocationId,paymentIntentId
     const already=Number(item.reversed_amount_cents||0);
     const delta=target-already;
     if(delta<=0)continue;
+    if(String(item.transfer_id||"").startsWith("demo_transfer_")){
+      const simulated=createDemoTransferReversal(env,{transferId:String(item.transfer_id),amountCents:delta,idempotencyKey:"fiiviu-refund-reversal-"+paymentIntentId+"-"+item.recipient_kind+"-"+target});
+      const newReversed=already+simulated.amount;
+      await env.DB.prepare("UPDATE marketplace_payout_items SET reversed_amount_cents=?,status=CASE WHEN ?>=amount_cents THEN 'reversed' ELSE 'transferred' END,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind(newReversed,newReversed,item.id).run();
+      continue;
+    }
+    if(isDemoConnectSimulationEnabled(env))throw new Error("Demo mode refuses to reverse a non-demo Stripe transfer.");
     if(!isConnectPayoutExecutionAllowed(env))throw new Error("Connect transfer reversals require a matching Stripe mode; live reversals additionally require STRIPE_CONNECT_PAYOUTS_ENABLED=true.");
     const params=new URLSearchParams();
     params.set("amount",String(delta));
@@ -394,7 +403,8 @@ export async function releaseDueProviderSettlements(env){
 }
 export async function runMonthlyConnectPayouts(env,now=new Date()){
   if(!env.DB||!env.STRIPE_SECRET_KEY)return {processed:0,transferred:0,failed:0,skipped:0};
-  if(!isConnectPayoutExecutionAllowed(env))throw new Error("Connect payout execution requires STRIPE_MODE to match the Stripe key; live payouts additionally require STRIPE_CONNECT_PAYOUTS_ENABLED=true.");
+  const demoMode=isDemoConnectSimulationEnabled(env);
+  if(!demoMode&&!isConnectPayoutExecutionAllowed(env))throw new Error("Connect payout execution requires STRIPE_MODE to match the Stripe key; live payouts additionally require STRIPE_CONNECT_PAYOUTS_ENABLED=true.");
   const periodEnd=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),0));
   const periodStart=new Date(Date.UTC(periodEnd.getUTCFullYear(),periodEnd.getUTCMonth(),1));
   const dateOnly=value=>value.toISOString().slice(0,10);
@@ -421,10 +431,11 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
     for(const recipient of recipients){
       const amount=recipient.gross-recipient.refund;
       const storedAccountId=recipient.account;
-      const verified=await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
+      const verified=demoMode?null:await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
       const accountId=String(verified?.stripe_account_id||"").trim();
-      let recipientReady=Number(verified?.payouts_enabled)===1&&String(verified?.onboarding_status)==="verified";
-      if(String(verified?.stripe_api_version||"v1")==="v2"&&/^acct_[A-Za-z0-9]+$/.test(accountId)){
+      const destinationAccountId=demoMode?demoRecipientAccountId(recipient.kind,recipient.ref):accountId;
+      let recipientReady=demoMode||(Number(verified?.payouts_enabled)===1&&String(verified?.onboarding_status)==="verified");
+      if(!demoMode&&String(verified?.stripe_api_version||"v1")==="v2"&&/^acct_[A-Za-z0-9]+$/.test(accountId)){
         try{
           const liveAccount=await retrieveMarketplaceRecipientAccount(env,accountId);
           const liveStatus=marketplaceRecipientStatus(liveAccount);
@@ -436,7 +447,7 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
           recipientReady=false;
         }
       }
-      if(!/^acct_[A-Za-z0-9]+$/.test(accountId)||!recipientReady||(storedAccountId&&storedAccountId!==accountId)){
+      if((!demoMode&&!/^acct_[A-Za-z0-9]+$/.test(accountId))||!recipientReady||(!demoMode&&storedAccountId&&storedAccountId!==accountId)){
         skipped++;allocationPending++;
         if(storedAccountId&&storedAccountId!==accountId)console.error("FiiViu Connect payout held because allocation and verified recipient account IDs differ",allocation.booking_id,recipient.kind);
         continue;
@@ -444,17 +455,23 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
       const idempotencyKey="fiiviu-connect-"+recipient.kind+"-"+String(allocation.payment_intent_id);
       await env.DB.prepare(`INSERT OR IGNORE INTO marketplace_payout_items
         (batch_id,allocation_id,recipient_kind,recipient_ref,destination_account_id,amount_cents,currency,idempotency_key,status)
-        VALUES(?,?,?,?,?,?,?,?, 'pending')`).bind(batch.id,allocation.id,recipient.kind,recipient.ref,accountId,amount,String(allocation.currency||"eur"),idempotencyKey).run();
+        VALUES(?,?,?,?,?,?,?,?, 'pending')`).bind(batch.id,allocation.id,recipient.kind,recipient.ref,destinationAccountId,amount,String(allocation.currency||"eur"),idempotencyKey).run();
       let item=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE allocation_id=? AND recipient_kind=? LIMIT 1").bind(allocation.id,recipient.kind).first();
       if(["transferred","reversed"].includes(String(item?.status||""))){allocationTransferred++;continue;}
       if(item){
         await env.DB.prepare("UPDATE marketplace_payout_items SET batch_id=?,destination_account_id=?,amount_cents=?,currency=?,status='pending',error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind(batch.id,accountId,amount,String(allocation.currency||"eur"),item.id).run();
+          .bind(batch.id,destinationAccountId,amount,String(allocation.currency||"eur"),item.id).run();
         item=await env.DB.prepare("SELECT * FROM marketplace_payout_items WHERE id=? LIMIT 1").bind(item.id).first();
       }
-      if(!allocation.charge_id){failed++;allocationPending++;continue;}
+      if(!demoMode&&!allocation.charge_id){failed++;allocationPending++;continue;}
       processed++;
       try{
+        if(demoMode){
+          const simulated=createDemoTransfer(env,{amountCents:amount,currency:String(allocation.currency||"eur"),destination:destinationAccountId,idempotencyKey});
+          await env.DB.prepare("UPDATE marketplace_payout_items SET transfer_id=?,status='transferred',error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(simulated.id,item.id).run();
+          allocationTransferred++;transferred++;total+=amount;
+          continue;
+        }
         const params=new URLSearchParams();
         params.set("amount",String(amount));
         params.set("currency",String(allocation.currency||"eur").toLowerCase());
