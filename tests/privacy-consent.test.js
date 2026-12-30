@@ -186,3 +186,18 @@ test("multilingual customer terms provide a DSA illegal-content notice channel",
   assert.match(terms, /exact URL or location/);
   assert.match(terms, /adresa URL exactă/);
 });
+
+test("provider-facing 20/80 copy describes a customer-paid platform fee, never a provider deposit", () => {
+  const registration = read("anbieter-register.html");
+  const dashboard = read("provider.html");
+  const verification = read("booking-verification.html");
+  assert.match(registration, /20% taxă de platformă plătită de client/);
+  assert.match(registration, /nu datorezi FiiViu un comision separat/);
+  assert.doesNotMatch(registration, /20% avans|avansul de 20%|comisionul de 20%/i);
+  assert.match(dashboard, /Taxă platformă online \(20 %\)/);
+  assert.match(dashboard, /Taxa online de platformă de 20% va fi rambursată/);
+  assert.doesNotMatch(dashboard, /Avans online|Avansul de 20%/);
+  assert.match(verification, /an FiiViu gezahlte Plattformgebühr/);
+  assert.match(verification, /online fee paid to FiiViu/);
+  assert.match(verification, /taxa online plătită către FiiViu/);
+});
