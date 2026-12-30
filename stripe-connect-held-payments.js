@@ -65,7 +65,7 @@ export async function createProviderHeldPaymentIntent(env, {
     params.set("metadata[" + key + "]", String(value).slice(0, 500));
   }
   params.set("metadata[fiiviu_checkout]", "1");
-  params.set("metadata[payment_model]", "connect_separate_charges_transfers_v1");
+  params.set("metadata[payment_model]", "connect_sct_held_v2");
   params.set("metadata[booking_id]", booking);
   params.set("metadata[provider_connect_account_id]", provider);
   return stripePlatformRequest(
