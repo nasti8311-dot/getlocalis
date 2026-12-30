@@ -187,7 +187,7 @@ test("provider self-registration requires explicit contract acceptance and store
   assert.match(worker, /Numar Registrul Comertului: ____________________/);
   assert.match(worker, /Cod TVA \(daca exista\): ____________________/);
   assert.match(worker, /attachments:\[\{filename:"FiiViu-Contract-Parteneriat-v1\.3\.pdf",content:pdf\}\]/);
-  assert.match(worker, /\["v1\.0","v1\.1","v1\.3"\]/);
+  assert.match(worker, /\["v1\.0","v1\.1","v1\.2","v1\.3"\]/);
   assert.match(worker, /hashProviderSession\(snapshot\) !== String\(row\.contract_sha256/);
   assert.match(page, /accept_contract:field\("accept_contract"\)\.checked/);
   assert.match(page, /privacy_notice_acknowledged:field\("privacy_notice_acknowledged"\)\.checked/);
