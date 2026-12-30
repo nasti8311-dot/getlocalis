@@ -259,9 +259,9 @@ async function createMarketplacePaymentIntent(request,env,ctx){
 
     const providerAccount=String(experience.provider_connect_account_id||"").trim();
 
-    // Provider is the seller and contracting party. Direct Charges therefore
-    // require the provider's own Stripe Merchant account, not the legacy
-    // platform-transfer Recipient account.
+    // Provider is the settlement merchant for the platform SCT charge. Keep the
+    // legacy provider Recipient ID used by experience ownership separate from
+    // the dual-config Merchant/Recipient account used for charges and transfers.
     let activeProvider=null;
     if(/^acct_[A-Za-z0-9]+$/.test(providerAccount)){
       activeProvider=await env.DB.prepare(
@@ -279,8 +279,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       }
     }
 
-    // Direct Charges cannot use the old platform-charge preview exception:
-    // a real provider Merchant account is mandatory for every new booking.
+    // A verified dual-config provider account is mandatory for every new booking.
     await ensureDirectChargeProviderRegistry(env);
     const merchantRow=await env.DB.prepare("SELECT stripe_account_id FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1")
       .bind(String(activeProvider.provider_ref||"")).first();
@@ -290,8 +289,8 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     }
     const merchantAccount=await retrieveMarketplaceMerchantAccount(env,validProviderAccount);
     const merchantState=marketplaceMerchantStatus(merchantAccount);
-    if(!merchantState.cardPaymentsActive){
-      return json({error:"Das Stripe-Händlerkonto des Anbieters ist noch nicht für Kartenzahlungen freigeschaltet."},409);
+    if(merchantState.status!=="verified"||!merchantState.cardPaymentsActive||!merchantState.transfersActive||!merchantState.payoutsActive){
+      return json({error:"Das Stripe-Konto des Anbieters muss für Kartenzahlungen, Connect-Transfers und Auszahlungen vollständig freigeschaltet sein."},409);
     }
     const bodyProviderName=String(activeProvider.name||experience.provider_name||"").trim();
 
