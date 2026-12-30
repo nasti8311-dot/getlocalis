@@ -384,7 +384,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     body.providerDueCents=providerDueAmount;
     body.partnerDueCents=partnerDueAmount;
     // Separate Charges and Transfers has no application_fee_amount; FiiViu retains its share by transferring only the agreed recipient shares.
-    body.paymentModel="connect_separate_charges_transfers_v1";
+    body.paymentModel="connect_sct_held_v2";
     body.currency=String(experience.currency||"eur").toLowerCase();
     body.guests=guests;
     body.meetingPointName=String(experience.meeting_point_name||"");
@@ -439,7 +439,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       bookingId:body.bookingId,
       idempotencyKey:body.bookingId,
       metadata:{
-        fiiviu_checkout:"1",payment_model:"connect_separate_charges_transfers_v1",
+        fiiviu_checkout:"1",payment_model:"connect_sct_held_v2",
         booking_id:body.bookingId,provider_ref:body.providerRef,
         provider_connect_account_id:validProviderAccount,
         total_amount_cents:totalAmount,provider_due_cents:providerDueAmount,
@@ -465,7 +465,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       bookingId:body.bookingId,
       partnerRef,
       providerConnectAccountId:validProviderAccount,
-      paymentModel:"connect_separate_charges_transfers_v1"
+      paymentModel:"connect_sct_held_v2"
     },200);
   }catch(error){
     console.error("FiiViu marketplace payment routing failed",error);
@@ -664,7 +664,7 @@ async function handleMarketplaceWebhook(request,env,ctx){
     const paymentIntent=event?.data?.object||{};
     const metadata=paymentIntent.metadata||{};
     const directPaymentModel=String(metadata.payment_model||"")==="fiiviu_fee_20_direct_80";
-    const fullValueConnectPayment=String(metadata.payment_model||"")==="connect_separate_charges_transfers_v1";
+    const fullValueConnectPayment=String(metadata.payment_model||"")==="connect_sct_held_v2";
     const providerDirectCharge=String(metadata.payment_model||"")==="connect_direct_charge_v1";
     const provider=String(metadata.provider_connect_account_id||"").trim();
     const validProviderConnectAccount=/^acct_[A-Za-z0-9]+$/.test(provider);
