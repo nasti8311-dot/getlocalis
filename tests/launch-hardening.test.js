@@ -275,8 +275,8 @@ test("affiliate commission and manual payouts are currency-separated", () => {
   const migration = read("migrations/030_partner_payout_currency.sql");
   assert.match(worker, /GROUP BY currency/);
   assert.match(worker, /totalsByCurrency/);
-  assert.match(worker, /WHERE partner_ref = \\? AND currency = \\? AND reference = \\?/);
-  assert.match(worker, /INSERT INTO partner_payouts \\(partner_ref,amount_cents,currency,payout_date,status,reference\\)/);
+  assert.match(worker, /WHERE partner_ref = \? AND currency = \? AND reference = \?/);
+  assert.match(worker, /INSERT INTO partner_payouts \(partner_ref,amount_cents,currency,payout_date,status,reference\)/);
   assert.match(migration, /ADD COLUMN currency TEXT NOT NULL DEFAULT 'RON'/);
   assert.match(partner, /formatCurrencyTotals\(data\.totalsByCurrency/);
   assert.match(admin, /id="payoutCurrency"/);
@@ -304,7 +304,7 @@ test("legacy partner token endpoint is disabled", () => {
   const block = source.slice(start, end);
   assert.match(block, /Legacy partner token endpoint disabled/);
   assert.ok(block.includes("},410,corsHeaders);"));
-  assert.doesNotMatch(block, /generatePartnerToken\\(\\)/);
+  assert.doesNotMatch(block, /generatePartnerToken\(\)/);
   assert.doesNotMatch(block, /INSERT INTO partner_auth_tokens/);
 });
 
