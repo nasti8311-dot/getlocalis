@@ -1,6 +1,7 @@
 import { calculateSettlementReleaseAt } from "../stripe-webhook.js";
 import { getCancellationState, parseBookingDateTime } from "../worker-entry.js";
 import { toBucharestDate } from "../marketplace-entry.js";
+import { getBookingEventTimestamp } from "../worker.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -301,6 +302,11 @@ test("Bucharest booking and cancellation times reject DST gaps and repeated hour
   assert.equal(parseBookingDateTime("2027-07-15", "10:00")?.toISOString(), summer.toISOString());
   assert.equal(parseBookingDateTime("2027-03-28", "03:30"), null);
   assert.equal(parseBookingDateTime("2027-10-31", "03:30"), null);
+
+  assert.equal(getBookingEventTimestamp("2027-01-15", "10:00"), Date.parse(winter.toISOString()) / 1000);
+  assert.equal(getBookingEventTimestamp("2027-07-15", "10:00"), Date.parse(summer.toISOString()) / 1000);
+  assert.equal(getBookingEventTimestamp("2027-03-28", "03:30"), null);
+  assert.equal(getBookingEventTimestamp("2027-10-31", "03:30"), null);
 });
 
 test("legacy partner token endpoint is disabled", () => {
