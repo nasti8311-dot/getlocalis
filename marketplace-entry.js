@@ -168,6 +168,10 @@ async function handlePublicOffers(request,env){
 async function createMarketplacePaymentIntent(request,env,ctx){
   let body;
   try{ body=await request.json(); }catch(_){ return json({error:"Invalid JSON payload"},400); }
+  if(body.customerTermsAccepted!==true || String(body.customerTermsVersion||"")!=="2026-12-30" || body.platformServiceImmediatePerformanceRequested!==true || body.platformServiceWithdrawalAcknowledged!==true){
+    return json({error:"Customer terms and immediate platform-service acknowledgement are required."},400);
+  }
+  body.platformServiceConsentAt=new Date().toISOString();
   if(!env.DB)return json({error:"D1 database not configured"},500);
 
   let experienceId=String(body.experienceId||body.tourKey||body.experienceKey||body.experience_id||"").trim().toLowerCase();
