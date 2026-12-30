@@ -346,3 +346,31 @@ A read-only download of the currently deployed Cloudflare Worker script was also
 - The PR branch's updated privacy/cookie notices and consent-banner clarification are not yet production website text. They remain pending merge/deployment.
 
 No production Worker, D1 database, secrets or website assets were changed during this audit. **Until the PR is approved and deployed under the existing safety gates, the production translation API calls remain present.** Given that the platform has no real providers yet, avoid entering real personal data in provider offer fields in the production admin until this correction is deployed.
+
+
+## 15. Final drafting alignment performed (30 December 2026)
+
+The legal working texts were aligned further with the actual marketplace and 20/80 implementation:
+
+- The customer AGB and provider agreement consistently describe FiiViu as an intermediary/platform operator and the experience provider as the party performing the experience under a direct customer-provider service contract.
+- The 20% online amount is described consistently as the customer's payment to FiiViu for FiiViu's own platform/intermediation service; it is included in the displayed total. The 80% experience price is paid directly by the customer to the provider and is not collected, held or transferred by FiiViu.
+- Both active affiliate agreement files now describe the actual 5% commission base as 5% of the full displayed booking value after refunds recorded by FiiViu, earned only where the 20% online platform fee was successfully paid and the booking confirmed. They also require the provider to notify FiiViu of any refund of the on-site 80% so the commission can be reviewed and manually adjusted. This removes the prior ambiguity between “net booking value” and the gross total used by the code.
+- The provider agreement now requires the provider to supply and update the identification, tax-residence, tax-number, registration and financial-account information required for statutory tax/platform reporting, including DAC7 where applicable.
+- The privacy notice now explains conditional DAC7 processing and reporting in DE/EN/RO, including the likely provider-data categories and Article 6(1)(c) GDPR basis where a statutory reporting duty exists.
+- The amended legal files have their revision dates updated to 30 December 2026.
+
+### DAC7 scope – careful application to FiiViu
+
+ANAF's DAC7 guide defines a platform broadly as software connecting sellers and users for relevant activities, including arrangements for collecting and paying consideration. It excludes software that only lists/promotes an activity, only processes payments, or only redirects users. It distinguishes a directory where the customer contacts the seller and contracts/pays outside the platform from a platform that facilitates the transaction. A “Personal Service” can include time- or task-based work performed online or offline after being facilitated through a platform. See the official ANAF guide: https://static.anaf.ro/static/10/Anaf/AsistentaContribuabili_r/AEOI/GhidDAC7.pdf.
+
+FiiViu is designed to do more than list contact details: it provides availability, booking, confirmation and payment of its own 20% platform service fee. This creates a substantial basis to assess FiiViu as a platform operator for relevant services. However, the exact reportable consideration paid to the provider must be mapped carefully because the 80% is paid directly offline and is not received by FiiViu. The platform should retain the full booking value and provider transaction facts it actually knows or can reasonably know, and implement DAC7 due diligence/reporting if the statutory criteria are met. Do not represent DAC7 as definitively triggered for every listing without classifying the actual activity and consideration.
+
+### Remaining items that cannot be completed by drafting alone
+
+1. The legal operator is not incorporated. The legal name, legal form, CUI, ONRC number, registered office, representative and VAT status cannot lawfully be invented. All placeholders must remain until the official company record exists. Do not open commercial onboarding, accept real bookings or switch Stripe to live mode under a fictional or unidentified operator.
+2. The public Cloudflare, Resend and Stripe DPAs have been reviewed, but public terms do not prove which legal person is the account customer or the account-specific acceptance/effective date. This is an account-identity verification point, not a request for the user to research public documents.
+3. The cookie notice currently discloses external technical resources that load before consent. That disclosure does not itself make all such requests lawful under ePrivacy/GDPR. The durable correction is to self-host Tailwind, Font Awesome and Flatpickr, avoid third-party image embeds where possible, and then perform a clean-browser storage/network audit. The current source review is not a completed runtime audit.
+4. The current cancellation/refund policy is a commercial rule, not a substitute for statutory rights. The fixed-date leisure-service withdrawal exception must be applied only where its statutory conditions are met; the FiiViu platform service must be assessed separately. A mandatory refund cannot be denied by the 24-hour rule.
+5. The 20/80 treatment, VAT/invoicing and the distinction between FiiViu's own fee and the provider's experience price remain fact-sensitive under Romanian tax and payment-services law. The draft is internally consistent with the code, but this memo is not a binding legal opinion or a tax ruling.
+
+**Practical status:** the legal texts are now materially aligned as a Romanian marketplace/intermediary working set. They are not a lawful final publication package until the operator is incorporated and its mandatory identity data are inserted. No real provider accounts exist, so no provider data have been collected. No production deployment, merge, live charge or production database change was performed.
