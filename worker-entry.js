@@ -5054,7 +5054,7 @@ async function handleProviderDirectChargeStatus(request,env){
     const state=marketplaceMerchantStatus(account);
     await env.DB.prepare("UPDATE marketplace_provider_merchants SET onboarding_status=?,card_payments_enabled=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider_ref=? AND stripe_account_id=?")
       .bind(state.status,state.cardPaymentsActive?1:0,JSON.stringify(state.requirements||{}),providerRef,accountId).run();
-    return json({connected:true,account_id:accountId,account_role:"merchant",contact_email:String(provider?.contact_email||""),onboarding_status:state.status,card_payments_enabled:state.cardPaymentsActive,charges_enabled:state.cardPaymentsActive,requirements:state.requirements||{}},200);
+    return json({connected:true,account_id:accountId,account_role:"merchant",contact_email:String(provider?.contact_email||""),onboarding_status:state.status,card_payments_enabled:state.cardPaymentsActive,transfers_enabled:state.transfersActive,payouts_enabled:state.payoutsActive,charges_enabled:state.cardPaymentsActive,requirements:state.requirements||{}},200);
   }catch(error){
     console.error("FiiViu provider Merchant status failed",error);
     return json({error:error?.message||"Merchant status lookup failed."},500);
