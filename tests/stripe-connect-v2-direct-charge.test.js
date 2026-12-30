@@ -15,7 +15,7 @@ test("Accounts v2 recipient creation requests Romanian company recipient transfe
   const originalFetch = globalThis.fetch;
   let request;
   globalThis.fetch = async (url, options) => {
-    request = { url, options, body: new URLSearchParams(options.body) };
+    request = { url, options, body: JSON.parse(options.body) };
     return new Response(JSON.stringify({ id: "acct_test_v2" }), { status: 200 });
   };
   try {
@@ -91,7 +91,7 @@ test("Merchant AccountSession enables Stripe-required onboarding, account manage
   const originalFetch = globalThis.fetch;
   let request;
   globalThis.fetch = async (url, options) => {
-    request = { url, options, body: JSON.parse(options.body) };
+    request = { url, options, body: new URLSearchParams(options.body) };
     return new Response(JSON.stringify({
       object: "account_session", account: "acct_testmerchant123",
       client_secret: "cuss_test_session_secret", livemode: false
@@ -104,7 +104,6 @@ test("Merchant AccountSession enables Stripe-required onboarding, account manage
     assert.equal(session.client_secret, "cuss_test_session_secret");
     assert.equal(request.url, "https://api.stripe.com/v1/account_sessions");
     assert.equal(request.options.headers["Stripe-Version"], "2026-12-16.endive");
-    assert.equal(request.body.account, "acct_testmerchant123");
     assert.equal(request.options.headers["Content-Type"], "application/x-www-form-urlencoded");
     assert.equal(request.body.get("account"), "acct_testmerchant123");
     assert.equal(request.body.get("components[account_onboarding][enabled]"), "true");
