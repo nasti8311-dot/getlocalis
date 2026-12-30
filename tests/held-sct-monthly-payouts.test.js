@@ -42,10 +42,10 @@ function makeDb({ allocations = [] } = {}) {
           calls.push({ kind: "first", query, args });
           if (query.startsWith("SELECT id FROM marketplace_payout_batches")) return batch;
           if (query.startsWith("SELECT stripe_account_id,onboarding_status,stripe_api_version FROM marketplace_provider_merchants")) {
-            return { stripe_account_id: "acct_provider_sct", onboarding_status: "verified", stripe_api_version: "v2" };
+            return { stripe_account_id: "acct_provider123", onboarding_status: "verified", stripe_api_version: "v2" };
           }
           if (query.startsWith("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients")) {
-            return { stripe_account_id: "acct_affiliate_sct", payouts_enabled: 1, onboarding_status: "verified", stripe_api_version: "v2" };
+            return { stripe_account_id: "acct_affiliate123", payouts_enabled: 1, onboarding_status: "verified", stripe_api_version: "v2" };
           }
           if (query.startsWith("SELECT * FROM marketplace_payout_items")) {
             return [...items.values()].find(item => item.allocation_id === args[0] && item.recipient_kind === args[1]) || null;
@@ -70,7 +70,7 @@ function accountFetch(calls) {
   return async (url, options = {}) => {
     const target = new URL(url);
     calls.push({ requestUrl: String(url), method: options.method || "GET" });
-    if (target.pathname.startsWith("/v2/core/accounts/acct_provider_sct")) {
+    if (target.pathname.startsWith("/v2/core/accounts/acct_provider123")) {
       return new Response(JSON.stringify({ configuration: {
         merchant: { capabilities: { card_payments: { status: "active" } } },
         recipient: { capabilities: { stripe_balance: {
@@ -78,7 +78,7 @@ function accountFetch(calls) {
         } } }
       }, requirements: { entries: [] } }), { status: 200 });
     }
-    if (target.pathname.startsWith("/v2/core/accounts/acct_affiliate_sct")) {
+    if (target.pathname.startsWith("/v2/core/accounts/acct_affiliate123")) {
       return new Response(JSON.stringify({ configuration: {
         recipient: { capabilities: { stripe_balance: {
           stripe_transfers: { status: "active" }, payouts: { status: "active" }
@@ -98,9 +98,9 @@ test("held SCT monthly payout transfers the snapshotted 80/5 gross shares only a
   const allocation = {
     id: 9, booking_id: "FV-ABCDEF123456", payment_intent_id: "pi_sct_held_test",
     charge_id: "ch_sct_held_test", currency: "eur", gross_amount_cents: 10000,
-    provider_ref: "PROVIDER_TEST", provider_connect_account_id: "acct_provider_sct",
+    provider_ref: "PROVIDER_TEST", provider_connect_account_id: "acct_provider123",
     provider_amount_cents: 8000, partner_ref: "AFFILIATE_TEST",
-    partner_connect_account_id: "acct_affiliate_sct", partner_amount_cents: 500,
+    partner_connect_account_id: "acct_affiliate123", partner_amount_cents: 500,
     fiiviu_amount_cents: 1500, refund_amount_cents: 0,
     provider_refund_cents: 0, partner_refund_cents: 0,
     payment_model: "connect_sct_held_v2", completion_status: "completed",
@@ -129,10 +129,10 @@ test("held SCT monthly payout transfers the snapshotted 80/5 gross shares only a
       idempotencyKey: call.headers["Idempotency-Key"]
     })).sort((a,b) => a.amount-b.amount);
     assert.deepEqual(byRecipient, [
-      { destination: "acct_affiliate_sct", amount: 500, sourceTransaction: "ch_sct_held_test",
+      { destination: "acct_affiliate123", amount: 500, sourceTransaction: "ch_sct_held_test",
         model: "connect_sct_held_v2", group: "FV-ABCDEF123456",
         idempotencyKey: "fiiviu-connect-partner-pi_sct_held_test" },
-      { destination: "acct_provider_sct", amount: 8000, sourceTransaction: "ch_sct_held_test",
+      { destination: "acct_provider123", amount: 8000, sourceTransaction: "ch_sct_held_test",
         model: "connect_sct_held_v2", group: "FV-ABCDEF123456",
         idempotencyKey: "fiiviu-connect-provider-pi_sct_held_test" }
     ]);
