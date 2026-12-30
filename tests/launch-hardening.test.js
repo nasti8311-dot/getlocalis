@@ -1,5 +1,6 @@
 import { calculateSettlementReleaseAt } from "../stripe-webhook.js";
 import { getCancellationState, parseBookingDateTime } from "../worker-entry.js";
+import { toBucharestDate } from "../marketplace-entry.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -266,6 +267,20 @@ test("cancellation policy enforces the 24-hour boundary", () => {
   assert.equal(getCancellationState({ booking_date: "not-a-date", booking_time: "14:30" }).allowed, false);
 });
 
+
+test("Bucharest booking and cancellation times reject DST gaps and repeated hours", () => {
+  const winter = new Date("2027-01-15T08:00:00.000Z");
+  const summer = new Date("2027-07-15T07:00:00.000Z");
+  assert.equal(toBucharestDate("2027-01-15", "10:00")?.toISOString(), winter.toISOString());
+  assert.equal(toBucharestDate("2027-07-15", "10:00")?.toISOString(), summer.toISOString());
+  assert.equal(toBucharestDate("2027-03-28", "03:30"), null);
+  assert.equal(toBucharestDate("2027-10-31", "03:30"), null);
+
+  assert.equal(parseBookingDateTime("2027-01-15", "10:00")?.toISOString(), winter.toISOString());
+  assert.equal(parseBookingDateTime("2027-07-15", "10:00")?.toISOString(), summer.toISOString());
+  assert.equal(parseBookingDateTime("2027-03-28", "03:30"), null);
+  assert.equal(parseBookingDateTime("2027-10-31", "03:30"), null);
+});
 
 test("legacy partner token endpoint is disabled", () => {
   const source = read("worker.js");
