@@ -185,7 +185,7 @@ test("Accounts v2 retrieval requests recipient capability and requirements", asy
     await retrieveMarketplaceRecipientAccount({ STRIPE_SECRET_KEY: "sk_test_example" }, "acct_test_v2");
     assert.equal(requestUrl.pathname, "/v2/core/accounts/acct_test_v2");
     assert.equal(requestUrl.searchParams.get("include[0]"), "configuration.recipient");
-    assert.equal(requestUrl.searchParams.get("include[1]"), "requirements");
+    assert.equal(requestUrl.searchParams.get("include[1]"), "configuration.recipient");\n    assert.equal(requestUrl.searchParams.get("include[2]"), "requirements");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -238,7 +238,7 @@ test("Accounts v2 webhook accepts every configured recipient synchronization eve
   assert.equal(isSupportedMarketplaceConnectV2Event("account.updated"), false);
 });
 
-test("Direct-charge provider onboarding creates a Merchant account and assigns Stripe fees to FiiViu", async () => {
+test("Provider onboarding creates dual Merchant/Recipient capability for held SCT and assigns Stripe fees to FiiViu", async () => {
   const originalFetch = globalThis.fetch;
   let request;
   globalThis.fetch = async (url, options) => {
@@ -252,27 +252,47 @@ test("Direct-charge provider onboarding creates a Merchant account and assigns S
     });
     assert.equal(result.id, "acct_direct_merchant");
     assert.equal(request.body.configuration.merchant.capabilities.card_payments.requested, true);
-    assert.equal(request.body.configuration.recipient, undefined);
+    assert.equal(request.body.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
     assert.equal(request.body.dashboard, "none");
     assert.equal(request.body.defaults.responsibilities.fees_collector, "application");
     assert.equal(request.body.defaults.responsibilities.losses_collector, "stripe");
-    assert.equal(request.body.metadata.fiiviu_account_role, "direct_charge_merchant_v1");
-    assert.equal(request.options.headers["Idempotency-Key"], "fiiviu-connect-v2-provider-direct-charge-v1-provider-direct-1");
+    assert.equal(request.body.metadata.fiiviu_account_role, "sct_settlement_merchant_recipient_v2");
+    assert.equal(request.options.headers["Idempotency-Key"], "fiiviu-connect-v2-provider-held-sct-v2-provider-direct-1");
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test("Direct-charge merchant readiness requires active card_payments capability", () => {
-  assert.deepEqual(marketplaceMerchantStatus({
-    configuration: { merchant: { capabilities: { card_payments: { status: "active" } } } },
+test("Provider readiness requires active merchant card payments and recipient transfers/payouts", () => {
+  const readyAccount = {
+    configuration: {
+      merchant: { capabilities: { card_payments: { status: "active" } } },
+      recipient: { capabilities: { stripe_balance: {
+        stripe_transfers: { status: "active" }, payouts: { status: "active" }
+      } } }
+    },
     requirements: { entries: [] }
-  }), { cardPaymentsActive: true, status: "verified", requirements: { entries: [] } });
+  };
+  assert.deepEqual(marketplaceMerchantStatus(readyAccount), {
+    cardPaymentsActive: true, transfersActive: true, payoutsActive: true,
+    status: "verified", requirements: { entries: [] }
+  });
   assert.equal(marketplaceMerchantStatus({
-    configuration: { merchant: { capabilities: { card_payments: { status: "pending" } } } }
+    configuration: {
+      merchant: { capabilities: { card_payments: { status: "pending" } } },
+      recipient: { capabilities: { stripe_balance: {
+        stripe_transfers: { status: "active" }, payouts: { status: "active" }
+      } } }
+    }
   }).status, "pending");
   assert.equal(marketplaceMerchantStatus({
-    configuration: { merchant: { capabilities: { card_payments: { status: "restricted", status_details: [{ code: "requirements_past_due" }] } } } }
+    configuration: {
+      merchant: { capabilities: { card_payments: { status: "active" } } },
+      recipient: { capabilities: { stripe_balance: {
+        stripe_transfers: { status: "restricted", status_details: [{ code: "requirements_past_due" }] },
+        payouts: { status: "active" }
+      } } }
+    }
   }).status, "restricted");
 });
 
