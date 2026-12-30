@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runMonthlyConnectPayouts } from "../stripe-webhook.js";
+import { runMonthlyConnectPayouts, resolveMarketplaceDisputePayoutStatus } from "../stripe-webhook.js";
 
 function makeDb({ allocations = [] } = {}) {
   const calls = [];
@@ -164,4 +164,24 @@ test("held SCT monthly payout query excludes pending, disputed and future bookin
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("lost SCT dispute after a completed transfer requires manual reconciliation", () => {
+  assert.equal(resolveMarketplaceDisputePayoutStatus({
+    disputeStatus: "lost", completionStatus: "completed", refundAmountCents: 0,
+    grossAmountCents: 10000, hasTransferredItems: true
+  }), "reconciliation_required");
+  assert.equal(resolveMarketplaceDisputePayoutStatus({
+    disputeStatus: "lost", completionStatus: "completed", refundAmountCents: 0,
+    grossAmountCents: 10000, hasTransferredItems: false
+  }), "held");
+  assert.equal(resolveMarketplaceDisputePayoutStatus({
+    disputeStatus: "won", completionStatus: "completed", refundAmountCents: 0,
+    grossAmountCents: 10000, hasTransferredItems: true
+  }), "eligible");
+  assert.equal(resolveMarketplaceDisputePayoutStatus({
+    disputeStatus: "open", completionStatus: "completed", refundAmountCents: 0,
+    grossAmountCents: 10000, hasTransferredItems: true
+  }), "held");
 });
