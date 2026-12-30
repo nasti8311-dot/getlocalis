@@ -11,7 +11,7 @@ function makeDb({ allocations = [] } = {}) {
     calls, items,
     prepare(sql) {
       let args = [];
-      const query = String(sql).replace(/\\s+/g, " ").trim();
+      const query = String(sql).split("\n").join(" ").replaceAll("  ", " ").trim();
       const statement = {
         bind(...values) { args = values; return statement; },
         async run() {
@@ -152,9 +152,9 @@ test("held SCT monthly payout query excludes pending, disputed and future bookin
     const selection = db.calls.find(call => call.kind === "all" && call.query.includes("marketplace_payment_allocations"));
     assert.ok(selection);
     assert.match(selection.query, /completion_status='completed'/);
-    assert.match(selection.query, /dispute_status IN \\('none','won'\\)/);
-    assert.match(selection.query, /payout_status IN \\('eligible','partially_transferred'\\)/);
-    assert.match(selection.query, /booking_date<=\\?/);
+    assert.ok(selection.query.includes("dispute_status IN ('none','won')"));
+    assert.ok(selection.query.includes("payout_status IN ('eligible','partially_transferred')"));
+    assert.ok(selection.query.includes("booking_date<=?"));
     assert.equal(result.processed, 0);
     assert.equal(result.transferred, 0);
   } finally {
