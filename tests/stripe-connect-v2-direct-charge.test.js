@@ -15,7 +15,7 @@ test("Accounts v2 recipient creation requests Romanian company recipient transfe
   const originalFetch = globalThis.fetch;
   let request;
   globalThis.fetch = async (url, options) => {
-    request = { url, options, body: JSON.parse(options.body) };
+    request = { url, options, body: new URLSearchParams(options.body) };
     return new Response(JSON.stringify({ id: "acct_test_v2" }), { status: 200 });
   };
   try {
@@ -105,11 +105,11 @@ test("Merchant AccountSession enables Stripe-required onboarding, account manage
     assert.equal(request.url, "https://api.stripe.com/v1/account_sessions");
     assert.equal(request.options.headers["Stripe-Version"], "2026-12-16.endive");
     assert.equal(request.body.account, "acct_testmerchant123");
-    assert.deepEqual(request.body.components, {
-      account_onboarding: { enabled: true },
-      account_management: { enabled: true },
-      notification_banner: { enabled: true }
-    });
+    assert.equal(request.options.headers["Content-Type"], "application/x-www-form-urlencoded");
+    assert.equal(request.body.get("account"), "acct_testmerchant123");
+    assert.equal(request.body.get("components[account_onboarding][enabled]"), "true");
+    assert.equal(request.body.get("components[account_management][enabled]"), "true");
+    assert.equal(request.body.get("components[notification_banner][enabled]"), "true");
     await assert.rejects(
       createMarketplaceMerchantAccountSession({ STRIPE_SECRET_KEY: "sk_test_example" }, "not-an-account"),
       error => error.code === "invalid_merchant_account"
