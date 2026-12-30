@@ -834,32 +834,44 @@ async function generatePartnerRef(env,name){const base=name.normalize("NFD").rep
 function buildPartnerLink(partnerRef){return "https://fiiviu.ro/?ref="+encodeURIComponent(partnerRef)}
 function buildQrUrl(partnerRef){return "https://api.qrserver.com/v1/create-qr-code/?size=500x500&data="+encodeURIComponent(buildPartnerLink(partnerRef))}
 
-function getBookingEventTimestamp(dateValue,timeValue){
+export function getBookingEventTimestamp(dateValue,timeValue){
   const date=String(dateValue||"").trim();
   const time=String(timeValue||"").trim();
   const match=date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  const timeMatch=time.match(/^(\d{1,2}):(\d{2})/);
+  const timeMatch=time.match(/^(\d{1,2}):(\d{2})$/);
   if(!match||!timeMatch)return null;
-  const year=Number(match[1]), month=Number(match[2]), day=Number(match[3]);
-  const hour=Number(timeMatch[1]), minute=Number(timeMatch[2]);
-  if(!Number.isInteger(year)||!Number.isInteger(month)||!Number.isInteger(day)||!Number.isInteger(hour)||!Number.isInteger(minute))return null;
+  const year=Number(match[1]),month=Number(match[2]),day=Number(match[3]);
+  const hour=Number(timeMatch[1]),minute=Number(timeMatch[2]);
+  if(month<1||month>12||day<1||day>31||hour<0||hour>23||minute<0||minute>59)return null;
+  const wallTime=Date.UTC(year,month-1,day,hour,minute,0);
+  const calendarCheck=new Date(wallTime);
+  if(calendarCheck.getUTCFullYear()!==year||calendarCheck.getUTCMonth()+1!==month||calendarCheck.getUTCDate()!==day)return null;
 
-  // Booking dates/times are entered as Bucharest local wall-clock time.
-  // Cloudflare Workers run in UTC, so do not let the runtime's timezone
-  // interpretation change the meaning of the customer's selected time.
-  const localText = String(date)+"T"+String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0")+":00";
-  const probe = Date.UTC(year,month-1,day,hour,minute,0);
-  const parts = new Intl.DateTimeFormat("en-US",{
-    timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",
-    hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
-  }).formatToParts(new Date(probe));
-  const values={};
-  for(const part of parts) if(part.type!=="literal") values[part.type]=Number(part.value);
-  const shownWallUtc=Date.UTC(values.year,values.month-1,values.day,values.hour,values.minute,values.second);
-  const offsetMs=shownWallUtc-probe;
-  const utc=probe-offsetMs;
-  if(!Number.isFinite(utc)) return null;
-  return Math.floor(utc/1000);
+  // Match the booking checkout's strict Bucharest wall-time resolution.
+  // Nonexistent spring times and ambiguous autumn repeats stay ineligible
+  // instead of receiving an arbitrary release timestamp.
+  const offsets=new Set();
+  for(let delta=-36;delta<=36;delta+=6){
+    const sample=new Date(wallTime+delta*60*60*1000);
+    const parts=new Intl.DateTimeFormat("en-US",{
+      timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",
+      hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
+    }).formatToParts(sample);
+    const values=Object.fromEntries(parts.map(part=>[part.type,Number(part.value)]));
+    offsets.add(Date.UTC(values.year,values.month-1,values.day,values.hour,values.minute,values.second)-sample.getTime());
+  }
+
+  const candidates=[];
+  for(const offset of offsets){
+    const instant=new Date(wallTime-offset);
+    const parts=new Intl.DateTimeFormat("en-US",{
+      timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",
+      hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
+    }).formatToParts(instant);
+    const values=Object.fromEntries(parts.map(part=>[part.type,Number(part.value)]));
+    if(values.year===year&&values.month===month&&values.day===day&&values.hour===hour&&values.minute===minute&&values.second===0)candidates.push(instant);
+  }
+  return candidates.length===1?Math.floor(candidates[0].getTime()/1000):null;
 }
 function getPartnerHoldDays(env){const value=Number(env.PARTNER_COMMISSION_HOLD_DAYS??14);return Number.isFinite(value)?Math.max(0,Math.min(Math.floor(value),90)):14}
 async function getPartnerStats(env,partnerRef){
