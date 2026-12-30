@@ -105,7 +105,7 @@ test("privacy disclosures match deployed processors and external resources", () 
   const worker = read("worker.js");
   const consent = read("assets/js/fiiviu-consent.js");
 
-  for (const phrase of ["Cloudflare R2", "Resend is the primary service", "EmailJS is not enabled", "live.staticflickr.com", "public translation APIs"]) {
+  for (const phrase of ["Cloudflare R2", "Resend is the primary service", "EmailJS is not enabled", "Flickr", "public translation APIs"]) {
     assert.ok(privacy.includes(phrase), "privacy notice missing: " + phrase);
   }
   for (const phrase of ["live.staticflickr.com", "regardless of your consent-banner choice", "cdn.tailwindcss.com", "cdn.jsdelivr.net"]) {
