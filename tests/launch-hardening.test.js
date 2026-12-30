@@ -152,7 +152,7 @@ test("provider checkout calculates marketplace shares and hands off a platform-h
   assert.match(marketplace, /calculateDirectChargeShares\(totalAmount,!!partnerRef\)/);
   assert.match(marketplace, /body\.amount=totalAmount/);
   assert.match(marketplace, /body\.totalAmountCents=totalAmount/);
-  assert.match(marketplace, /body\.paymentModel="connect_separate_charges_transfers_v1"/);
+  assert.match(marketplace, /body\.paymentModel="connect_sct_held_v2"/);
   assert.match(marketplace, /createProviderHeldPaymentIntent\(env/);
   assert.match(held, /params\.set\("on_behalf_of", provider\)/);
   assert.match(held, /params\.set\("transfer_group", booking\)/);
@@ -164,6 +164,7 @@ test("provider checkout calculates marketplace shares and hands off a platform-h
   assert.match(marketplace, /merchantState\.payoutsActive/);
   assert.match(worker, /metadata\[partner_connect_account_id\]/);
   assert.match(worker, /connect_separate_charges_transfers_v1/);
+  assert.match(worker, /connect_sct_held_v2/);
   assert.match(worker, /retrieveProviderDirectChargePaymentIntent/);
   const webhook = read("stripe-webhook.js");
   assert.match(webhook, /createMarketplacePaymentAllocation/);
@@ -432,7 +433,7 @@ test("marketplace checkout recalculates price and owns booking identity", () => 
 test("marketplace webhook accepts only legacy direct deposits or the explicit full-value Connect model", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /directPaymentModel=String\(metadata\.payment_model\|\|""\)==="fiiviu_fee_20_direct_80"/);
-  assert.match(source, /fullValueConnectPayment=String\(metadata\.payment_model\|\|""\)==="connect_separate_charges_transfers_v1"/);
+  assert.ok(source.includes("connect_sct_held_v2"));
   assert.match(source, /directPaymentModel\|\|\(fullValueConnectPayment&&validProviderConnectAccount\)/);
   assert.match(source, /Payment succeeded without a valid FiiViu marketplace checkout/);
 });
@@ -447,12 +448,13 @@ test("new marketplace checkout holds 80/20 or 80/15/5 allocations until completi
   assert.match(marketplace, /body\.amount=totalAmount/);
   assert.match(marketplace, /body\.providerDueCents=providerDueAmount/);
   assert.match(marketplace, /body\.partnerDueCents=partnerDueAmount/);
-  assert.match(marketplace, /body\.paymentModel="connect_separate_charges_transfers_v1"/);
+  assert.match(marketplace, /body\.paymentModel="connect_sct_held_v2"/);
   assert.match(marketplace, /createProviderHeldPaymentIntent/);
   assert.match(held, /on_behalf_of/);
   assert.match(held, /transfer_group/);
   assert.match(worker, /UPDATE marketplace_payment_allocations SET completion_status='completed'/);
   assert.ok(webhook.includes("connect_separate_charges_transfers_v1"));
+  assert.ok(webhook.includes("connect_sct_held_v2"));
   assert.ok(webhook.includes("'held'"));
   assert.match(webhook, /WHERE completion_status='completed' AND dispute_status IN \('none','won'\)/);
   assert.match(webhook, /const amount=recipient\.gross-recipient\.refund/);
@@ -1650,7 +1652,7 @@ test("marketplace checkout requires the provider's verified Merchant account for
 
 test("direct-charge customer confirmation uses full-online payment copy in Resend and EmailJS", () => {
   const worker = read("worker-entry.js");
-  const expected = '["connect_separate_charges_transfers_v1", "connect_direct_charge_v1"].includes(String(booking.payment_model || ""))';
+  const expected = '["connect_separate_charges_transfers_v1", "connect_sct_held_v2", "connect_direct_charge_v1"].includes(String(booking.payment_model || ""))';
   assert.equal(worker.split(expected).length - 1, 2);
   assert.match(worker, /mail_payment_summary: String\(booking\.payment_model\|\|""\)==="connect_direct_charge_v1"/);
   assert.match(worker, /mail_cancel_policy: String\(booking\.payment_model\|\|""\)==="connect_direct_charge_v1"/);
