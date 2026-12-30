@@ -200,3 +200,24 @@ test("provider-facing 20/80 copy describes a customer-paid platform fee, never a
   assert.match(verification, /online fee paid to FiiViu/);
   assert.match(verification, /taxa online plătită către FiiViu/);
 });
+
+
+test("customer expressly requests immediate platform service and the acknowledgement is recorded", () => {
+  const page = read("index.html");
+  const marketplace = read("marketplace-entry.js");
+  const worker = read("worker-entry.js");
+  const privacy = read("legal/politica-de-confidentialitate.html");
+  assert.match(page, /id="platform-service-acceptance" required/);
+  assert.match(page, /platformServiceImmediatePerformanceRequested: true/);
+  assert.match(page, /platformServiceWithdrawalAcknowledged: true/);
+  assert.match(marketplace, /body\.platformServiceImmediatePerformanceRequested!==true/);
+  assert.match(marketplace, /body\.platformServiceWithdrawalAcknowledged!==true/);
+  assert.match(marketplace, /body\.platformServiceConsentAt=new Date\(\)\.toISOString\(\)/);
+  assert.match(worker, /metadata\[customer_terms_version\]/);
+  assert.match(worker, /metadata\[platform_service_start_requested\]/);
+  assert.match(worker, /metadata\[platform_service_withdrawal_acknowledged\]/);
+  assert.match(worker, /metadata\[platform_service_consent_at\]/);
+  assert.match(privacy, /server-generated timestamp/);
+  assert.match(privacy, /marcaj temporal generat de server/);
+  assert.match(privacy, /serverseitigen Zeitstempel/);
+});
