@@ -273,6 +273,7 @@ test("affiliate commission and manual payouts are currency-separated", () => {
   const partner = read("partner.html");
   const admin = read("admin.html");
   const migration = read("migrations/030_partner_payout_currency.sql");
+  const deploy = read(".github/workflows/deploy-production.yml");
   assert.match(worker, /GROUP BY currency/);
   assert.match(worker, /totalsByCurrency/);
   assert.match(worker, /WHERE partner_ref = \? AND currency = \? AND reference = \?/);
@@ -281,6 +282,7 @@ test("affiliate commission and manual payouts are currency-separated", () => {
   assert.match(partner, /formatCurrencyTotals\(data\.totalsByCurrency/);
   assert.match(admin, /id="payoutCurrency"/);
   assert.match(admin, /totalsByCurrency,'openCommission'/);
+  assert.match(deploy, /SELECT partner_ref,amount_cents,currency,payout_date,status FROM partner_payouts LIMIT 0/);
 });
 
 test("Bucharest booking and cancellation times reject DST gaps and repeated hours", () => {
