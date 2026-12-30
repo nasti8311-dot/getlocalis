@@ -20,8 +20,10 @@ test("out-of-order non-terminal dispute events cannot reopen a resolved dispute"
 
 test("dispute webhook reads and preserves the existing terminal dispute state", () => {
   const source = read("stripe-webhook.js");
-  assert.match(source, /completion_status,refund_amount_cents,gross_amount_cents,dispute_status FROM marketplace_payment_allocations/);
+  assert.match(source, /completion_status,refund_amount_cents,gross_amount_cents,dispute_status,[\\s\\S]*FROM marketplace_payment_allocations/);
   assert.match(source, /resolveMarketplaceDisputeStatus\(dispute,allocation\.dispute_status\)/);
+  assert.match(source, /has_transferred_items/);
+  assert.match(source, /resolveMarketplaceDisputePayoutStatus/);
 });
 
 test("QR partner checkout is blocked until a verified payout recipient is linked", () => {
