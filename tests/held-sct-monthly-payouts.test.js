@@ -113,7 +113,7 @@ test("held SCT monthly payout transfers the snapshotted 80/5 gross shares only a
     const result = await runMonthlyConnectPayouts({
       DB: db, STRIPE_SECRET_KEY: "sk_test_fiiviu_synthetic", STRIPE_MODE: "test"
     }, new Date("2026-12-30T12:00:00Z"));
-    assert.equal(result.processed, 2);
+    assert.equal(result.processed, 2, JSON.stringify({ result, calls: db.calls }));
     assert.equal(result.transferred, 2);
     assert.equal(result.failed, 0);
     assert.equal(result.skipped, 0);
