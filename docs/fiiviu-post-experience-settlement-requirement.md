@@ -45,6 +45,7 @@ For a normal FiiViu booking with one provider, one `on_behalf_of` account per ch
 ## Draft implementation status (PR #314)
 
 The new-booking checkout path is being switched from provider-context Direct Charges to platform-side Separate Charges and Transfers:
+- New bookings use the distinct payment model ID `connect_sct_held_v2`; the earlier `connect_separate_charges_transfers_v1` identifier is retained for historical bookings and is not reinterpreted under the new hold rule.
 - The platform creates and captures the full customer PaymentIntent.
 - The provider's connected account is passed as `on_behalf_of` and as the settlement merchant; the PaymentIntent is created without a connected-account request header, `application_fee_amount`, or immediate `transfer_data`.
 - Provider accounts request both Accounts v2 Merchant (`card_payments`) and Recipient (`stripe_transfers`) configurations. Readiness requires card payments, transfers and payouts to be active.
