@@ -163,7 +163,7 @@ export default {
     if (url.pathname === "/api/provider/overview") return handleProviderOverview(request, env);
     if (url.pathname === "/api/provider/complete-booking") return handleProviderCompleteBooking(request, env);
     if (url.pathname === "/api/provider/connect-status") return handleProviderConnectStatus(request, env);
-    if (url.pathname === "/api/provider/connect-session") return handleProviderMerchantConnectSession(request, env);
+    if (url.pathname === "/api/provider/direct-charge-session") return handleProviderMerchantConnectSession(request, env);
     if (url.pathname === "/api/provider/connect-onboarding") return handleProviderConnectOnboarding(request, env);
     if (url.pathname === "/api/provider/direct-charge-onboarding") return handleProviderDirectChargeOnboarding(request, env);
     if (url.pathname === "/api/provider/direct-charge-status") return handleProviderDirectChargeStatus(request, env);
@@ -5007,9 +5007,7 @@ async function handleProviderDirectChargeOnboarding(request,env){
         requirements_json=excluded.requirements_json,updated_at=CURRENT_TIMESTAMP`)
         .bind(providerRef,accountId,JSON.stringify(account.requirements||{})).run();
     }
-    const base=String(env.PUBLIC_APP_URL||"https://fiiviu.ro").replace(/\/$/,"");
-    const link=await createMarketplaceRecipientAccountLink(env,accountId,base+"/provider.html?direct_connect=refresh",base+"/provider.html?direct_connect=return",["merchant"]);
-    return json({success:true,url:link.url,expires_at:link.expires_at,account_id:accountId,account_role:"merchant"},200);
+    return json({success:true,account_id:accountId,account_role:"merchant"},200);
   }catch(error){
     console.error("FiiViu provider Merchant onboarding failed",error);
     return json({error:error?.message||"Merchant onboarding failed.",stripe_error_code:error?.code||undefined},error?.status===400?400:500);
@@ -5027,7 +5025,6 @@ async function handleProviderMerchantConnectSession(request,env){
     const row=await env.DB.prepare("SELECT stripe_account_id,card_payments_enabled FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
     const accountId=String(row?.stripe_account_id||"").trim();
     if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({error:"Bitte richte zuerst dein Stripe-Merchant-Konto ein."},409);
-    if(Number(row?.card_payments_enabled||0)!==1)return json({error:"Stripe-Onboarding ist noch nicht abgeschlossen. Bitte schließe zuerst die Verifizierung ab."},409);
     const session=await createMarketplaceMerchantAccountSession(env,accountId);
     if(!session?.client_secret)return json({error:"Stripe hat keine Connect-Sitzung zurückgegeben."},502);
     const publishableKey=String(env.STRIPE_PUBLISHABLE_KEY||"").trim();
