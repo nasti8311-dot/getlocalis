@@ -192,7 +192,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
 
       if(offer){
         const provider=await env.DB.prepare(
-          "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE provider_ref=? AND active=1 LIMIT 1"
+          "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE provider_ref=? AND active=1 AND verification_status='verified' LIMIT 1"
         ).bind(String(offer.provider_ref||"")).first();
 
         experienceId="offer-"+String(offer.id);
