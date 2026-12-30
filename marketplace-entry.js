@@ -3,7 +3,7 @@ import partnerWorker, { translateOfferFields, translationFieldsNeedRefresh, ensu
 import { authenticateProviderSession } from "./provider-auth.js";
 import { calculateDirectChargeShares, bucharestLocalDateTimeToUtc } from "./marketplace-direct-charges.js";
 import { isStripeCheckoutExecutionAllowed } from "./stripe-connect-v2.js";
-import { createProviderDirectChargePaymentIntent } from "./stripe-connect-direct-payments.js";
+import { createProviderHeldPaymentIntent } from "./stripe-connect-held-payments.js";
 import { retrieveMarketplaceMerchantAccount, marketplaceMerchantStatus } from "./stripe-connect-v2-direct-charge.js";
 
 const CORS={"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","Vary":"Origin"};
@@ -377,16 +377,15 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     body.providerRef=String(activeProvider.provider_ref||"");
     body.providerName=String(bodyProviderName||experience.provider_name||"");
     body.experienceName=experience.title||body.tourName||"";
-    // The provider is the seller: create the PaymentIntent on the provider's
-    // Merchant account. FiiViu collects only its 20% application fee; the
-    // affiliate's 5% is paid from that fee, leaving FiiViu 15% net.
+    // Charge on FiiViu's platform account and designate the provider as settlement merchant.
+    // Provider and affiliate shares stay on-platform until confirmed completion.
     body.amount=totalAmount;
     body.totalAmountCents=totalAmount;
     body.fiiviuFeeCents=fiiviuFeeAmount;
     body.providerDueCents=providerDueAmount;
     body.partnerDueCents=partnerDueAmount;
-    body.applicationFeeCents=fiiviuFeeAmount+partnerDueAmount;
-    body.paymentModel="connect_direct_charge_v1";
+    // Separate Charges and Transfers has no application_fee_amount; FiiViu retains its share by transferring only the agreed recipient shares.
+    body.paymentModel="connect_separate_charges_transfers_v1";
     body.currency=String(experience.currency||"eur").toLowerCase();
     body.guests=guests;
     body.meetingPointName=String(experience.meeting_point_name||"");
@@ -434,14 +433,14 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       }
     }
 
-    const paymentIntent=await createProviderDirectChargePaymentIntent(env,{
+    const paymentIntent=await createProviderHeldPaymentIntent(env,{
       providerAccountId:validProviderAccount,
       amountCents:totalAmount,
       currency:body.currency,
-      applicationFeeCents:body.applicationFeeCents,
+      bookingId:body.bookingId,
       idempotencyKey:body.bookingId,
       metadata:{
-        fiiviu_checkout:"1",payment_model:"connect_direct_charge_v1",
+        fiiviu_checkout:"1",payment_model:"connect_separate_charges_transfers_v1",
         booking_id:body.bookingId,provider_ref:body.providerRef,
         provider_connect_account_id:validProviderAccount,
         total_amount_cents:totalAmount,provider_due_cents:providerDueAmount,
@@ -467,7 +466,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       bookingId:body.bookingId,
       partnerRef,
       providerConnectAccountId:validProviderAccount,
-      paymentModel:"connect_direct_charge_v1"
+      paymentModel:"connect_separate_charges_transfers_v1"
     },200);
   }catch(error){
     console.error("FiiViu marketplace payment routing failed",error);
