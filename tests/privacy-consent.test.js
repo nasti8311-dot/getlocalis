@@ -175,3 +175,14 @@ test("provider onboarding stays closed until official operator identity is confi
   assert.match(entry, /LEGAL_ENTITY_REGISTRATION_NUMBER/);
   assert.match(entry, /Înregistrarea furnizorilor va fi activată după înregistrarea juridică/);
 });
+
+test("multilingual customer terms provide a DSA illegal-content notice channel", () => {
+  const terms = read("legal/termeni-si-conditii.html");
+  assert.match(terms, /Meldung rechtswidriger Inhalte/);
+  assert.match(terms, /notices of illegal content/);
+  assert.match(terms, /notificarea conținutului ilegal/);
+  assert.match(terms, /info@fiiviu\.ro/);
+  assert.match(terms, /genau URL oder den Fundort/);
+  assert.match(terms, /exact URL or location/);
+  assert.match(terms, /adresa URL exactă/);
+});
