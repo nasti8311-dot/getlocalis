@@ -3406,6 +3406,10 @@ async function handleAdminResendProviderContract(request, env) {
 async function handleProviderRegistration(request,env){
   if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
   if(!env.DB)return json({error:"Baza de date nu este configurată."},500);
+  // Fail closed until the platform operator is legally registered and its official identity is configured.
+  if(!String(env.LEGAL_ENTITY_NAME||"").trim()||!String(env.LEGAL_ENTITY_ADDRESS||"").trim()||!String(env.LEGAL_ENTITY_CUI||"").trim()||!String(env.LEGAL_ENTITY_REGISTRATION_NUMBER||"").trim()){
+    return json({error:"Înregistrarea furnizorilor va fi activată după înregistrarea juridică a operatorului FiiViu și configurarea datelor oficiale ale societății."},503);
+  }
   // Account registration must not be blocked by an optional contract-email delivery outage.
   try{
     await ensureProvidersTable(env);
