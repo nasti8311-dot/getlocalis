@@ -1355,6 +1355,7 @@ function getCancellationState(booking) {
   if (!start) {
     return {
       allowed: false,
+      canCancel: false,
       deadline: null
     };
   }
