@@ -508,6 +508,8 @@ test("provider offer editor presents full online payment and no on-site balance"
   assert.ok(provider.includes("document.getElementById('expDepositPreview').textContent=fmt(total)"));
   assert.ok(provider.includes("document.getElementById('expRestPreview').textContent=fmt(0)"));
   assert.doesNotMatch(provider,/Avansul de 20% se achită online/);
+  assert.match(provider,/Partea furnizorului \(80%\) rămâne în soldul Stripe al platformei/);
+  assert.doesNotMatch(provider,/plata este încasată direct în contul Stripe al furnizorului/);
 });
 
 test("booking confirmation email shows payment-model-specific summary and cancellation terms", () => {
