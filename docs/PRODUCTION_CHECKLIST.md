@@ -100,7 +100,7 @@ Affiliate commission is separate from provider settlement:
 - Commission is held until the configured hold period expires (default: 14 days after the scheduled experience time).
 - Affiliate payouts are **manual bank/payment operations recorded by an authorized admin**. Saving a payout record does not itself send money.
 - Balances and payout records must be kept separately in **EUR and RON**. Never add amounts in different currencies or subtract a payout in one currency from commission earned in another.
-- Apply migration `030_partner_payout_currency.sql` before deploying the currency-aware affiliate payout code. Existing legacy payout rows receive EUR as the historical admin form was EUR-denominated; reconcile any historical RON payouts manually before applying the migration.
+- Apply migration `030_partner_payout_currency.sql` before deploying the currency-aware affiliate payout code. The read-only production audit on 2026-12-30 found zero rows in `partner_payouts`; the EUR default therefore does not relabel existing production payout records. Re-check the row count immediately before applying the migration.
 - The production deploy performs a read-only schema preflight for the payout currency column.
 
 No provider 80% balance is held for later payout: it is collected directly by the provider at the venue.
