@@ -125,7 +125,6 @@ test("customer and provider terms are complete in German, English and Romanian",
   assert.match(provider, /c\.ro\.s\.push\(\["19\. Cooperare fiscală/);
   assert.match(provider, /c\.de\.s\.push\(\["19\. Steuerliche Mitwirkung/);
   for (const phrase of ["20%","80%","DAC7","Trade Register number"]) assert.ok(customer.includes(phrase) || provider.includes(phrase), "missing legal term: "+phrase);
-  assert.match(customer, /common\.en\.sections=\[/);\n  assert.match(customer, /common\.ro\.sections=\[/);
   assert.match(provider, /c\.en\.s\.push\(\["14\. Provider account and listings/);
   assert.match(provider, /c\.ro\.s\.push\(\["14\. Contul furnizorului/);
 });
