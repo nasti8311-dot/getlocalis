@@ -139,14 +139,18 @@ jobs:
           };
           fs.writeFileSync("/tmp/preview-metadata.json", JSON.stringify(metadata));
           NODE
-          curl --silent --show-error --fail-with-body \
+          upload_status="$(curl --silent --show-error \
             --request PUT \
             --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             --form "metadata=@/tmp/preview-metadata.json;type=application/json" \
             --form "$main_module=@$bundle_file;type=application/javascript+module" \
             "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/getlocalis-preview" \
-            --output /tmp/preview-upload-response.json
-          jq . /tmp/preview-upload-response.json
+            --output /tmp/preview-upload-response.json -w '%{http_code}')"
+          cat /tmp/preview-upload-response.json | jq .
+          if [ "$upload_status" != "200" ]; then
+            echo "Preview Worker upload failed with HTTP $upload_status."
+            exit 1
+          fi
 
       - name: Verify isolated preview API
         shell: bash
