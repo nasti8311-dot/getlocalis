@@ -55,7 +55,7 @@ export async function createMarketplaceMerchantAccount(env, {
 
   return stripeV2Request(env.STRIPE_SECRET_KEY, "/v2/core/accounts", {
     method: "POST",
-    idempotencyKey: "fiiviu-connect-v2-provider-direct-charge-v1-" + ref,
+    idempotencyKey: "fiiviu-connect-v2-provider-held-sct-v2-" + ref,
     body: {
       contact_email: cleanEmail,
       display_name: String(displayName || "").trim().slice(0, 100) || "FiiViu provider",
@@ -64,6 +64,13 @@ export async function createMarketplaceMerchantAccount(env, {
         merchant: {
           capabilities: {
             card_payments: { requested: true }
+          }
+        },
+        recipient: {
+          capabilities: {
+            stripe_balance: {
+              stripe_transfers: { requested: true }
+            }
           }
         }
       },
@@ -82,25 +89,34 @@ export async function createMarketplaceMerchantAccount(env, {
       },
       metadata: {
         fiiviu_provider_ref: ref,
-        fiiviu_account_role: "direct_charge_merchant_v1",
+        fiiviu_account_role: "sct_settlement_merchant_recipient_v2",
         fiiviu_platform: "fiiviu"
       },
-      include: ["configuration.merchant", "identity", "requirements", "defaults"]
+      include: ["configuration.merchant", "configuration.recipient", "identity", "requirements", "defaults"]
     }
   });
 }
 
 export function marketplaceMerchantStatus(account) {
   const cardPayments = account?.configuration?.merchant?.capabilities?.card_payments || {};
-  const status = String(cardPayments.status || "");
-  const requirements = account?.requirements || {};
-  const details = Array.isArray(cardPayments.status_details) ? cardPayments.status_details : [];
-  const restricted = ["restricted", "rejected", "unsupported"].includes(status) ||
+  const recipientBalance = account?.configuration?.recipient?.capabilities?.stripe_balance || {};
+  const transfers = recipientBalance.stripe_transfers || {};
+  const payouts = recipientBalance.payouts || {};
+  const cardPaymentsActive = String(cardPayments.status || "") === "active";
+  const transfersActive = String(transfers.status || "") === "active";
+  const payoutsActive = String(payouts.status || "") === "active";
+  const statuses = [cardPayments.status, transfers.status, payouts.status].map(value => String(value || ""));
+  const details = [
+    ...(Array.isArray(cardPayments.status_details) ? cardPayments.status_details : []),
+    ...(Array.isArray(transfers.status_details) ? transfers.status_details : []),
+    ...(Array.isArray(payouts.status_details) ? payouts.status_details : [])
+  ];
+  const restricted = statuses.some(status => ["restricted", "rejected", "unsupported"].includes(status)) ||
     details.some(item => /disabled|rejected|past_due|unsupported/i.test(String(item?.code || "")));
   return {
-    cardPaymentsActive: status === "active",
-    status: status === "active" ? "verified" : restricted ? "restricted" : "pending",
-    requirements
+    cardPaymentsActive, transfersActive, payoutsActive,
+    status: cardPaymentsActive && transfersActive && payoutsActive ? "verified" : restricted ? "restricted" : "pending",
+    requirements: account?.requirements || {}
   };
 }
 
@@ -271,7 +287,7 @@ export async function createMarketplaceMerchantAccountSession(env, accountId) {
 
 export async function retrieveMarketplaceMerchantAccount(env, accountId) {
   const query = new URLSearchParams();
-  ["configuration.merchant", "requirements", "identity", "defaults"].forEach((value, index) => {
+  ["configuration.merchant", "configuration.recipient", "requirements", "identity", "defaults"].forEach((value, index) => {
     query.set("include[" + index + "]", value);
   });
   return stripeV2Request(
