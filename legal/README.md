@@ -45,3 +45,10 @@ Die vorläufige Prüfung nach rumänischem Recht und dem aktuellen technischen 2
 - Die öffentlichen DPAs von Cloudflare, Resend und Stripe wurden online geprüft; kontospezifische Vertragspartei und Annahmedatum sind nicht öffentlich verifizierbar.
 
 **Wichtig:** Die Rechtstexte sind als Arbeitsfassung inhaltlich abgestimmt, aber noch nicht für einen kommerziellen Livebetrieb freigegeben. Da der Betreiber noch nicht gegründet ist, müssen Firmenname, Rechtsform, CUI, ONRC-Nummer, eingetragener Sitz und Steuerstatus nach Gründung aus den offiziellen Dokumenten eingetragen werden. Bis dahin keine echten Buchungen, Livezahlungen oder Anbieter-Onboardings.
+
+
+## Provider contract v1.3
+
+New provider registrations use contract version v1.3 (effective 30 December 2026). The same version is rendered in the DE/EN/RO provider terms, captured in the server-generated acceptance snapshot, hashed, logged and emailed as a PDF. Historical v1.2 acceptance records remain unchanged. The legacy `/legal/anbieter-bedingungen.html` URL redirects to the canonical multilingual `/legal/termeni-furnizori.html?lang=de` page.
+
+Provider self-registration remains disabled until the operator's official legal name, registered address, CUI and Trade Register number are configured after incorporation. This avoids collecting new provider acceptances against an unidentified platform operator.
