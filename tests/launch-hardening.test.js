@@ -1672,6 +1672,7 @@ test("draft legal terms describe platform-held new bookings and monthly affiliat
   assert.match(terms,/only after completion is confirmed/);
   assert.match(terms,/în contul de platformă FiiViu/);
   assert.doesNotMatch(terms,/as a Direct Charge to the provider's connected account/);
+  assert.doesNotMatch(terms,/new Direct Charge booking/);
   assert.match(affiliateDe,/im nächsten monatlichen Transferlauf/);
   assert.match(affiliateRo,/următorul transfer lunar/);
   assert.doesNotMatch(affiliateDe,/new Direct Charge bookings/);
