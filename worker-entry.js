@@ -287,7 +287,7 @@ export default {
 
       try {
         const data = JSON.parse(body);
-        if(data.customerTermsAccepted!==true || String(data.customerTermsVersion||"")!=="2026-12-30" || data.platformServiceImmediatePerformanceRequested!==true || data.platformServiceWithdrawalAcknowledged!==true || !/^\\d{4}-\\d{2}-\\d{2}T/.test(String(data.platformServiceConsentAt||""))){
+        if(data.customerTermsAccepted!==true || String(data.customerTermsVersion||"")!=="2026-12-30" || data.platformServiceImmediatePerformanceRequested!==true || data.platformServiceWithdrawalAcknowledged!==true || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T/.test(String(data.platformServiceConsentAt||""))){
           return json({error:"Customer terms and immediate platform-service acknowledgement are required."},400);
         }
 
