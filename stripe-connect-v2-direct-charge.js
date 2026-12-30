@@ -29,10 +29,10 @@ async function stripeV2Request(secret, path, { method = "GET", body, idempotency
 
 
 /**
- * Direct-charge provider accounts must be Merchant accounts in Accounts v2.
- * Recipient-only accounts can receive platform transfers but cannot create
- * PaymentIntents as the merchant. Keep affiliate recipients on the recipient
- * configuration; providers use this separate account-creation path.
+ * FiiViu providers use a dual Accounts v2 configuration: Merchant enables the
+ * provider's on_behalf_of settlement-merchant role for platform SCT charges;
+ * Recipient enables later transfers after confirmed experience completion.
+ * Affiliate accounts remain Recipient-only accounts.
  */
 export async function createMarketplaceMerchantAccount(env, {
   providerRef, displayName, email, businessType
@@ -248,9 +248,9 @@ export function isStripeCheckoutExecutionAllowed(env) {
 
 
 /**
- * Creates a short-lived Connect AccountSession for provider-owned Merchant
- * accounts. Stripe-managed negative-balance responsibility requires the
- * platform to expose onboarding, account management and notification banner.
+ * Creates a short-lived Connect AccountSession for provider dual-config
+ * Merchant/Recipient accounts. Stripe-managed negative-balance responsibility
+ * requires onboarding, account management and notification banner components.
  */
 export async function createMarketplaceMerchantAccountSession(env, accountId) {
   const id = String(accountId || "").trim();
