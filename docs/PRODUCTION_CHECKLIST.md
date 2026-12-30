@@ -8,7 +8,7 @@ Required runtime bindings:
 
 - D1: `DB` → `fiiviu-payouts`
 - Email Service: `EMAIL`
-- Cron: `*/15 * * * *` (scheduled maintenance only; it is not a provider payout trigger)
+- Cron: `*/15 * * * *` (the legacy settlement scheduler remains for historical/older settlement rows; new 20/80 bookings do not create provider payout settlements)
 
 Admin/provider routes are session- or admin-key protected. Customer checkout uses the marketplace layer.
 
