@@ -164,9 +164,9 @@ This is a statement about implementation that must be tested, not assumed. Exter
 | Document | Source-level result | Required action |
 |---|---|---|
 | Impressum | Contains unresolved company identity placeholders; DE/EN/RO variants are not perfectly symmetrical in address fields. | Keep non-public until incorporation; populate all mandatory company details from official records. |
-| AGB | German version contains the substantive sections; the English and Romanian `sections` arrays are populated in the current branch; their translations still require legal/linguistic review. | Review the populated EN/RO translations against Romanian controlling wording; verify fee characterization and checkout allocation. |
+| AGB | German, English and Romanian customer terms now contain substantive sections covering the platform role, provider identity, ranking, 20/80 payment allocation, cancellations, withdrawal rights, refunds, liability and governing law. | Review final language against the exact Romanian legal implementation and confirm consumer checkout disclosures before live use. |
 | Cancellation/refund | Romanian page explains 20/80 and 24-hour rule, provider cancellation, no-show and fixed-date leisure exception. | Counsel to validate enforceability and distinguish the platform service from the experience contract. |
-| Provider terms | German version contains substantive terms; the English and Romanian `s` arrays are populated in the current branch; their translations still require legal/linguistic review. Current DE/EN/RO wording identifies the 20% as a customer-paid fee for FiiViu's own platform/intermediation service; the provider owes no separate commission. | Review EN/RO translations; current branch clarifies the customer-paid FiiViu platform fee and that providers owe no separate commission. |
+| Provider terms | German, English and Romanian provider terms now cover provider accounts, listing duties, bookings, cancellations, direct 80% collection, 20% FiiViu platform fee, DAC7 cooperation, data protection and termination. | Review language and enforceability against the actual provider onboarding flow; no real providers are onboarded yet. |
 | Affiliate terms | DE/EN/RO versions; 5% calculated on full booking value; payout manual after a hold. | Confirm net/gross basis, offline 80% cases, cancellation/refund clawbacks, invoicing and tax. |
 | Privacy | DE/EN/RO sections exist; controller identity is placeholder-based and provider/vendor processing is described generally. | Complete controller details and verify all real purposes, vendors, retention, transfer safeguards and rights. |
 | Cookie policy | DE/EN/RO versions; describes localStorage consent and third-party resource loading. | Validate with browser/network tests; make actual consent behaviour match the policy. |
@@ -374,3 +374,12 @@ FiiViu is designed to do more than list contact details: it provides availabilit
 5. The 20/80 treatment, VAT/invoicing and the distinction between FiiViu's own fee and the provider's experience price remain fact-sensitive under Romanian tax and payment-services law. The draft is internally consistent with the code, but this memo is not a binding legal opinion or a tax ruling.
 
 **Practical status:** the legal texts are now materially aligned as a Romanian marketplace/intermediary working set. They are not a lawful final publication package until the operator is incorporated and its mandatory identity data are inserted. No real provider accounts exist, so no provider data have been collected. No production deployment, merge, live charge or production database change was performed.
+
+
+### 15.1 Multilingual terms completed and regression coverage added
+
+The customer booking terms now have substantive DE/EN/RO sections rather than empty English/Romanian arrays. The provider terms now include matching German, English and Romanian sections for provider account/listing operations, confirmed bookings, service performance, cancellations/no-shows and DAC7 cooperation. The German provider version was missing sections 14–16 and those have now been added. The legal regression test was expanded to assert multilingual section presence and that the registered-office field remains an explicit placeholder rather than a guessed Bucharest address. Revision dates on the affected legal pages were aligned to 30 December 2026.
+
+The cancellation page remains Romanian-only and is not yet a full three-language version. Its registered-office address was corrected to a placeholder; no assumed Bucharest address is published. This is a remaining content consistency task, not a blocker to the Romanian-language primary legal page once the operator details are inserted.
+
+The latest commit includes legal text and test changes. GitHub syntax, validation, responsive and Cloudflare Pages checks were running at the time of this memo update; results must be checked before merging. No production merge/deployment was performed.
