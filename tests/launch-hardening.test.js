@@ -490,7 +490,7 @@ test("customer booking and cancellation pages distinguish full Direct Charge fro
   const worker=read("worker-entry.js");
   assert.match(booking,/connect_direct_charge_v1/);
   assert.match(booking,/Paid online in full/);
-  assert.match(cancel,/directCharge=d\.payment_model==='connect_direct_charge_v1'/);
+  assert.match(cancel,/directCharge=\['connect_direct_charge_v1','connect_sct_held_v2'\]\.includes\(d\.payment_model\)/);
   assert.match(cancel,/full amount paid online/);
   assert.match(cancel,/manual_review_required/);
   assert.match(cancel,/manualReview/);
@@ -511,7 +511,7 @@ test("provider offer editor presents full online payment and no on-site balance"
 test("booking confirmation email shows payment-model-specific summary and cancellation terms", () => {
   const worker=read("worker-entry.js");
   const template=read("emailjs-booking-confirmation.html");
-  assert.match(worker,/mail_payment_summary:/);
+  assert.match(worker, /mail_payment_summary: \["connect_direct_charge_v1","connect_sct_held_v2"\]\.includes/);
   assert.match(worker,/The full amount was paid online/);
   assert.match(worker,/The 20% online fee was paid/);
   assert.match(template,/{{mail_payment_summary}}/);
@@ -1650,11 +1650,11 @@ test("marketplace checkout requires the provider's verified Merchant account for
 });
 
 
-test("direct-charge customer confirmation uses full-online payment copy in Resend and EmailJS", () => {
+test("held-SCT v2 customer confirmation uses full-online payment copy in Resend and EmailJS", () => {
   const worker = read("worker-entry.js");
-  const expected = '["connect_separate_charges_transfers_v1", "connect_sct_held_v2", "connect_direct_charge_v1"].includes(String(booking.payment_model || ""))';
+  const expected = '["connect_direct_charge_v1","connect_sct_held_v2"].includes(String(booking.payment_model||""))';
   assert.equal(worker.split(expected).length - 1, 2);
-  assert.match(worker, /mail_payment_summary: String\(booking\.payment_model\|\|""\)==="connect_direct_charge_v1"/);
-  assert.match(worker, /mail_cancel_policy: String\(booking\.payment_model\|\|""\)==="connect_direct_charge_v1"/);
+  assert.match(worker, /mail_payment_summary: \["connect_direct_charge_v1","connect_sct_held_v2"\]\.includes/);
+  assert.match(worker, /mail_cancel_policy: \["connect_direct_charge_v1","connect_sct_held_v2"\]\.includes/);
   assert.match(worker, /The full amount was paid online\. No additional payment is due at the venue\./);
 });
