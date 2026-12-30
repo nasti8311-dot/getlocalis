@@ -164,9 +164,9 @@ This is a statement about implementation that must be tested, not assumed. Exter
 | Document | Source-level result | Required action |
 |---|---|---|
 | Impressum | Contains unresolved company identity placeholders; DE/EN/RO variants are not perfectly symmetrical in address fields. | Keep non-public until incorporation; populate all mandatory company details from official records. |
-| AGB | Contains 18 sections in DE/EN/RO and describes 20/80, ranking, cancellations, withdrawal and refunds. | Confirm the legal model and fee characterization; strengthen marketplace/trader disclosures and exact checkout allocation. |
+| AGB | German version contains the substantive sections; the English and Romanian `sections` arrays are empty. | P0: complete EN/RO translations before publication; confirm fee characterization and checkout allocation. |
 | Cancellation/refund | Romanian page explains 20/80 and 24-hour rule, provider cancellation, no-show and fixed-date leisure exception. | Counsel to validate enforceability and distinguish the platform service from the experience contract. |
-| Provider terms | DE/EN/RO versions; describe 20% as FiiViu's full intermediation commission and 80% paid directly to provider. | Align “commission” with customer-facing fee model; add tax documents, provider refund/no-show and complaint handling. |
+| Provider terms | German version contains substantive terms; the English and Romanian `s` arrays are empty. German text calls the 20% the full FiiViu intermediation commission, although the customer pays it. | P0: complete EN/RO translations; clarify that the customer, not the provider, owes the 20% FiiViu fee if Model A is retained; provider owes no separate commission. |
 | Affiliate terms | DE/EN/RO versions; 5% calculated on full booking value; payout manual after a hold. | Confirm net/gross basis, offline 80% cases, cancellation/refund clawbacks, invoicing and tax. |
 | Privacy | DE/EN/RO sections exist; controller identity is placeholder-based and provider/vendor processing is described generally. | Complete controller details and verify all real purposes, vendors, retention, transfer safeguards and rights. |
 | Cookie policy | DE/EN/RO versions; describes localStorage consent and third-party resource loading. | Validate with browser/network tests; make actual consent behaviour match the policy. |
@@ -213,4 +213,67 @@ The website can remain in preview/test mode. Do not remove the Stripe test-mode 
 3. a Romanian accountant signs off on invoicing, VAT, e-Factura and affiliate accounting;
 4. the legal texts and checkout are aligned in all languages;
 5. the actual GDPR/cookie configuration has been tested and documented.
+
+
+
+## 13. Independent legal classification after further primary-source research (30 December 2026)
+
+This section records the strongest conclusion available from the current product design and the cited Romanian/EU rules. It is not a request that the founder decide the legal model.
+
+### 13.1 Recommended structure: FiiViu customer-paid platform service fee (Model A)
+
+On the facts currently visible in the code and customer AGB:
+- FiiViu itself receives only 20% through a Stripe PaymentIntent on its own Stripe platform account.
+- The provider receives the remaining 80% directly from the customer at the venue; FiiViu neither receives nor transfers that money.
+- The customer-facing AGB already says the 20% is paid to FiiViu and the 80% to the provider.
+- Provider terms say the 20% is FiiViu's full intermediation commission and expressly say the provider owes no additional separate commission.
+
+The most internally consistent legal construction is therefore a **customer-funded FiiViu platform/intermediation service fee**, calculated as 20% of the displayed total, with the remaining 80% being the provider's directly payable experience price. This is not a provider deposit and not money held by FiiViu for onward payment to the provider. The 20% must not be described as an advance on the provider's price or as provider money.
+
+This construction is not yet perfectly expressed in the current documents: calling it a provider “commission” while the customer is the payer creates avoidable ambiguity. The customer terms, provider terms, cancellation page, checkout, receipt and invoice must all say the same thing: the customer pays FiiViu for the platform/intermediation service; the customer separately owes the provider the 80% experience price. The 20% is part of, not added on top of, the displayed total. The provider has no additional 20% debt to FiiViu.
+
+### 13.2 Payment-services conclusion
+
+Law 209/2019 Article 4(1)(b) excludes a commercial-agent payment arrangement only where the agent is authorised to act solely for the payer or solely for the payee. FiiViu should not rely on that exclusion for a dual-sided marketplace arrangement.
+
+However, if the 20% is genuinely consideration owed to FiiViu for its own platform service, the Stripe charge is payment to FiiViu as payee for its own service, not collection or transmission of provider funds. The 80% is paid directly by customer to provider and is outside FiiViu's payment flow. On those facts, the current direct Stripe PaymentIntent design is conceptually consistent and Connect is not required merely to route the 20%/80% split. If the contracts or real conduct instead make FiiViu a collector for the provider, this conclusion changes; the code must not be used to disguise that agency relationship.
+
+### 13.3 VAT and invoicing
+
+Romanian Fiscal Code Article 271(2) treats a taxable person acting in its own name but on behalf of another in a service supply as having received and supplied that service itself. Article 271(3)(e) separately recognises transparent intermediation performed in the name and on behalf of another. These are different VAT constructions. Model A should be drafted as FiiViu supplying its own platform/intermediation service to the customer, not as FiiViu acting in its own name on behalf of the provider.
+
+The provider remains responsible for its own 80% service supply and its own invoice/receipt obligations. FiiViu is responsible for the 20% platform service and its own invoice/receipt and VAT status. A Romanian-established small business may potentially apply the domestic SME VAT exemption below the current 395,000 RON threshold, subject to eligibility and registration rules; this is not an automatic exemption from all tax or recordkeeping obligations. The standard VAT rate and exact treatment of a platform fee should be checked against the actual supply and the entity's VAT status.
+
+**2026 update:** Law 88/2026 amended RO e-Factura rules, effective from 1 June 2026. Older summaries saying every B2C invoice must be sent identically to RO e-Factura are incomplete. The treatment depends on the customer's fiscal identification and whether the customer is in the optional RO e-Factura register, as well as the invoice issuer's status and transaction type. B2B and provider-side invoices need their own assessment. The implementation must follow the amended OUG 120/2021, not a pre-2026 generic checklist.
+
+### 13.4 DAC7 – likely in scope; implement rather than defer
+
+FiiViu is not merely a static listing directory: it has provider agreements, searchable offers, booking availability, customer booking and confirmation, and it facilitates a paid experience. The experiences include time/task-based services carried out offline after being facilitated through the platform, which can be “Personal Services” under DAC7.
+
+ANAF's DAC7 guide distinguishes a directory that only lists providers and lets the customer contact them directly (outside scope) from a platform that facilitates the transaction. FiiViu appears materially closer to the latter. The fact that only 20% is collected online and the other 80% is paid directly at the venue does not by itself establish an exclusion: the platform knows or can reasonably know the full listed booking consideration and facilitates the booking. **Working conclusion: design FiiViu as a reportable platform operator for DAC7 unless the actual flow is changed to mere advertising/referral.** Collect and verify provider tax-residence and identification details, reportable-seller status, financial account identifiers where required, total consideration, fees/commissions and activity counts; build an annual reporting process and assess registration with ANAF. Do not promise providers that direct offline collection avoids DAC7.
+
+### 13.5 Company registration and operating boundary
+
+Law 265/2022 Article 41 requires the relevant professionals to request Trade Register registration before starting economic activity; Law 31/1990 Article 41 makes a company a legal person from registration. Since the operator is not yet incorporated, no legal entity details can be completed and no company should be represented as already existing. Preview, software development, synthetic test data and sandbox payments are distinct from accepting real bookings or carrying on the marketplace business.
+
+### 13.6 Consumer cancellation
+
+OUG 34/2014 Article 16(1)(l) excludes the withdrawal right for specified leisure-activity services when a specific date or period is agreed. This is a category-specific exception for the provider's leisure service, not a blanket rule for all listings and not automatically an exception for FiiViu's own separate platform service. The current 24-hour cancellation policy can operate as a contractual cancellation benefit/rule only to the extent it does not remove mandatory rights. The platform fee refund must be analysed separately from the provider's 80% service price. For safety, provider cancellation, material changes and non-performance must trigger a clear remedy; the customer must see the precise split and consequences before payment.
+
+### 13.7 Mandatory document corrections discovered
+
+The repository source confirms:
+- `legal/termeni-si-conditii.html`: German substantive sections are populated; English and Romanian `sections` arrays are empty.
+- `legal/termeni-furnizori.html`: German substantive `s` sections are populated; English and Romanian `s` arrays are empty.
+- The German provider terms call the customer-paid 20% an intermediation commission. This is reconcilable with Model A only if it clearly says that the customer owes the fee to FiiViu and the provider does not owe it.
+- Therefore, the earlier document table is corrected here: these EN/RO customer and provider terms are not publishable translations and must not be represented as complete.
+
+### 13.8 Primary-source and official references added to the assessment
+
+- Law 209/2019 Article 4(1)(b), current consolidated wording: https://lawchat.ro/legislatie/text-complet-legea-209-2019-serviciile-plata-modificarea-acte-normative-59370?art=art_6
+- Romanian Fiscal Code Article 271 (VAT treatment of intermediary services): https://vatreview.com/romania/laws/romania-fiscal-code-title-vii-vat/provision-ro-cf-t7-art-271/
+- ANAF DAC7 guide, including examples distinguishing mere listing from transaction facilitation: https://static.anaf.ro/static/10/Anaf/AsistentaContribuabili_r/AEOI/GhidDAC7.pdf
+- European Commission DAC7 overview: https://taxation-customs.ec.europa.eu/taxation-customs/tax-transparency-cooperation/administrative-co-operation-and-mutual-assistance/dac7_en
+- Law 88/2026, official ANAF-hosted text, amending RO e-Factura from 1 June 2026: https://static.anaf.ro/static/10/Anaf/legislatie/L_88_2026.pdf
+- Law 265/2022, Article 41, ONRC registration before economic activity: https://www.onrc.ro/documente/Legea%20nr.%20265_2022.pdf
 
