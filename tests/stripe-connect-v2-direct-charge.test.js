@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   createMarketplaceRecipientAccount,
   createMarketplaceMerchantAccount,
+  createMarketplaceMerchantAccountSession,
   marketplaceMerchantStatus,
   retrieveMarketplaceMerchantAccount,
   createMarketplaceRecipientAccountLink,
@@ -81,6 +82,38 @@ test("Accounts v2 onboarding links use the v2 account_onboarding use case", asyn
     assert.equal(request.body.use_case.type, "account_onboarding");
     assert.equal(request.body.use_case.account_onboarding.refresh_url, "https://preview.example/provider.html?connect=refresh");
     assert.equal(request.body.use_case.account_onboarding.return_url, "https://preview.example/provider.html?connect=return");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Merchant AccountSession enables Stripe-required onboarding, account management and notification banner", async () => {
+  const originalFetch = globalThis.fetch;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options, body: JSON.parse(options.body) };
+    return new Response(JSON.stringify({
+      object: "account_session", account: "acct_test_merchant",
+      client_secret: "cuss_test_session_secret", livemode: false
+    }), { status: 200 });
+  };
+  try {
+    const session = await createMarketplaceMerchantAccountSession(
+      { STRIPE_SECRET_KEY: "sk_test_example" }, "acct_test_merchant"
+    );
+    assert.equal(session.client_secret, "cuss_test_session_secret");
+    assert.equal(request.url, "https://api.stripe.com/v1/account_sessions");
+    assert.equal(request.options.headers["Stripe-Version"], "2026-12-16.endive");
+    assert.equal(request.body.account, "acct_test_merchant");
+    assert.deepEqual(request.body.components, {
+      account_onboarding: { enabled: true },
+      account_management: { enabled: true },
+      notification_banner: { enabled: true }
+    });
+    await assert.rejects(
+      createMarketplaceMerchantAccountSession({ STRIPE_SECRET_KEY: "sk_test_example" }, "not-an-account"),
+      error => error.code === "invalid_merchant_account"
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }
