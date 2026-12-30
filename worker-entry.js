@@ -287,6 +287,9 @@ export default {
 
       try {
         const data = JSON.parse(body);
+        if(data.customerTermsAccepted!==true || String(data.customerTermsVersion||"")!=="2026-12-30" || data.platformServiceImmediatePerformanceRequested!==true || data.platformServiceWithdrawalAcknowledged!==true || !/^\\d{4}-\\d{2}-\\d{2}T/.test(String(data.platformServiceConsentAt||""))){
+          return json({error:"Customer terms and immediate platform-service acknowledgement are required."},400);
+        }
 
         data.customerName = data.customerName || "";
         data.customerEmail = data.customerEmail || "";
@@ -349,6 +352,11 @@ export default {
         params.set("amount",String(amount));
         params.set("currency",currency);
         params.set("metadata[fiiviu_checkout]","1");
+        params.set("metadata[customer_terms_accepted]","1");
+        params.set("metadata[customer_terms_version]",String(data.customerTermsVersion||""));
+        params.set("metadata[platform_service_start_requested]","1");
+        params.set("metadata[platform_service_withdrawal_acknowledged]","1");
+        params.set("metadata[platform_service_consent_at]",String(data.platformServiceConsentAt||""));
         params.set("metadata[payment_model]","fiiviu_fee_20_direct_80");
         params.set("metadata[total_amount_cents]",String(totalAmountCents));
         params.set("metadata[fiiviu_fee_cents]",String(fiiviuFeeCents));
