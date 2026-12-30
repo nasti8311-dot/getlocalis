@@ -664,7 +664,7 @@ async function handleMarketplaceWebhook(request,env,ctx){
     const paymentIntent=event?.data?.object||{};
     const metadata=paymentIntent.metadata||{};
     const directPaymentModel=String(metadata.payment_model||"")==="fiiviu_fee_20_direct_80";
-    const fullValueConnectPayment=String(metadata.payment_model||"")==="connect_sct_held_v2";
+    const fullValueConnectPayment=["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(String(metadata.payment_model||""));
     const providerDirectCharge=String(metadata.payment_model||"")==="connect_direct_charge_v1";
     const provider=String(metadata.provider_connect_account_id||"").trim();
     const validProviderConnectAccount=/^acct_[A-Za-z0-9]+$/.test(provider);
