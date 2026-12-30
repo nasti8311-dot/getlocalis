@@ -188,16 +188,15 @@ export default {
         }
 
         const requestedProviderAccount=String(body?.providerConnectAccountId||"").trim();
-        const paymentIntent = /^acct_[A-Za-z0-9]+$/.test(requestedProviderAccount)
-          ? await retrieveProviderDirectChargePaymentIntent(env,requestedProviderAccount,paymentIntentId)
-          : await stripeGet(env,"/v1/payment_intents/" + encodeURIComponent(paymentIntentId));
-        if (String(paymentIntent?.metadata?.payment_model||"")==="connect_direct_charge_v1" &&
-            String(paymentIntent?.metadata?.provider_connect_account_id||"")!==requestedProviderAccount) {
-          return json({ error: "Connected provider account does not match the PaymentIntent." }, 403);
-        }
-        if (String(paymentIntent?.metadata?.payment_model||"")==="connect_direct_charge_v1" &&
-            !/^acct_[A-Za-z0-9]+$/.test(requestedProviderAccount)) {
-          return json({ error: "Provider account is required to confirm this Direct Charge." }, 400);
+        // Retrieve platform-side first. New held SCT PaymentIntents live on FiiViu's
+        // account even though the provider is their on_behalf_of settlement merchant.
+        let paymentIntent=await stripeGet(env,"/v1/payment_intents/"+encodeURIComponent(paymentIntentId));
+        if(String(paymentIntent?.metadata?.payment_model||"")==="connect_direct_charge_v1"){
+          if(!/^acct_[A-Za-z0-9]+$/.test(requestedProviderAccount)||
+             String(paymentIntent?.metadata?.provider_connect_account_id||"")!==requestedProviderAccount){
+            return json({error:"Connected provider account does not match the Direct Charge."},403);
+          }
+          paymentIntent=await retrieveProviderDirectChargePaymentIntent(env,requestedProviderAccount,paymentIntentId);
         }
 
         if (paymentIntent?.status !== "succeeded") {
@@ -1892,8 +1891,10 @@ export async function finalizePaidBooking(
       if (!Number.isSafeInteger(totalAmountCents) || totalAmountCents !== amountCents ||
           !Number.isSafeInteger(fiiviuFeeCents) || !Number.isSafeInteger(providerDueCents) ||
           !Number.isSafeInteger(partnerDueCents) || fiiviuFeeCents + providerDueCents + partnerDueCents !== totalAmountCents ||
-          !/^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || ""))) {
-        throw new Error("PaymentIntent metadata has an invalid Connect marketplace allocation");
+          !/^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || "")) ||
+          String(pi.on_behalf_of||"")!==String(metadata.provider_connect_account_id||"") ||
+          String(pi.transfer_group||"")!==bookingId) {
+        throw new Error("PaymentIntent metadata or settlement-merchant context has an invalid Connect marketplace allocation");
       }
     }
     if (paymentModel === "connect_direct_charge_v1") {
