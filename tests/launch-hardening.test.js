@@ -277,7 +277,7 @@ test("affiliate commission and manual payouts are currency-separated", () => {
   assert.match(worker, /totalsByCurrency/);
   assert.match(worker, /WHERE partner_ref = \? AND currency = \? AND reference = \?/);
   assert.match(worker, /INSERT INTO partner_payouts \(partner_ref,amount_cents,currency,payout_date,status,reference\)/);
-  assert.match(migration, /ADD COLUMN currency TEXT NOT NULL DEFAULT 'RON'/);
+  assert.match(migration, /ADD COLUMN currency TEXT NOT NULL DEFAULT 'EUR'/);
   assert.match(partner, /formatCurrencyTotals\(data\.totalsByCurrency/);
   assert.match(admin, /id="payoutCurrency"/);
   assert.match(admin, /totalsByCurrency,'openCommission'/);
