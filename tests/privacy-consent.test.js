@@ -138,3 +138,16 @@ test("operator identity remains a clear pre-launch placeholder, not a guessed ad
   assert.doesNotMatch(notice, /Sitz: București, Rumänien/);
   assert.doesNotMatch(cancellation, /cu sediul în București/);
 });
+
+test("cancellation and refund policy is multilingual and distinguishes provider refunds", () => {
+  const policy = read("legal/anulare-si-rambursare.html");
+  assert.match(policy, /ro:\{title:/);
+  assert.match(policy, /de:\{title:/);
+  assert.match(policy, /en:\{title:/);
+  assert.match(policy, /mindestens 24 Stunden/);
+  assert.match(policy, /at least 24 hours/);
+  assert.match(policy, /cel puțin 24 de ore/);
+  assert.match(policy, /provider must refund/i);
+  assert.match(policy, /furnizorul trebuie să ramburseze/i);
+  assert.match(policy, /Anbieter erstattet/i);
+});
