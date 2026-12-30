@@ -260,7 +260,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     let activeProvider=null;
     if(/^acct_[A-Za-z0-9]+$/.test(providerAccount)){
       activeProvider=await env.DB.prepare(
-        "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=? AND active=1 LIMIT 1"
+        "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=? AND active=1 AND verification_status='verified' LIMIT 1"
       ).bind(providerAccount).first();
       if(!activeProvider){
         return json({error:"Experience provider is not currently active"},409);
