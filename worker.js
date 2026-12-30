@@ -447,21 +447,36 @@ if (url.pathname === "/api/offers") {
           if(!partnerRef)return json({error:"Partner-Code fehlt"},400,corsHeaders);
           const partner=await env.DB.prepare("SELECT id,name,type,partner_ref,active FROM partners WHERE partner_ref = ? LIMIT 1").bind(partnerRef).first();
           if(!partner)return json({error:"Partner nicht gefunden"},404,corsHeaders);
-          const result=await env.DB.prepare("SELECT id,partner_ref,amount_cents,payout_date,status,reference,created_at FROM partner_payouts WHERE partner_ref = ? ORDER BY payout_date DESC, id DESC").bind(partnerRef).all();
+          const result=await env.DB.prepare("SELECT id,partner_ref,amount_cents,currency,payout_date,status,reference,created_at FROM partner_payouts WHERE partner_ref = ? ORDER BY payout_date DESC, id DESC").bind(partnerRef).all();
           return json({partner,payouts:(result.results||[]).map(p=>({...p,amount:Number(p.amount_cents)/100}))},200,corsHeaders);
         }
         if(request.method!=="POST")return json({error:"Method Not Allowed"},405,corsHeaders);
-        const body=await request.json(); const bodyPartnerRef=String(body.partnerRef||"").trim(); const amountCents=Number(body.amountCents); const payoutDate=String(body.payoutDate||"").trim(); const reference=String(body.reference||"").trim();
-        if(!bodyPartnerRef)return json({error:"Partner-Code fehlt"},400,corsHeaders); if(!Number.isInteger(amountCents)||amountCents<=0)return json({error:"Invalid payout amount"},400,corsHeaders); if(!/^\d{4}-\d{2}-\d{2}$/.test(payoutDate))return json({error:"Invalid payout date"},400,corsHeaders);
+        const body=await request.json();
+        const bodyPartnerRef=String(body.partnerRef||"").trim();
+        const amountCents=Number(body.amountCents);
+        const currency=String(body.currency||"").trim().toUpperCase();
+        const payoutDate=String(body.payoutDate||"").trim();
+        const reference=String(body.reference||"").trim();
+        if(!bodyPartnerRef)return json({error:"Partner-Code fehlt"},400,corsHeaders);
+        if(!Number.isInteger(amountCents)||amountCents<=0)return json({error:"Invalid payout amount"},400,corsHeaders);
+        if(!["EUR","RON"].includes(currency))return json({error:"Bitte eine gültige Auszahlungswährung wählen."},400,corsHeaders);
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(payoutDate))return json({error:"Invalid payout date"},400,corsHeaders);
         const partner=await env.DB.prepare("SELECT id,name,active FROM partners WHERE partner_ref = ? LIMIT 1").bind(bodyPartnerRef).first();
         if(!partner)return json({error:"Partner nicht gefunden"},404,corsHeaders);
         if(Number(partner.active)!==1)return json({error:"Dieser Partner ist deaktiviert."},400,corsHeaders);
-        const stats=await getPartnerStats(env,bodyPartnerRef); const openCommissionCents=Math.round(stats.openCommission*100);
-        if(openCommissionCents<0)return json({error:"Für diesen Partner besteht aktuell ein negativer Provisionssaldo durch Rückerstattungen nach früheren Auszahlungen.",openCommission:stats.openCommission,paidCommission:stats.paidCommission,pendingCommission:stats.pendingCommission},400,corsHeaders);
-        if(amountCents>openCommissionCents)return json({error:"Auszahlung ist höher als die aktuell auszahlbare Provision.",openCommission:stats.openCommission,pendingCommission:stats.pendingCommission,requestedAmount:amountCents/100},400,corsHeaders);
-        if(reference){const existing=await env.DB.prepare("SELECT id FROM partner_payouts WHERE partner_ref = ? AND reference = ? LIMIT 1").bind(bodyPartnerRef,reference).first();if(existing)return json({error:"Diese Auszahlungsreferenz existiert bereits."},409,corsHeaders)}
-        const result=await env.DB.prepare("INSERT INTO partner_payouts (partner_ref,amount_cents,payout_date,status,reference) VALUES (?,?,?,'paid',?)").bind(bodyPartnerRef,amountCents,payoutDate,reference||null).run(); const updatedStats=await getPartnerStats(env,bodyPartnerRef);
-        return json({success:true,payoutId:result.meta?.last_row_id||null,partnerRef:bodyPartnerRef,amount:amountCents/100,payoutDate,reference:reference||null,openCommission:updatedStats.openCommission,pendingCommission:updatedStats.pendingCommission,paidCommission:updatedStats.paidCommission},201,corsHeaders);
+        const stats=await getPartnerStats(env,bodyPartnerRef);
+        const currencyStats=stats.totalsByCurrency?.[currency]||{openCommissionCents:0,openCommission:0,pendingCommission:0,paidCommission:0};
+        const openCommissionCents=Number(currencyStats.openCommissionCents||0);
+        if(openCommissionCents<0)return json({error:"Für diese Währung besteht aktuell ein negativer Provisionssaldo durch Rückerstattungen nach früheren Auszahlungen.",currency,openCommission:currencyStats.openCommission,paidCommission:currencyStats.paidCommission,pendingCommission:currencyStats.pendingCommission},400,corsHeaders);
+        if(amountCents>openCommissionCents)return json({error:"Auszahlung ist höher als die aktuell auszahlbare Provision in "+currency+".",currency,openCommission:currencyStats.openCommission,pendingCommission:currencyStats.pendingCommission,requestedAmount:amountCents/100},400,corsHeaders);
+        if(reference){
+          const existing=await env.DB.prepare("SELECT id FROM partner_payouts WHERE partner_ref = ? AND currency = ? AND reference = ? LIMIT 1").bind(bodyPartnerRef,currency,reference).first();
+          if(existing)return json({error:"Diese Auszahlungsreferenz existiert bereits."},409,corsHeaders);
+        }
+        const result=await env.DB.prepare("INSERT INTO partner_payouts (partner_ref,amount_cents,currency,payout_date,status,reference) VALUES (?,?,?,?,'paid',?)").bind(bodyPartnerRef,amountCents,currency,payoutDate,reference||null).run();
+        const updatedStats=await getPartnerStats(env,bodyPartnerRef);
+        const updatedCurrencyStats=updatedStats.totalsByCurrency?.[currency]||{openCommission:0,pendingCommission:0,paidCommission:0};
+        return json({success:true,payoutId:result.meta?.last_row_id||null,partnerRef:bodyPartnerRef,amount:amountCents/100,currency,payoutDate,reference:reference||null,openCommission:updatedCurrencyStats.openCommission,pendingCommission:updatedCurrencyStats.pendingCommission,paidCommission:updatedCurrencyStats.paidCommission},201,corsHeaders);
       }catch(error){return json({error:error?.message||"Server error"},500,corsHeaders)}
     }
     return env.ASSETS.fetch(request);
@@ -803,6 +818,10 @@ function partnerSessionCookie(value,maxAge=2592000){
 }
 async function ensurePayoutsTable(env){
   await requireTables(env, ["partner_payouts"]);
+  const columns=await env.DB.prepare("PRAGMA table_info(partner_payouts)").all();
+  if(!(columns.results||[]).some(row=>String(row.name)==="currency")){
+    throw new Error("Partner payout currency migration 030 is required before payout reporting.");
+  }
 }
 async function ensureBookingSettlementsTable(env){
   const rows=await env.DB.prepare("PRAGMA table_info(booking_settlements)").all();
@@ -850,12 +869,19 @@ async function getPartnerStats(env,partnerRef){
   const successful=payments.filter(payment=>payment.status==="succeeded");
   const holdDays=getPartnerHoldDays(env);
   const cutoff=Math.floor(Date.now()/1000)-(holdDays*86400);
-  let revenueCents=0;
-  let commissionCents=0;
-  let availableCommissionCents=0;
-  let pendingCommissionCents=0;
+  const totalsByCurrency={};
+  const ensureCurrency=currency=>{
+    if(!totalsByCurrency[currency])totalsByCurrency[currency]={
+      currency,revenueCents:0,commissionCents:0,availableCommissionCents:0,
+      pendingCommissionCents:0,paidCommissionCents:0,openCommissionCents:0
+    };
+    return totalsByCurrency[currency];
+  };
   const bookingDetails=[];
   for(const payment of successful){
+    const currency=String(payment.currency||"eur").trim().toUpperCase();
+    if(!["EUR","RON"].includes(currency))continue;
+    const totals=ensureCurrency(currency);
     const receivedCents=Number(payment.amount_received||payment.amount||0);
     const refundedDepositCents=Math.min(receivedCents,await getSuccessfulRefundAmount(env,payment.id));
     const grossBookingCents=Math.max(0,Number(payment.metadata?.total_amount_cents)||receivedCents);
@@ -870,9 +896,10 @@ async function getPartnerStats(env,partnerRef){
     const bookingTime=String(payment.metadata?.booking_time||"").trim();
     const eventTimestamp=getBookingEventTimestamp(bookingDate,bookingTime);
     const commissionAvailable=eventTimestamp!==null&&eventTimestamp<=cutoff;
-    revenueCents+=netBookingCents;
-    commissionCents+=bookingCommissionCents;
-    if(commissionAvailable)availableCommissionCents+=bookingCommissionCents;else pendingCommissionCents+=bookingCommissionCents;
+    totals.revenueCents+=netBookingCents;
+    totals.commissionCents+=bookingCommissionCents;
+    if(commissionAvailable)totals.availableCommissionCents+=bookingCommissionCents;
+    else totals.pendingCommissionCents+=bookingCommissionCents;
     bookingDetails.push({
       paymentIntentId:payment.id,
       bookingId:payment.metadata?.booking_id||payment.id,
@@ -886,18 +913,26 @@ async function getPartnerStats(env,partnerRef){
       commissionAvailableAt:eventTimestamp===null?null:new Date((eventTimestamp+holdDays*86400)*1000).toISOString(),
       bookingDate,
       bookingTime,
-      currency:String(payment.currency||"eur").toLowerCase(),
+      currency:currency.toLowerCase(),
       created:Number(payment.created||0)
     });
   }
   bookingDetails.sort((a,b)=>b.created-a.created);
-  let paidCents=0;
   if(env.DB){
     await ensurePayoutsTable(env);
-    const payoutResult=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS paid_cents FROM partner_payouts WHERE partner_ref = ? AND status = 'paid'").bind(partnerRef).first();
-    paidCents=Number(payoutResult?.paid_cents||0);
+    const payoutRows=await env.DB.prepare("SELECT currency,COALESCE(SUM(amount_cents),0) AS paid_cents FROM partner_payouts WHERE partner_ref=? AND status='paid' GROUP BY currency").bind(partnerRef).all();
+    for(const row of payoutRows.results||[]){
+      const currency=String(row.currency||"RON").trim().toUpperCase();
+      if(["EUR","RON"].includes(currency))ensureCurrency(currency).paidCommissionCents=Number(row.paid_cents||0);
+    }
   }
-  const openCommissionCents=availableCommissionCents-paidCents;
+  for(const totals of Object.values(totalsByCurrency)){
+    totals.openCommissionCents=totals.availableCommissionCents-totals.paidCommissionCents;
+    for(const key of ["revenue","commission","availableCommission","pendingCommission","paidCommission","openCommission"]){
+      const centsKey={revenue:"revenueCents",commission:"commissionCents",availableCommission:"availableCommissionCents",pendingCommission:"pendingCommissionCents",paidCommission:"paidCommissionCents",openCommission:"openCommissionCents"}[key];
+      totals[key]=totals[centsKey]/100;
+    }
+  }
   let scanCount=0;
   let uniqueVisitors=0;
   if(env.DB){
@@ -906,8 +941,19 @@ async function getPartnerStats(env,partnerRef){
     const visitorResult=await env.DB.prepare("SELECT COUNT(*) AS visitor_count FROM partner_visitors WHERE partner_ref=?").bind(partnerRef).first();
     uniqueVisitors=Number(visitorResult?.visitor_count||0);
   }
-  const link=buildPartnerLink(partnerRef);
-  return{partnerRef,partnerLink:link,qrUrl:buildQrUrl(partnerRef),bookings:successful.length,revenue:revenueCents/100,commission:commissionCents/100,openCommission:openCommissionCents/100,availableCommission:availableCommissionCents/100,pendingCommission:pendingCommissionCents/100,paidCommission:paidCents/100,holdDays,scanCount,uniqueVisitors,currency:"ron",bookingDetails};
+  const currencies=Object.keys(totalsByCurrency).sort();
+  const summaryCurrency=currencies.length===1?currencies[0]:(currencies.includes("RON")?"RON":currencies[0]||"RON");
+  const summary=totalsByCurrency[summaryCurrency]||ensureCurrency(summaryCurrency);
+  return{
+    partnerRef,partnerLink:buildPartnerLink(partnerRef),qrUrl:buildQrUrl(partnerRef),
+    bookings:successful.length,
+    revenue:summary.revenue,commission:summary.commission,
+    openCommission:summary.openCommission,availableCommission:summary.availableCommission,
+    pendingCommission:summary.pendingCommission,paidCommission:summary.paidCommission,
+    currency:summaryCurrency.toLowerCase(),
+    mixedCurrency:currencies.length>1,
+    totalsByCurrency,holdDays,scanCount,uniqueVisitors,bookingDetails
+  };
 }
 async function searchPartnerPayments(env,partnerRef){const allPayments=[];let page="";for(let i=0;i<100;i++){const query="metadata['partner_ref']:"+"'"+partnerRef.replace(/'/g,"\\'")+"'";const stripeUrl="https://api.stripe.com/v1/payment_intents/search?query="+encodeURIComponent(query)+"&limit=100"+(page?"&page="+encodeURIComponent(page):"");const stripeResponse=await fetch(stripeUrl,{method:"GET",headers:{"Authorization":"Bearer "+env.STRIPE_SECRET_KEY}});const data=await stripeResponse.json();if(!stripeResponse.ok)throw new Error(data?.error?.message||"Stripe error");allPayments.push(...(data.data||[]));if(!data.next_page)break;page=data.next_page}return allPayments}
 async function getSuccessfulRefundAmount(env,paymentIntentId){let refundedCents=0;let startingAfter="";for(let i=0;i<100;i++){let stripeUrl="https://api.stripe.com/v1/refunds?payment_intent="+encodeURIComponent(paymentIntentId)+"&limit=100";if(startingAfter)stripeUrl+="&starting_after="+encodeURIComponent(startingAfter);const stripeResponse=await fetch(stripeUrl,{method:"GET",headers:{"Authorization":"Bearer "+env.STRIPE_SECRET_KEY}});const data=await stripeResponse.json();if(!stripeResponse.ok)throw new Error(data?.error?.message||"Stripe refund lookup error");for(const refund of data.data||[])if(refund.status==="succeeded")refundedCents+=Number(refund.amount||0);if(!data.has_more||!(data.data||[]).length)break;startingAfter=data.data[data.data.length-1].id}return refundedCents}
