@@ -181,7 +181,7 @@ test("multilingual customer terms provide a DSA illegal-content notice channel",
   assert.match(terms, /notices of illegal content/);
   assert.match(terms, /notificarea conținutului ilegal/);
   assert.match(terms, /info@fiiviu\.ro/);
-  assert.match(terms, /genau URL oder den Fundort/);
+  assert.match(terms, /genaue URL oder den Fundort/);
   assert.match(terms, /exact URL or location/);
   assert.match(terms, /adresa URL exactă/);
 });
