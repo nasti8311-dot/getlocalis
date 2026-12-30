@@ -177,7 +177,7 @@ test("homepage sends no client-priced amount and preserves the source offer ID",
 test("provider self-registration requires explicit contract acceptance and stores v1.3 evidence", () => {
   const worker = read("worker-entry.js");
   const page = read("anbieter-register.html");
-  const terms = read("legal/anbieter-bedingungen.html");
+  const terms = read("legal/termeni-furnizori.html");
   const migration = read("migrations/018_provider_self_registration_contracts.sql");
   assert.match(worker, /url\.pathname === "\/api\/provider-register"/);
   assert.match(worker, /body\.accept_contract!==true/);
