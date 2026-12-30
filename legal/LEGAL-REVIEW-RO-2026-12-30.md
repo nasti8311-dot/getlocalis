@@ -396,3 +396,8 @@ The actual provider self-registration flow and the PDF emailed after acceptance 
 - Provider self-registration now fails closed until four official operator identity values are configured: legal name, registered address, CUI and Trade Register number. This prevents a new provider from accepting a contract whose platform counterparty is not yet legally identified.
 
 This is a deliberate launch safeguard because the operator is not yet incorporated. It does not create or infer the missing company details. Existing historical contract records remain associated with their original v1.2 version and are not rewritten.
+
+
+### 15.2 Digital Services Act notice-and-action channel
+
+The DE/EN/RO customer terms now include a free notice channel for potentially illegal content at info@fiiviu.ro. The notice requirements ask for the exact URL/location, reasons, notifier name and contact email, and a statement of accuracy to the notifier's best knowledge. The terms state that sufficiently precise notices are reviewed diligently, objectively and in a timely manner, with acknowledgement and decision/reasons where required by law. A regression test covers all three language variants. This is a drafted operational process; FiiViu must monitor the mailbox and actually follow the process once the platform accepts user/provider content.
