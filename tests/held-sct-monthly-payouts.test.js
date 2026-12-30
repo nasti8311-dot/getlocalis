@@ -103,7 +103,7 @@ test("held SCT monthly payout transfers the snapshotted 80/5 gross shares only a
     fiiviu_amount_cents: 1500, refund_amount_cents: 0,
     provider_refund_cents: 0, partner_refund_cents: 0,
     payment_model: "connect_sct_held_v2", completion_status: "completed",
-    dispute_status: "none", payout_status: "eligible", booking_date: "2026-12-10"
+    dispute_status: "none", payout_status: "eligible", booking_date: "2026-11-10"
   };
   const db = makeDb({ allocations: [allocation] });
   const originalFetch = globalThis.fetch;
