@@ -102,6 +102,6 @@ test("checkout rejects an active but unverified provider before creating a Payme
   );
   assert.equal(response.status, 409);
   assert.match((await response.json()).error, /provider is not currently active/i);
-  assert.equal(providerQueries.length, 1);
-  assert.match(providerQueries[0], /verification_status\s*=\s*'verified'/);
+  assert.equal(providerQueries.length, 2);
+  for (const sql of providerQueries) assert.match(sql, /verification_status\s*=\s*'verified'/);
 });
