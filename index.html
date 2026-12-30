@@ -4028,7 +4028,8 @@ async function createPaymentIntent({
     meetingLongitude,
     customerTermsVersion,
     platformServiceImmediatePerformanceRequested,
-    platformServiceWithdrawalAcknowledged
+    platformServiceWithdrawalAcknowledged,
+    platformServiceConsentAt
 }) {
 
     const partnerRef =
@@ -4075,7 +4076,8 @@ const response =
                 customerTermsAccepted: true,
                 customerTermsVersion: String(customerTermsVersion || ""),
                 platformServiceImmediatePerformanceRequested: platformServiceImmediatePerformanceRequested === true,
-                platformServiceWithdrawalAcknowledged: platformServiceWithdrawalAcknowledged === true
+                platformServiceWithdrawalAcknowledged: platformServiceWithdrawalAcknowledged === true,
+                platformServiceConsentAt: String(platformServiceConsentAt || "")
             })
         });
 
@@ -4253,7 +4255,8 @@ async function processBooking(event) {
                 meetingLongitude: String(item.meetingPoint?.longitude || "").trim(),
                 customerTermsVersion: "2026-12-30",
                 platformServiceImmediatePerformanceRequested: true,
-                platformServiceWithdrawalAcknowledged: true
+                platformServiceWithdrawalAcknowledged: true,
+                platformServiceConsentAt: new Date().toISOString()
             });
 
 
