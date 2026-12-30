@@ -1489,19 +1489,46 @@ function zonedLocalDateTimeToInstant(
   second,
   timeZone
 ) {
-  // Convert a wall-clock time in the configured booking timezone to an
-  // absolute instant. Iterating the timezone offset avoids the one-pass DST
-  // edge case around the spring/fall clock changes.
-  let instantMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  // A local wall-clock time must map to exactly one absolute instant.
+  // Sampling offsets around the requested date detects DST gaps (no valid
+  // candidate) and repeated hours (more than one candidate) without silently
+  // shifting the booking or choosing an arbitrary occurrence.
+  const wallTime = Date.UTC(year, month - 1, day, hour, minute, second);
+  const offsets = new Set();
 
-  for (let i = 0; i < 4; i++) {
-    const offsetMs = timeZoneOffsetMs(new Date(instantMs), timeZone);
-    const corrected = Date.UTC(year, month - 1, day, hour, minute, second) - offsetMs;
-    if (corrected === instantMs) break;
-    instantMs = corrected;
+  for (let delta = -36; delta <= 36; delta += 6) {
+    const sample = new Date(wallTime + delta * 60 * 60 * 1000);
+    offsets.add(timeZoneOffsetMs(sample, timeZone));
   }
 
-  return new Date(instantMs);
+  const candidates = [];
+  for (const offset of offsets) {
+    const instant = new Date(wallTime - offset);
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(instant);
+    const values = Object.fromEntries(parts.map(part => [part.type, Number(part.value)]));
+
+    if (
+      values.year === year &&
+      values.month === month &&
+      values.day === day &&
+      values.hour === hour &&
+      values.minute === minute &&
+      values.second === second
+    ) {
+      candidates.push(instant);
+    }
+  }
+
+  return candidates.length === 1 ? candidates[0] : null;
 }
 
 function timeZoneOffsetMs(date, timeZone) {
