@@ -42,6 +42,8 @@ jobs:
         run: node --test tests/stripe-connect-direct-payments.test.js
       - name: Run platform-held Separate Charges and Transfers tests
         run: node --test tests/stripe-connect-held-payments.test.js
+      - name: Run held-SCT monthly transfer and completion-gate tests
+        run: node --test tests/held-sct-monthly-payouts.test.js
       - name: Run synthetic Stripe sandbox contract tests
         run: node --test tests/fiiviu-synthetic-stripe-sandbox.test.js
       - name: Validate Wrangler configuration and worker bundle
