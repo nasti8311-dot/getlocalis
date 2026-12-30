@@ -244,17 +244,29 @@ export async function createMarketplaceMerchantAccountSession(env, accountId) {
     error.status = 400;
     throw error;
   }
-  return stripeV2Request(env.STRIPE_SECRET_KEY, "/v1/account_sessions", {
-    method: "POST",
-    body: {
-      account: id,
-      components: {
-        account_onboarding: { enabled: true },
-        account_management: { enabled: true },
-        notification_banner: { enabled: true }
-      }
-    }
+  const body = new URLSearchParams({
+    account: id,
+    "components[account_onboarding][enabled]": "true",
+    "components[account_management][enabled]": "true",
+    "components[notification_banner][enabled]": "true"
   });
+  const response = await fetch(STRIPE_API_BASE + "/v1/account_sessions", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + env.STRIPE_SECRET_KEY,
+      "Stripe-Version": STRIPE_V2_API_VERSION,
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body: body.toString()
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(payload?.error?.message || "Stripe AccountSession request failed.");
+    error.code = String(payload?.error?.code || "");
+    error.status = response.status;
+    throw error;
+  }
+  return payload;
 }
 
 export async function retrieveMarketplaceMerchantAccount(env, accountId) {
