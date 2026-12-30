@@ -1888,12 +1888,13 @@ export async function finalizePaidBooking(
     }
     if (["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(paymentModel)) {
       const partnerDueCents = Number(metadata.partner_due_cents || 0);
+      const providerAccount=String(metadata.provider_connect_account_id||"");
+      const heldSct=paymentModel==="connect_sct_held_v2";
       if (!Number.isSafeInteger(totalAmountCents) || totalAmountCents !== amountCents ||
           !Number.isSafeInteger(fiiviuFeeCents) || !Number.isSafeInteger(providerDueCents) ||
           !Number.isSafeInteger(partnerDueCents) || fiiviuFeeCents + providerDueCents + partnerDueCents !== totalAmountCents ||
-          !/^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || "")) ||
-          String(pi.on_behalf_of||"")!==String(metadata.provider_connect_account_id||"") ||
-          String(pi.transfer_group||"")!==bookingId) {
+          !/^acct_[A-Za-z0-9]+$/.test(providerAccount) ||
+          (heldSct && (String(pi.on_behalf_of||"")!==providerAccount || String(pi.transfer_group||"")!==bookingId))) {
         throw new Error("PaymentIntent metadata or settlement-merchant context has an invalid Connect marketplace allocation");
       }
     }
