@@ -136,6 +136,8 @@ Reference: https://docs.stripe.com/connect/saas-platforms-and-marketplaces
 
 ### Candidate alternative to preserve provider-as-seller
 
+**Historical research only — not selected for new bookings.** Destination Charges transfer the provider share as part of the charge flow and therefore do not satisfy the owner's per-booking requirement to keep the provider's 80% on FiiViu's platform until post-experience completion. Do not revive this candidate without changing the owner-confirmed hold requirement and obtaining explicit approval.
+
 Stripe's Connect charge guide describes destination charges as the usual fit when customers transact with a platform-branded marketplace, and explicitly allows the connected account to be the business of record by setting `on_behalf_of`. Stripe's Accounts v2 guidance says indirect charges use the Recipient configuration and require `stripe_balance.stripe_transfers` on the connected account.
 
 A candidate that may preserve FiiViu's provider-as-seller contracts while aligning with Marketplace guidance is therefore:
