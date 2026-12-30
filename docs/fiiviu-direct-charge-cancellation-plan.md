@@ -24,6 +24,7 @@ The earlier PR version created the PaymentIntent in provider-account context. Th
 ## Current draft target on PR #314 — held Separate Charges and Transfers
 
 - Marketplace checkout creates the full-value PaymentIntent on FiiViu's platform account and sets `on_behalf_of` to the provider as settlement merchant. The charge has a `transfer_group`, but no `application_fee_amount`, `transfer_data[destination]`, or connected-account request header.
+- New bookings are tagged `connect_sct_held_v2`. The older `connect_separate_charges_transfers_v1` model remains distinct for historical bookings so their terms and settlement interpretation are not silently changed.
 - Provider Accounts v2 request both Merchant (`card_payments`) and Recipient (`stripe_transfers`) configurations. Readiness requires card payments, transfers and payouts to be active.
 - Successful-payment webhook writes a held allocation row. No provider or affiliate transfer is created at checkout.
 - The provider completion endpoint records an auditable provider confirmation only after the scheduled experience time. Only completed, dispute-clear allocations are eligible for the monthly provider/affiliate transfer process.
