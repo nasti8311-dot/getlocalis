@@ -403,3 +403,8 @@ The DE/EN/RO customer terms now include a free notice channel for potentially il
 ### 15.3 Provider-facing payment terminology corrected
 
 A final cross-check of actual provider-facing screens and media found stale wording that still called the 20% customer payment an “advance/deposit” and described it as a provider commission. The provider registration page now states that the customer pays FiiViu 20% for FiiViu's own platform/intermediation service, that this is not an advance collected on the provider's behalf, and that the provider owes no separate commission. The provider dashboard table, booking details, cancellation confirmation and payment summary now call it the FiiViu platform fee. The German payment-proof page now uses “Plattformgebühr” rather than “Anzahlung”. The outdated provider flyer image, which repeated “20% avans online = comision FiiViu”, was removed from the live registration page and replaced with accurate text. Regression coverage was added to prevent this terminology from returning.
+
+
+### 15.4 Verification of the current pull-request head
+
+At commit `8fe91cab087402fcc7acf503e286d794c79abca8`, the following GitHub checks completed successfully: JavaScript syntax, validation tests, responsive homepage checks, Cloudflare Pages build, Workers build and the isolated `getlocalis-preview` deployment. This verifies the tested branch and preview only. It is not a production deployment, legal approval or authorization to accept live payments. The pull request remains separate from `main`; the production Worker and production D1 were not changed.
