@@ -100,7 +100,7 @@ button.secondary{background:#eef2f8!important;color:#263a56!important;border:1px
 </head><body>
 <h1>Panoul FiiViu pentru furnizori</h1><p class="hint">Gestionează rezervările, veniturile și plățile pentru furnizorul tău.</p>
 <section><h2>Organizator și oferte</h2><p class="muted">Creează organizatori, asociază oferte și gestionează fotografiile.</p><p><a href="/anbieter/register" style="color:#d95d1f;font-weight:700;text-decoration:underline">Înregistrează-te ca furnizor →</a></p><p style="margin-top:8px"><a href="/organizer-admin.html" style="color:#d95d1f;font-weight:700;text-decoration:underline">Creează organizatori și gestionează ofertele →</a></p></section><section><h2>Autentificare furnizor</h2><p class="muted">Autentifică-te cu accesul tău personal FiiViu. Datele tale sunt vizibile doar pentru furnizorul tău.</p><form id="providerLoginForm"><label for="providerEmail">E-mail</label><input id="providerEmail" type="email" autocomplete="username" placeholder="nume@exemplu.ro" required><label for="providerPassword">Parolă</label><input id="providerPassword" type="password" autocomplete="current-password" placeholder="Parolă" required><button type="submit">Autentificare</button><div id="providerLoginError" class="result error" style="display:none"></div></form><div class="provider-session-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" id="providerLogout" class="secondary" style="display:none">Deconectare</button><button type="button" id="providerAccountCancel" class="secondary" style="display:none">Închide contul de furnizor</button></div><div id="providerIdentity" class="muted" style="margin-top:12px"></div></section>
-<section><h2>Panoul furnizorului</h2><p class="muted">Rezervări, venituri și plăți pentru furnizorul tău.</p><div class="grid" id="providerStatsCards" style="margin-top:14px"><div class="card"><strong>Rezervări</strong><div id="providerStatBookings">–</div></div><div class="card"><strong>Valoarea totală a rezervărilor</strong><div id="providerStatRevenue">–</div></div><div class="card"><strong>Câștigul furnizorului</strong><div id="providerStatProviderRevenue">–</div></div><div class="card"><strong>Încasări în contul Stripe al furnizorului (Direct Charge)</strong><div id="providerStatDirect">–</div></div><div class="card"><strong>De primit de la FiiViu (modelul anterior)</strong><div id="providerStatAvailable">–</div></div><div class="card"><strong>Plăți Stripe în procesare</strong><div id="providerStatPending">–</div></div><div class="card"><strong>Plăți istorice prin FiiViu</strong><div id="providerStatPaid">–</div></div></div><div class="card" id="providerConnectPanel" style="margin-top:18px;padding:18px;border:1px solid #e4e9f1;border-radius:16px"><h3>Plăți și verificare Stripe</h3><p class="muted">Conectează contul bancar al firmei prin Stripe. Clienții plătesc integral online. Pentru rezervările noi, plata este încasată direct în contul Stripe al furnizorului; FiiViu reține doar comisionul platformei.</p><label for="providerStripeEmail" style="display:block;margin:10px 0 6px">E-mail pentru contul Stripe</label><input id="providerStripeEmail" type="email" autocomplete="email" placeholder="nume@firma.ro" required style="width:100%;max-width:420px;padding:10px;border:1px solid #ccd3df;border-radius:8px"><label for="providerBusinessType" style="display:block;margin:10px 0 6px">Tipul entității înregistrate la Stripe</label><select id="providerBusinessType" required style="width:100%;max-width:420px;padding:10px;border:1px solid #ccd3df;border-radius:8px"><option value="">Alege tipul entității</option><option value="individual">Persoană fizică / individual</option><option value="company">Companie / persoană juridică</option></select><div id="providerConnectStatus" class="muted" role="status" aria-live="polite">Starea Stripe nu a fost încă verificată.</div><button type="button" id="providerConnectStart">Configurează plățile</button><button type="button" class="secondary" id="providerConnectRefresh">Verifică din nou</button><div id="providerConnectResult" class="result" style="display:none"></div></div><div class="card" style="margin-top:18px"><h3>Rezervări viitoare</h3><div id="providerUpcoming" class="muted" style="margin-top:10px">Nu a fost încă încărcat.</div></div><div class="card" style="margin-top:18px"><h3>Rezervări anterioare</h3><div style="overflow-x:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Rezervare</th><th style="text-align:left;padding:8px">Experiență</th><th style="text-align:left;padding:8px">Data și ora</th><th style="text-align:left;padding:8px">Client</th><th style="text-align:left;padding:8px">E-mail</th><th style="text-align:right;padding:8px">Total</th><th style="text-align:right;padding:8px">Partea FiiViu</th><th style="text-align:right;padding:8px">Partea furnizorului</th><th style="text-align:left;padding:8px">Numerar/card</th><th style="text-align:left;padding:8px">Stare</th></tr></thead><tbody id="providerRecentRows"></tbody></table></div></div></section><section id="providerPushSection"><h2>Notificări push</h2><p class="muted">Primește o notificare pe telefon sau computer când apare o rezervare nouă, chiar dacă panoul FiiViu nu este deschis.</p><div id="providerPushStatus" class="muted" role="status" aria-live="polite">Verificăm disponibilitatea notificărilor…</div><button type="button" id="providerPushEnable">Activează notificările</button><button type="button" id="providerPushDisable" class="secondary" style="display:none">Dezactivează notificările</button><div id="providerPushResult" class="result" style="display:none"></div></section>
+<section><h2>Panoul furnizorului</h2><p class="muted">Rezervări, venituri și plăți pentru furnizorul tău.</p><div class="grid" id="providerStatsCards" style="margin-top:14px"><div class="card"><strong>Rezervări</strong><div id="providerStatBookings">–</div></div><div class="card"><strong>Valoarea totală a rezervărilor</strong><div id="providerStatRevenue">–</div></div><div class="card"><strong>Câștigul furnizorului</strong><div id="providerStatProviderRevenue">–</div></div><div class="card"><strong>Încasări în contul Stripe al furnizorului (Direct Charge)</strong><div id="providerStatDirect">–</div></div><div class="card"><strong>De primit de la FiiViu (modelul anterior)</strong><div id="providerStatAvailable">–</div></div><div class="card"><strong>Plăți Stripe în procesare</strong><div id="providerStatPending">–</div></div><div class="card"><strong>Plăți istorice prin FiiViu</strong><div id="providerStatPaid">–</div></div></div><div class="card" id="providerConnectPanel" style="margin-top:18px;padding:18px;border:1px solid #e4e9f1;border-radius:16px"><h3>Plăți și verificare Stripe</h3><p class="muted">Conectează contul bancar al firmei prin Stripe. Clienții plătesc integral online. Pentru rezervările noi, plata este încasată direct în contul Stripe al furnizorului; FiiViu reține doar comisionul platformei.</p><label for="providerStripeEmail" style="display:block;margin:10px 0 6px">E-mail pentru contul Stripe</label><input id="providerStripeEmail" type="email" autocomplete="email" placeholder="nume@firma.ro" required style="width:100%;max-width:420px;padding:10px;border:1px solid #ccd3df;border-radius:8px"><label for="providerBusinessType" style="display:block;margin:10px 0 6px">Tipul entității înregistrate la Stripe</label><select id="providerBusinessType" required style="width:100%;max-width:420px;padding:10px;border:1px solid #ccd3df;border-radius:8px"><option value="">Alege tipul entității</option><option value="individual">Persoană fizică / individual</option><option value="company">Companie / persoană juridică</option></select><div id="providerConnectStatus" class="muted" role="status" aria-live="polite">Starea Stripe nu a fost încă verificată.</div><button type="button" id="providerConnectStart">Configurează plățile</button><button type="button" class="secondary" id="providerConnectRefresh">Verifică din nou</button><div id="providerConnectResult" class="result" style="display:none"></div><div id="providerConnectEmbedded" style="display:none;margin-top:18px"><div id="providerConnectBanner" style="margin-bottom:14px"></div><div id="providerConnectOnboarding" style="margin-bottom:18px"></div><div id="providerConnectManagement"></div></div></div><div class="card" style="margin-top:18px"><h3>Rezervări viitoare</h3><div id="providerUpcoming" class="muted" style="margin-top:10px">Nu a fost încă încărcat.</div></div><div class="card" style="margin-top:18px"><h3>Rezervări anterioare</h3><div style="overflow-x:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Rezervare</th><th style="text-align:left;padding:8px">Experiență</th><th style="text-align:left;padding:8px">Data și ora</th><th style="text-align:left;padding:8px">Client</th><th style="text-align:left;padding:8px">E-mail</th><th style="text-align:right;padding:8px">Total</th><th style="text-align:right;padding:8px">Partea FiiViu</th><th style="text-align:right;padding:8px">Partea furnizorului</th><th style="text-align:left;padding:8px">Numerar/card</th><th style="text-align:left;padding:8px">Stare</th></tr></thead><tbody id="providerRecentRows"></tbody></table></div></div></section><section id="providerPushSection"><h2>Notificări push</h2><p class="muted">Primește o notificare pe telefon sau computer când apare o rezervare nouă, chiar dacă panoul FiiViu nu este deschis.</p><div id="providerPushStatus" class="muted" role="status" aria-live="polite">Verificăm disponibilitatea notificărilor…</div><button type="button" id="providerPushEnable">Activează notificările</button><button type="button" id="providerPushDisable" class="secondary" style="display:none">Dezactivează notificările</button><div id="providerPushResult" class="result" style="display:none"></div></section>
 <section><h2>Rezervare de test</h2><p class="muted">Creează o rezervare internă de test și trimite e-mailuri clientului și organizatorului. Nu se transferă bani reali.</p><label for="providerTestEmail">E-mail de test al clientului</label><input id="providerTestEmail" type="email" placeholder="adresa-ta-de-test@exemplu.ro" autocomplete="email"><button type="button" id="providerTestBooking">Creează rezervare de test și trimite e-mailurile</button><div id="providerTestResult" class="result" style="display:none"></div></section>
 <section><h2>Adaugă o experiență nouă</h2><p class="muted">Adaugă o experiență în București. Prețul este introdus implicit în EUR; poți alege RON dacă preferi. Încarcă fotografiile și stabilește zilele și orele în care experiența poate fi rezervată.</p>
 <form id="experienceForm" class="card" style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px">
@@ -330,6 +330,50 @@ async function cancelProviderBooking(bookingId){
     await loadProviderOverview();
   }catch(error){alert(providerError(error.message||'Anularea a eșuat.'));}
 }
+let providerStripeConnectInstance=null;
+async function getProviderConnectSession(){
+ const response=await fetch('/api/provider/direct-charge-session',{method:'POST',credentials:'same-origin',headers:headers()});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||!data.client_secret||!data.publishable_key)throw Error(data.error||'Stripe nu a putut pregăti panoul securizat.');
+ return data;
+}
+async function mountProviderConnectComponents(){
+ const result=document.getElementById('providerConnectResult');
+ const container=document.getElementById('providerConnectEmbedded');
+ result.style.display='none';
+ result.className='result';
+ try{
+  const initialSession=await getProviderConnectSession();
+  if(!providerStripeConnectInstance){
+   const {loadConnectAndInitialize}=await import('https://cdn.jsdelivr.net/npm/@stripe/connect-js@3.3.38/+esm');
+   let firstClientSecret=initialSession.client_secret;
+   providerStripeConnectInstance=loadConnectAndInitialize({
+    publishableKey:initialSession.publishable_key,
+    fetchClientSecret:async()=>{
+     if(firstClientSecret){const secret=firstClientSecret;firstClientSecret=null;return secret;}
+     const session=await getProviderConnectSession();
+     return session.client_secret;
+    },
+    appearance:{variables:{colorPrimary:'#f47735',colorBackground:'#ffffff',borderRadius:'12px',fontFamily:'Inter,system-ui,sans-serif'}}
+   });
+  }
+  const banner=providerStripeConnectInstance.create('notification-banner');
+  const onboarding=providerStripeConnectInstance.create('account-onboarding');
+  const management=providerStripeConnectInstance.create('account-management');
+  onboarding.setOnExit(()=>{loadProviderConnectStatus();});
+  document.getElementById('providerConnectBanner').replaceChildren(banner);
+  document.getElementById('providerConnectOnboarding').replaceChildren(onboarding);
+  document.getElementById('providerConnectManagement').replaceChildren(management);
+  container.style.display='block';
+  result.className='result ok';
+  result.textContent='Conexiunea securizată Stripe este încărcată. Completează verificarea sau gestionează datele contului în componentele de mai jos.';
+  result.style.display='block';
+ }catch(error){
+  result.className='result error';
+  result.textContent=providerError(error.message);
+  result.style.display='block';
+ }
+}
 async function loadProviderConnectStatus(){
  const status=document.getElementById('providerConnectStatus');
  const start=document.getElementById('providerConnectStart');
@@ -340,14 +384,14 @@ async function loadProviderConnectStatus(){
   if(!response.ok)throw Error(data.error||'Starea Stripe nu a putut fi verificată.');
   if(data.contact_email&&!document.getElementById('providerStripeEmail').value)document.getElementById('providerStripeEmail').value=data.contact_email;
   if(!data.connected){
-   status.textContent='Contul Stripe Merchant nu este încă configurat. Finalizează verificarea pentru a putea încasa direct plățile clienților.';
+   status.textContent='Contul Stripe Merchant nu este încă configurat. Apasă pe „Configurează plățile” pentru a începe verificarea în siguranță.';
    start.textContent='Configurează plățile';
    return;
   }
   status.textContent=data.card_payments_enabled
    ? 'Stripe este verificat. Contul Merchant poate accepta plăți directe.'
    : 'Verificarea Stripe Merchant este în curs. '+(data.requirements?.currently_due||[]).join(', ');
-  start.textContent=data.card_payments_enabled?'Actualizează datele Stripe':'Continuă verificarea Stripe';
+  start.textContent=data.card_payments_enabled?'Gestionează contul Stripe':'Continuă verificarea Stripe';
  }catch(error){status.textContent=providerError(error.message);}
 }
 document.getElementById('providerConnectStart')?.addEventListener('click',async()=>{
@@ -356,9 +400,10 @@ document.getElementById('providerConnectStart')?.addEventListener('click',async(
  try{
   const response=await fetch('/api/provider/direct-charge-onboarding',{method:'POST',credentials:'same-origin',headers:headers(),body:JSON.stringify({businessType:document.getElementById('providerBusinessType').value,contactEmail:document.getElementById('providerStripeEmail').value.trim()})});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok||!data.url)throw Error(data.error||'Stripe nu a putut deschide verificarea.');
-  window.location.href=data.url;
- }catch(error){result.className='result error';result.textContent=providerError(error.message);result.style.display='block';button.disabled=false;}
+  if(!response.ok||!data.account_id)throw Error(data.error||'Stripe nu a putut pregăti contul Merchant.');
+  await mountProviderConnectComponents();
+ }catch(error){result.className='result error';result.textContent=providerError(error.message);result.style.display='block';}
+ finally{button.disabled=false;}
 });
 document.getElementById('providerConnectRefresh')?.addEventListener('click',loadProviderConnectStatus);
 
