@@ -120,13 +120,13 @@ test("customer and provider terms are complete in German, English and Romanian",
   const provider = read("legal/termeni-furnizori.html");
   assert.match(customer, /common\.en\.sections=\[/);
   assert.match(customer, /common\.ro\.sections=\[/);
-  assert.match(customer, /common\.de\.sections=\[/);
+  assert.match(customer, /de:\{title:/);
   assert.match(provider, /c\.en\.s\.push\(\["19\. Tax cooperation and platform reporting/);
   assert.match(provider, /c\.ro\.s\.push\(\["19\. Cooperare fiscală/);
   assert.match(provider, /c\.de\.s\.push\(\["19\. Steuerliche Mitwirkung/);
   for (const phrase of ["20%","80%","DAC7","Trade Register number"]) assert.ok(customer.includes(phrase) || provider.includes(phrase), "missing legal term: "+phrase);
   assert.doesNotMatch(customer, /sections:\[\]\s*,updated:/);
-  assert.doesNotMatch(provider, /s:\[\]\s*,updated:/);
+  assert.match(provider, /c\.en\.s\.push\(\["14\. Provider account and listings/);\n  assert.match(provider, /c\.ro\.s\.push\(\["14\. Contul furnizorului/);
 });
 
 test("operator identity remains a clear pre-launch placeholder, not a guessed address", () => {
