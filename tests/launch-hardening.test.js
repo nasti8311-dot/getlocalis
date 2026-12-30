@@ -159,6 +159,9 @@ test("provider checkout calculates marketplace shares and hands off a platform-h
   assert.doesNotMatch(held, /application_fee_amount/);
   assert.match(marketplace, /body\.partnerConnectAccountId=partnerConnectAccountId/);
   assert.match(marketplace, /marketplace_provider_merchants/);
+  assert.match(marketplace, /merchantState\.status!=="verified"/);
+  assert.match(marketplace, /merchantState\.transfersActive/);
+  assert.match(marketplace, /merchantState\.payoutsActive/);
   assert.match(worker, /metadata\[partner_connect_account_id\]/);
   assert.match(worker, /connect_separate_charges_transfers_v1/);
   assert.match(worker, /retrieveProviderDirectChargePaymentIntent/);
