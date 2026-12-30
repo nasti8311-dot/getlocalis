@@ -82,7 +82,7 @@ test("synthetic held checkout creates a platform SCT charge with provider on_beh
     assert.equal(params.get("transfer_group"), "FV-ABCDEF123456");
     assert.equal(params.get("application_fee_amount"), null);
     assert.equal(params.get("transfer_data[destination]"), null);
-    assert.equal(params.get("metadata[payment_model]"), "connect_separate_charges_transfers_v1");
+    assert.equal(params.get("metadata[payment_model]"), "connect_sct_held_v2");
     assert.equal(params.get("metadata[provider_due_cents]"), String(shares.provider));
     return { body: { id: "pi_syntheticheld123", status: "requires_payment_method" } };
   }, async calls => {
@@ -92,7 +92,7 @@ test("synthetic held checkout creates a platform SCT charge with provider on_beh
       currency: "eur",
       bookingId: "FV-ABCDEF123456",
       metadata: {
-        payment_model: "connect_separate_charges_transfers_v1",
+        payment_model: "connect_sct_held_v2",
         provider_due_cents: shares.provider,
         fiiviu_fee_cents: shares.fiiviu,
         partner_due_cents: shares.affiliate
