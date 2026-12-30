@@ -122,6 +122,24 @@ FiiViu's product is a platform-branded discovery and booking storefront, which r
 
 Reference: https://docs.stripe.com/connect/saas-platforms-and-marketplaces
 
+### Candidate alternative to preserve provider-as-seller
+
+Stripe's Connect charge guide describes destination charges as the usual fit when customers transact with a platform-branded marketplace, and explicitly allows the connected account to be the business of record by setting `on_behalf_of`. Stripe's Accounts v2 guidance says indirect charges use the Recipient configuration and require `stripe_balance.stripe_transfers` on the connected account.
+
+A candidate that may preserve FiiViu's provider-as-seller contracts while aligning with Marketplace guidance is therefore:
+- Platform creates a **Destination Charge** and sets `on_behalf_of` to the provider's connected account, so the provider is the business of record/settlement merchant.
+- Provider is represented with an Accounts v2 **Recipient** configuration and active `stripe_transfers` capability, rather than a Merchant-only Direct Charge account.
+- FiiViu owns pricing and negative-balance risk (`fees_collector: application`, `losses_collector: application` where applicable). Stripe's marketplace guidance says the platform must own connected-account losses.
+- `transfer_data.destination` sends the provider share; an application fee retains FiiViu's 20%. For affiliate bookings, FiiViu later transfers the affiliate's 5% from its retained share after confirmed completion, leaving 15% platform commission before Stripe fees.
+- Stripe processing fees, refunds and disputes debit the platform. This changes FiiViu's risk exposure and requires explicit owner approval plus written Stripe confirmation.
+
+This is a research candidate only. It has **not** been implemented or tested. It may preserve the provider's seller role, but the platform would bear chargeback/refund/negative-balance exposure. Do not switch to this model without the owner's explicit approval.
+
+References:
+- https://docs.stripe.com/connect/charges
+- https://docs.stripe.com/connect/accounts-v2/connected-account-configuration
+- https://docs.stripe.com/connect/saas-platforms-and-marketplaces
+
 ## Release decision added 2026-12-29
 
 The direct-charge design remains the only implementation currently aligned with the owner's explicit provider-as-seller decision, but Stripe's published guidance generally positions destination charges for marketplaces and direct charges for connected merchants transacting directly with their customers. This is a platform-profile/compliance confirmation gate, not a code-only question. The platform incorporation country and provider operating countries must be confirmed before choosing a production Connect route.
