@@ -408,3 +408,8 @@ A final cross-check of actual provider-facing screens and media found stale word
 ### 15.4 Verification of the current pull-request head
 
 At commit `8fe91cab087402fcc7acf503e286d794c79abca8`, the following GitHub checks completed successfully: JavaScript syntax, validation tests, responsive homepage checks, Cloudflare Pages build, Workers build and the isolated `getlocalis-preview` deployment. This verifies the tested branch and preview only. It is not a production deployment, legal approval or authorization to accept live payments. The pull request remains separate from `main`; the production Worker and production D1 were not changed.
+
+
+### 15.5 Checkout consent evidence
+
+The checkout now separates the general booking-terms acceptance from a required, unchecked-by-default express request for FiiViu to begin its own platform/intermediation service immediately. The customer-facing text explains that loss of the statutory withdrawal right for that FiiViu service can occur only after full performance and only where the statutory conditions are met. The browser sends the version identifier and affirmative selections; the marketplace Worker adds a server-generated ISO timestamp, and the Stripe PaymentIntent metadata records the terms version, immediate-start request, withdrawal acknowledgement and timestamp. The payment endpoint rejects requests without these fields. This is an evidence trail for the online acceptance, not proof that the service was in fact fully performed; the withdrawal exception must still be applied only when its legal requirements are satisfied.
