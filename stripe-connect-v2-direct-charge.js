@@ -67,7 +67,11 @@ export async function createMarketplaceMerchantAccount(env, {
           }
         }
       },
-      dashboard: "express",
+      // FiiViu provides the provider dashboard. `none` is required here
+      // to retain Stripe-managed negative-balance liability while the
+      // platform collects processing fees; Express requires both liabilities
+      // to be assigned to the platform.
+      dashboard: "none",
       defaults: {
         responsibilities: {
           // FiiViu pays processing fees; Stripe retains responsibility for
