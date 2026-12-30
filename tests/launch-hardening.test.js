@@ -197,7 +197,7 @@ test("provider self-registration requires explicit contract acceptance and store
   assert.match(page, /versiunea v1\.3/);
   assert.match(terms, /20% din prețul total/);
   assert.match(terms, /taxe de înregistrare, configurare, listare, lunare sau abonament/);
-  assert.match(terms, /taxa online de 20% este rambursată integral/);
+  assert.match(terms, /tariful online de 20% este rambursat integral/);
   assert.match(terms, /suporturi cu cod QR/);
   assert.match(terms, /Vollständiger Firmenname: ____________________/);
   assert.match(terms, /Handelsregisternummer: ____________________/);
