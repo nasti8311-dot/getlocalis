@@ -573,15 +573,34 @@ function normalizeAvailableTimes(value){
   }catch(_){ }
   return raw.split(",").map(v=>v.trim()).filter(Boolean);
 }
-function toBucharestDate(dateValue,timeValue){
+export function toBucharestDate(dateValue,timeValue){
   const date=String(dateValue||"").trim(), time=String(timeValue||"").trim();
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return null;
   const [y,m,d]=date.split("-").map(Number),[hh,mm]=time.split(":").map(Number);
-  const guess=Date.UTC(y,m-1,d,hh,mm);
-  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date(guess));
-  const v=Object.fromEntries(parts.map(p=>[p.type,p.value]));
-  const offset=Date.UTC(Number(v.year),Number(v.month)-1,Number(v.day),Number(v.hour),Number(v.minute),Number(v.second))-guess;
-  return new Date(guess-offset);
+  const wallTime=Date.UTC(y,m-1,d,hh,mm,0);
+  const calendarCheck=new Date(wallTime);
+  if(calendarCheck.getUTCFullYear()!==y||calendarCheck.getUTCMonth()+1!==m||calendarCheck.getUTCDate()!==d)return null;
+
+  // A Bucharest wall-clock time must map to exactly one real instant.
+  // Sampling both sides of the DST transitions detects spring gaps (zero
+  // candidates) and autumn repeats (two candidates) instead of silently
+  // shifting or arbitrarily choosing one occurrence.
+  const offsets=new Set();
+  for(let delta=-36;delta<=36;delta+=6){
+    const sample=new Date(wallTime+delta*60*60*1000);
+    const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(sample);
+    const v=Object.fromEntries(parts.map(p=>[p.type,Number(p.value)]));
+    offsets.add(Date.UTC(v.year,v.month-1,v.day,v.hour,v.minute,v.second)-sample.getTime());
+  }
+
+  const candidates=[];
+  for(const offset of offsets){
+    const instant=new Date(wallTime-offset);
+    const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(instant);
+    const v=Object.fromEntries(parts.map(p=>[p.type,Number(p.value)]));
+    if(v.year===y&&v.month===m&&v.day===d&&v.hour===hh&&v.minute===mm&&v.second===0)candidates.push(instant);
+  }
+  return candidates.length===1?candidates[0]:null;
 }
 async function handleMarketplaceWebhook(request,env,ctx){
   let body,event;
