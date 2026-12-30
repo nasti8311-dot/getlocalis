@@ -164,9 +164,9 @@ This is a statement about implementation that must be tested, not assumed. Exter
 | Document | Source-level result | Required action |
 |---|---|---|
 | Impressum | Contains unresolved company identity placeholders; DE/EN/RO variants are not perfectly symmetrical in address fields. | Keep non-public until incorporation; populate all mandatory company details from official records. |
-| AGB | German version contains the substantive sections; the English and Romanian `sections` arrays are empty. | P0: complete EN/RO translations before publication; confirm fee characterization and checkout allocation. |
+| AGB | German version contains the substantive sections; the English and Romanian `sections` arrays are populated in the current branch; their translations still require legal/linguistic review. | P0: complete EN/RO translations before publication; confirm fee characterization and checkout allocation. |
 | Cancellation/refund | Romanian page explains 20/80 and 24-hour rule, provider cancellation, no-show and fixed-date leisure exception. | Counsel to validate enforceability and distinguish the platform service from the experience contract. |
-| Provider terms | German version contains substantive terms; the English and Romanian `s` arrays are empty. German text calls the 20% the full FiiViu intermediation commission, although the customer pays it. | P0: complete EN/RO translations; clarify that the customer, not the provider, owes the 20% FiiViu fee if Model A is retained; provider owes no separate commission. |
+| Provider terms | German version contains substantive terms; the English and Romanian `s` arrays are populated in the current branch; their translations still require legal/linguistic review. German text calls the 20% the full FiiViu intermediation commission, although the customer pays it. | P0: complete EN/RO translations; clarify that the customer, not the provider, owes the 20% FiiViu fee if Model A is retained; provider owes no separate commission. |
 | Affiliate terms | DE/EN/RO versions; 5% calculated on full booking value; payout manual after a hold. | Confirm net/gross basis, offline 80% cases, cancellation/refund clawbacks, invoicing and tax. |
 | Privacy | DE/EN/RO sections exist; controller identity is placeholder-based and provider/vendor processing is described generally. | Complete controller details and verify all real purposes, vendors, retention, transfer safeguards and rights. |
 | Cookie policy | DE/EN/RO versions; describes localStorage consent and third-party resource loading. | Validate with browser/network tests; make actual consent behaviour match the policy. |
@@ -263,10 +263,10 @@ OUG 34/2014 Article 16(1)(l) excludes the withdrawal right for specified leisure
 ### 13.7 Mandatory document corrections discovered
 
 The repository source confirms:
-- `legal/termeni-si-conditii.html`: German substantive sections are populated; English and Romanian `sections` arrays are empty.
-- `legal/termeni-furnizori.html`: German substantive `s` sections are populated; English and Romanian `s` arrays are empty.
-- The German provider terms call the customer-paid 20% an intermediation commission. This is reconcilable with Model A only if it clearly says that the customer owes the fee to FiiViu and the provider does not owe it.
-- Therefore, the earlier document table is corrected here: these EN/RO customer and provider terms are not publishable translations and must not be represented as complete.
+- `legal/termeni-si-conditii.html`: substantive DE/EN/RO customer terms are populated. EN/RO content is machine-authored and requires legal translation review, not merely presence checks.
+- `legal/termeni-furnizori.html`: substantive DE/EN/RO provider terms are populated; verify all language arrays and section parity before publication.
+- The provider wording previously called the customer-paid 20% an intermediation commission. The current branch now clarifies it as a fee paid by the customer for FiiViu's own platform/intermediation service, with no separate provider commission; the customer AGB are being aligned to the same Model A wording.
+- Translation completeness is no longer recorded as an empty-array blocker; legal consistency, company registration, consumer cancellation, tax and privacy verification remain launch blockers.
 
 ### 13.8 Primary-source and official references added to the assessment
 
