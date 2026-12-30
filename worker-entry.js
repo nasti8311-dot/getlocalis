@@ -1213,8 +1213,8 @@ async function handleCancellation(request, env) {
     const cancellation = getCancellationState(booking);
 
     const paymentModel=String(booking.payment_model||"legacy_connect");
-    const directPaymentModel=["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1"].includes(paymentModel);
-    if (paymentModel==="connect_direct_charge_v1" && !cancellation.allowed) {
+    const directPaymentModel=["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(paymentModel);
+    if (["connect_direct_charge_v1","connect_sct_held_v2"].includes(paymentModel) && !cancellation.allowed) {
       return json({error:"Diese Stornierung liegt außerhalb der kostenlosen 24-Stunden-Frist und muss manuell geprüft werden.",manual_review_required:true,cancellation_deadline:cancellation.deadline},409,corsHeaders);
     }
     if (!cancellation.canCancel || (!cancellation.allowed && !directPaymentModel)) {
@@ -1272,10 +1272,10 @@ async function handleCancellation(request, env) {
         await markDirectChargeLedgerRefund(env,booking,refund);
       }
 
-      if(paymentModel==="connect_separate_charges_transfers_v1"){
+      if(["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(paymentModel)){
         await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(booking.booking_id).run();
       }
-      const fullyPaidOnlineModel=["connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(paymentModel);
+      const fullyPaidOnlineModel=["connect_separate_charges_transfers_v1","connect_sct_held_v2","connect_direct_charge_v1"].includes(paymentModel);
       const cancelledBooking = await env.DB
         .prepare("SELECT * FROM bookings WHERE cancellation_token=? LIMIT 1")
         .bind(token)
@@ -1382,12 +1382,12 @@ async function handleProviderCancellation(request, env) {
       if(String(booking.payment_model||"")==="connect_direct_charge_v1"){
         await markDirectChargeLedgerRefund(env,booking,refund);
       }
-      if(String(booking.payment_model||"")==="connect_separate_charges_transfers_v1")await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(bookingId).run();
+      if(["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(String(booking.payment_model||"")))await env.DB.prepare("UPDATE marketplace_payment_allocations SET completion_status='cancelled',payout_status='held',updated_at=CURRENT_TIMESTAMP WHERE booking_id=?").bind(bookingId).run();
       const cancelledBooking = await env.DB.prepare("SELECT * FROM bookings WHERE booking_id=? LIMIT 1").bind(bookingId).first();
       const notifications = await sendCancellationNotifications(env, cancelledBooking || { ...booking, status: "cancelled", payment_status: refundSucceeded?"refunded":"refund_pending", cancellation_refund_id: refund.id });
       return json({ success: true, status: "cancelled", refunded: refundSucceeded, refund_pending: refundPending, refund_id: refund.id,
         message: refundSucceeded
-          ? (["connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(String(booking.payment_model||"")) ? "Anbieter-Stornierung: Der vollständige online bezahlte Betrag wurde von Stripe zur Rückerstattung bestätigt." : "Anbieter-Stornierung: Die Onlinegebühr wurde von Stripe zur Rückerstattung bestätigt.")
+          ? (["connect_separate_charges_transfers_v1","connect_sct_held_v2","connect_direct_charge_v1"].includes(String(booking.payment_model||"")) ? "Anbieter-Stornierung: Der vollständige online bezahlte Betrag wurde von Stripe zur Rückerstattung bestätigt." : "Anbieter-Stornierung: Die Onlinegebühr wurde von Stripe zur Rückerstattung bestätigt.")
           : "Anbieter-Stornierung: Die Rückerstattung wurde bei Stripe angefordert und wird noch verarbeitet.", notifications });
     } catch (error) {
       await env.DB.prepare("UPDATE bookings SET status='confirmed',updated_at=CURRENT_TIMESTAMP WHERE booking_id=? AND status='cancellation_processing'").bind(bookingId).run();
@@ -1403,9 +1403,9 @@ function buildCancellationView(booking) {
   const cancellation = getCancellationState(booking);
   const paymentModel=String(booking.payment_model||"legacy_connect");
   const directPaymentModel=paymentModel==="fiiviu_fee_20_direct_80";
-  const fullValueConnectPayment=["connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(paymentModel);
+  const fullValueConnectPayment=["connect_separate_charges_transfers_v1","connect_sct_held_v2","connect_direct_charge_v1"].includes(paymentModel);
   const fullOnlinePaymentModel=directPaymentModel||fullValueConnectPayment;
-  const directChargePaymentModel=paymentModel==="connect_direct_charge_v1";
+  const directChargePaymentModel=["connect_direct_charge_v1","connect_sct_held_v2"].includes(paymentModel);
   const policyText = directChargePaymentModel
     ? cancellation.allowed
       ? "Wenn du mindestens 24 Stunden vor Beginn stornierst, wird der vollständig online bezahlte Betrag erstattet. Bei einer späteren Stornierung gibt es keine automatische Erstattung; der Fall muss manuell geprüft werden."
@@ -1886,7 +1886,7 @@ export async function finalizePaidBooking(
          fiiviuFeeCents !== amountCents || providerDueCents !== totalAmountCents - fiiviuFeeCents)) {
       throw new Error("PaymentIntent metadata has an invalid legacy FiiViu payment split");
     }
-    if (paymentModel === "connect_separate_charges_transfers_v1") {
+    if (["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(paymentModel)) {
       const partnerDueCents = Number(metadata.partner_due_cents || 0);
       if (!Number.isSafeInteger(totalAmountCents) || totalAmountCents !== amountCents ||
           !Number.isSafeInteger(fiiviuFeeCents) || !Number.isSafeInteger(providerDueCents) ||
@@ -2378,7 +2378,7 @@ async function sendProviderBookingNotification(env, booking) {
   const meetingPoint = String(romanianOffer?.meetingPoint || booking.meeting_point_name || "").trim();
   const instructions = String(romanianOffer?.instructions || booking.meeting_instructions || "").trim();
   const directPayment = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
-  const fullValueConnectPayment = ["connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(String(booking.payment_model || ""));
+  const fullValueConnectPayment = ["connect_separate_charges_transfers_v1","connect_sct_held_v2","connect_direct_charge_v1"].includes(String(booking.payment_model || ""));
   const subject = "Neue Buchung erhalten! – " + experience;
   const html = renderFiiViuBookingEmail({
     eyebrow: "Notificare pentru organizator",
@@ -2880,7 +2880,7 @@ async function sendResendConfirmation(env, booking) {
   const onlineFee = (Number(booking.fiiviu_fee_cents || booking.amount_cents || 0) / 100).toFixed(2) + " " + currency;
   const providerDue = (Number(booking.provider_due_cents || 0) / 100).toFixed(2) + " " + currency;
   const directPayment = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
-  const fullValueConnectPayment = ["connect_separate_charges_transfers_v1", "connect_direct_charge_v1"].includes(String(booking.payment_model || ""));
+  const fullValueConnectPayment = ["connect_separate_charges_transfers_v1", "connect_sct_held_v2", "connect_direct_charge_v1"].includes(String(booking.payment_model || ""));
   const bookingId = String(booking.booking_id || "");
   const provider = String(booking.provider_name || "FiiViu");
   const meetingPoint = String(localizedOffer?.meetingPoint || booking.meeting_point_name || "");
@@ -3041,7 +3041,7 @@ async function sendEmailJsConfirmation(
 
   const mapLink = makeMeetingMapLink(booking);
   const directPaymentModel = String(booking.payment_model || "") === "fiiviu_fee_20_direct_80";
-  const fullValueConnectPayment = ["connect_separate_charges_transfers_v1", "connect_direct_charge_v1"].includes(String(booking.payment_model || ""));
+  const fullValueConnectPayment = ["connect_separate_charges_transfers_v1", "connect_sct_held_v2", "connect_direct_charge_v1"].includes(String(booking.payment_model || ""));
   const onSitePaymentMethods = directPaymentModel
     ? await getCustomerOnSitePaymentMethods(env, booking, language) : "";
   const bookingTotal = (Number(booking.total_amount_cents || booking.amount_cents || 0) / 100).toFixed(2) + " " + String(booking.currency || "eur").toUpperCase();
@@ -3090,7 +3090,7 @@ async function sendEmailJsConfirmation(
     mail_time_label: language === "de" ? "Beginn" : language === "ro" ? "Ora" : "Start time",
     mail_guests_label: language === "de" ? "Personen" : language === "ro" ? "Persoane" : "Guests",
     mail_total_label: language === "de" ? "Gesamtpreis" : language === "ro" ? "Preț total" : "Total price",
-    mail_payment_summary: String(booking.payment_model||"")==="connect_direct_charge_v1"
+    mail_payment_summary: ["connect_direct_charge_v1","connect_sct_held_v2"].includes(String(booking.payment_model||""))
       ? (language === "de" ? "Der Gesamtbetrag wurde vollständig online bezahlt. Vor Ort ist keine weitere Zahlung fällig."
         : language === "ro" ? "Întreaga sumă a fost plătită online. Nu mai este necesară nicio plată la locație."
         : "The full amount was paid online. No further payment is due at the venue.")
@@ -3106,7 +3106,7 @@ async function sendEmailJsConfirmation(
     mail_address_label: language === "de" ? "Adresse" : language === "ro" ? "Adresă" : "Address",
     mail_arrival_label: language === "de" ? "Bitte " + arrival + " Minuten vorher treffen" : language === "ro" ? "Te rugăm să ajungi cu " + arrival + " minute înainte" : "Please arrive " + arrival + " minutes before the start",
     mail_cancel_label: language === "de" ? "Buchung stornieren" : language === "ro" ? "Anulează rezervarea" : "Cancel booking",
-    mail_cancel_policy: String(booking.payment_model||"")==="connect_direct_charge_v1"
+    mail_cancel_policy: ["connect_direct_charge_v1","connect_sct_held_v2"].includes(String(booking.payment_model||""))
       ? (language === "de" ? "Der vollständig online bezahlte Betrag wird bei Stornierung mindestens " + cancellationHours + " Stunden vor Beginn vollständig erstattet. Spätere Stornierungen werden manuell geprüft; es erfolgt keine automatische Erstattung."
         : language === "ro" ? "Suma plătită integral online este rambursată complet dacă rezervarea este anulată cu cel puțin " + cancellationHours + " ore înainte. Anulările ulterioare sunt verificate manual; nu se acordă automat o rambursare."
         : "The full amount paid online is refunded when cancelled at least " + cancellationHours + " hours before the experience. Later cancellations require manual review and are not automatically refunded.")
