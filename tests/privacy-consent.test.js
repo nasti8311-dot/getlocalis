@@ -166,3 +166,12 @@ test("provider registration accepts and snapshots contract v1.3", () => {
   assert.match(terms, /Contract version and electronic acceptance/);
   assert.match(terms, /Versiunea contractului și acceptarea electronică/);
 });
+
+test("provider onboarding stays closed until official operator identity is configured", () => {
+  const entry = read("worker-entry.js");
+  assert.match(entry, /LEGAL_ENTITY_NAME/);
+  assert.match(entry, /LEGAL_ENTITY_ADDRESS/);
+  assert.match(entry, /LEGAL_ENTITY_CUI/);
+  assert.match(entry, /LEGAL_ENTITY_REGISTRATION_NUMBER/);
+  assert.match(entry, /Înregistrarea furnizorilor va fi activată după înregistrarea juridică/);
+});
