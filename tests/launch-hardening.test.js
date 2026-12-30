@@ -1662,3 +1662,18 @@ test("held-SCT v2 customer confirmation uses full-online payment copy in Resend 
   assert.match(worker, /mail_cancel_policy: \["connect_direct_charge_v1","connect_sct_held_v2"\]\.includes/);
   assert.match(worker, /The full amount was paid online\. No additional payment is due at the venue\./);
 });
+
+
+test("draft legal terms describe platform-held new bookings and monthly affiliate settlement", () => {
+  const terms=read("legal/termeni-si-conditii.html");
+  const affiliateDe=read("legal/affiliate-bedingungen.html");
+  const affiliateRo=read("legal/termeni-afiliere.html");
+  assert.match(terms,/über das Plattformkonto von FiiViu eingezogen/);
+  assert.match(terms,/only after completion is confirmed/);
+  assert.match(terms,/în contul de platformă FiiViu/);
+  assert.doesNotMatch(terms,/as a Direct Charge to the provider's connected account/);
+  assert.match(affiliateDe,/im nächsten monatlichen Transferlauf/);
+  assert.match(affiliateRo,/următorul transfer lunar/);
+  assert.doesNotMatch(affiliateDe,/new Direct Charge bookings/);
+  assert.doesNotMatch(affiliateRo,/rezervările noi prin Direct Charge/);
+});
