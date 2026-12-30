@@ -51,11 +51,11 @@ export async function handleStripeWebhook(request, env) {
         duplicateDirectChargeAccountMatches &&
         String(metadata.fiiviu_checkout || "") === "1" &&
         String(metadata.booking_id || "").startsWith("FV-") &&
-        ["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1","connect_direct_charge_v1"].includes(String(metadata.payment_model || ""))
+        ["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1","connect_sct_held_v2","connect_direct_charge_v1"].includes(String(metadata.payment_model || ""))
       ) {
         try {
           await finalizePaidBooking(env, paymentIntent);
-          if (String(metadata.payment_model || "") === "connect_separate_charges_transfers_v1") {
+          if (["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(String(metadata.payment_model || ""))) {
             await createMarketplacePaymentAllocation(env, paymentIntent);
           }
         } catch (error) {
@@ -74,7 +74,7 @@ export async function handleStripeWebhook(request, env) {
       const paymentModel = String(metadata.payment_model || "");
       const legacyConnectPayment = paymentModel === "legacy_connect";
       const directProviderPayment = paymentModel === "fiiviu_fee_20_direct_80";
-      const fullValueConnectPayment = paymentModel === "connect_separate_charges_transfers_v1";
+      const fullValueConnectPayment = ["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(paymentModel);
       const providerDirectCharge = paymentModel === "connect_direct_charge_v1";
       const providerAccountId = String(metadata.provider_connect_account_id || "").trim();
       const directChargeEventAccountMatches = providerDirectCharge &&
@@ -242,7 +242,7 @@ async function recordRefundEvent(env,event){
   await syncChargeRefunds(env,chargeId,providerAccount,paymentIntentId);
   if(refundSucceeded&&paymentIntentId&&!directLedger){
     const booking=await env.DB.prepare("SELECT payment_model FROM bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first();
-    if(String(booking?.payment_model||"")!=="connect_separate_charges_transfers_v1"){
+    if(!["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(String(booking?.payment_model||""))){
       await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='paid'").bind(paymentIntentId).run();
     }
   }
@@ -417,13 +417,15 @@ async function createMarketplacePaymentAllocation(env,paymentIntent){
   const partnerRef=String(metadata.partner_ref||"").trim().toUpperCase();
   const partnerCents=Number(metadata.partner_due_cents||0);
   const fiiviuCents=Number(metadata.fiiviu_fee_cents);
-  if(!/^FV-[A-F0-9]{12}$/.test(bookingId)||!paymentIntentId||!/^acct_[A-Za-z0-9]+$/.test(providerAccount)||
+  const paymentModel=String(metadata.payment_model||"");
+  if(!["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(paymentModel)||
+     !/^FV-[A-F0-9]{12}$/.test(bookingId)||!paymentIntentId||!/^acct_[A-Za-z0-9]+$/.test(providerAccount)||
      !providerRef||!Number.isSafeInteger(gross)||gross<=0||
      !Number.isSafeInteger(providerCents)||!Number.isSafeInteger(partnerCents)||
      !Number.isSafeInteger(fiiviuCents)||providerCents+partnerCents+fiiviuCents!==gross||
      !["eur","ron","usd","gbp"].includes(currency)||
-     String(paymentIntent?.on_behalf_of||"")!==providerAccount||
-     String(paymentIntent?.transfer_group||"")!==bookingId){
+     (paymentModel==="connect_sct_held_v2" && (String(paymentIntent?.on_behalf_of||"")!==providerAccount||
+       String(paymentIntent?.transfer_group||"")!==bookingId))){
     throw new Error("Invalid Connect marketplace allocation or settlement-merchant context");
   }
 
@@ -451,7 +453,7 @@ async function createMarketplacePaymentAllocation(env,paymentIntent){
     (booking_id,payment_intent_id,charge_id,currency,gross_amount_cents,provider_ref,provider_connect_account_id,
      provider_amount_cents,partner_ref,partner_connect_account_id,partner_amount_cents,fiiviu_amount_cents,
      stripe_fee_cents,payment_model,completion_status,payout_status,dispute_status,booking_date,booking_time)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'connect_separate_charges_transfers_v1','pending','held','none',?,?)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending','held','none',?,?)
     ON CONFLICT(booking_id) DO UPDATE SET
       payment_intent_id=excluded.payment_intent_id,charge_id=excluded.charge_id,
       currency=excluded.currency,gross_amount_cents=excluded.gross_amount_cents,
@@ -459,9 +461,9 @@ async function createMarketplacePaymentAllocation(env,paymentIntent){
       provider_amount_cents=excluded.provider_amount_cents,partner_ref=excluded.partner_ref,
       partner_connect_account_id=excluded.partner_connect_account_id,
       partner_amount_cents=excluded.partner_amount_cents,fiiviu_amount_cents=excluded.fiiviu_amount_cents,
-      stripe_fee_cents=excluded.stripe_fee_cents,updated_at=CURRENT_TIMESTAMP`)
+      stripe_fee_cents=excluded.stripe_fee_cents,payment_model=excluded.payment_model,updated_at=CURRENT_TIMESTAMP`)
     .bind(bookingId,paymentIntentId,String(paymentIntent?.latest_charge||"")||null,currency,gross,providerRef,
-      providerAccount,providerCents,partnerRef||null,partnerAccount,partnerCents,fiiviuCents,stripeFee,
+      providerAccount,providerCents,partnerRef||null,partnerAccount,partnerCents,fiiviuCents,stripeFee,paymentModel,
       String(metadata.booking_date||"")||null,String(metadata.booking_time||"")||null).run();
   // Stripe does not guarantee webhook delivery order. Reconcile any refund that
   // may have arrived before this successful-payment event created the allocation.
@@ -620,7 +622,7 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
         params.set("metadata[payment_intent_id]",String(allocation.payment_intent_id));
         params.set("metadata[recipient_kind]",recipient.kind);
         params.set("metadata[recipient_ref]",recipient.ref);
-        params.set("metadata[payment_model]","connect_separate_charges_transfers_v1");
+        params.set("metadata[payment_model]",String(allocation.payment_model||"connect_separate_charges_transfers_v1"));
         const response=await fetch("https://api.stripe.com/v1/transfers",{
           method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":idempotencyKey},body:params
         });
