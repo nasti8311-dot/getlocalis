@@ -5007,7 +5007,7 @@ async function handleProviderDirectChargeOnboarding(request,env){
         .bind(providerRef,accountId,JSON.stringify(account.requirements||{})).run();
     }
     const base=String(env.PUBLIC_APP_URL||"https://fiiviu.ro").replace(/\/$/,"");
-    const link=await createMarketplaceRecipientAccountLink(env,accountId,base+"/provider.html?direct_connect=refresh",base+"/provider.html?direct_connect=return");
+    const link=await createMarketplaceRecipientAccountLink(env,accountId,base+"/provider.html?direct_connect=refresh",base+"/provider.html?direct_connect=return",["merchant"]);
     return json({success:true,url:link.url,expires_at:link.expires_at,account_id:accountId,account_role:"merchant"},200);
   }catch(error){
     console.error("FiiViu provider Merchant onboarding failed",error);
