@@ -65,18 +65,20 @@ References:
 
 Validation still outstanding: actual Stripe Sandbox onboarding/checkout/refund/transfer tests, browser-level preview smoke test, remote EmailJS template verification, Stripe platform/country/capability confirmation and qualified Romanian/EU legal/accounting review. Mocked contract tests do not replace these gates.
 
-## Stripe-managed risk and embedded provider components
+## Stripe responsibilities and embedded provider components — current held-SCT state
 
-The provider Merchant configuration uses:
-- `fees_collector: application`: FiiViu bears Stripe processing fees through the platform application-fee balance.
-- `losses_collector: stripe`: Stripe manages negative-balance risk and connected-account remediation.
-- `dashboard: none`: providers use the FiiViu dashboard, with Stripe Connect embedded components for Stripe account tasks.
+The current provider account request on this branch uses:
+- `dashboard: express`
+- `fees_collector: application`
+- `losses_collector: application`
 
-Stripe requires the platform to expose the embedded Account Onboarding, Account Management and Notification Banner components when Stripe manages connected-account negative balances. The provider dashboard now mounts these components through Connect.js and creates a short-lived `/v1/account_sessions` session server-side, bound to the authenticated provider's Merchant account. The AccountSession endpoint enables all three required components and refuses requests without an authenticated provider, a registered Merchant account, a matching Stripe mode and a matching publishable key.
+This is intentional: FiiViu owns the platform-side payment, refund, dispute and transfer-reversal exposure under Separate Charges and Transfers. Stripe's current Connect guidance identifies `losses_collector: stripe` with Separate Charges and Transfers (including `on_behalf_of` variants) as an incompatible responsibility pairing. The platform remains liable for its own negative balance. For indirect/separate charges, Stripe bills processing fees to the platform regardless of `fees_collector`; the application setting describes the responsibility/billing relationship and does not make provider or affiliate shares bear those fees.
 
-Runtime configuration requirement: set `STRIPE_PUBLISHABLE_KEY` in the Cloudflare Worker environment alongside the matching `STRIPE_SECRET_KEY` and `STRIPE_MODE`. Preview must use `pk_test_`; production would require `pk_live_` only after a separately approved release. The publishable key is public, but must match the secret-key mode. This repository change does not set or rotate Cloudflare secrets/configuration.
+The previous Direct Charge / Stripe-managed-loss / `dashboard: none` description below was retained from an earlier design and is superseded. Do not apply it to held SCT.
 
-The embedded-components implementation is covered by mocked AccountSession contract tests. It has not yet been verified in a browser or against an actual Stripe Sandbox Merchant. The browser-loaded Connect.js module is pinned to `@stripe/connect-js@3.3.38`.
+The provider dashboard's Connect embedded-components implementation and AccountSession code remain in the branch as onboarding/UI work, but the exact compatibility of the dual Merchant + Recipient account configuration and `on_behalf_of` in this Romanian held-SCT model is not yet established. Do not infer eligibility from mocked AccountSession tests. Preview browser onboarding also remains blocked until a matching `STRIPE_PUBLISHABLE_KEY` is configured alongside the preview test secret and mode; no key was changed here. Production configuration remains untouched.
+
+The embedded-components implementation is covered by mocked AccountSession contract tests. It has not yet been verified in a browser or against a genuine Stripe Sandbox account. The browser-loaded Connect.js module is pinned to `@stripe/connect-js@3.3.38`.
 
 ## Preview database migration
 
@@ -93,8 +95,8 @@ Migration `030_marketplace_direct_charges.sql` was applied successfully to the i
 ## Validation
 
 Validation snapshot: 2026-12-30.
-- Current PR #314 head: `b015e14f659ad1b114ad485d2cafb69b4a4179b9`.
-- Latest GitHub Actions `Validate` run for that exact head: successful (run `52630769909`).
+- Current PR #314 head at the latest validation snapshot: `dc3ac3236363e5dc3f7dd56be57c1ab6eb810cfd`.
+- Latest GitHub Actions `Validate` run for that exact head: successful (run `52721946564`, PR event; push run `52721939036` also succeeded).
 - The completed validation job passed syntax checks, workflow YAML validation, launch-hardening tests, privacy/consent tests, marketplace allocation tests, Stripe Accounts v2 regression tests, direct-charge allocation/cancellation tests, Merchant onboarding tests, connected-account charge/refund tests, and Wrangler/Worker bundle validation.
 - The PR description records successful isolated Worker deployment, preview D1 marker check, and `/api/offers` HTTP 200 health check, plus a successful Cloudflare Pages preview deployment.
 - PR #311 base checks were previously recorded as 7/7 successful; its branch remains a separate unmerged dependency.
@@ -105,8 +107,8 @@ Automated checks and successful preview deployment do not prove that Stripe Sand
 
 ## Remaining launch blockers
 
-1. Create a synthetic Accounts v2 Merchant in Stripe Sandbox using Stripe's documented test data and a reserved test-only provider fixture. No real provider or real identity is required; do not use fabricated real-world personal data or production accounts. The connected Stripe API tool does not expose POST /v2/core/accounts, so the isolated Worker/test harness must perform the Sandbox request.
-2. Run full Sandbox tests: Merchant onboarding and active capability, provider-context checkout, payment/webhook finalization, 80/20 and 80/15/5 allocations, affiliate transfer after completion, full refund with application-fee reversal, affiliate transfer reversal, pending/failed refund handling, retries and disputes.
+1. Obtain written Stripe confirmation of the exact held-SCT compatibility gate: Romanian platform/provider country pairing, Accounts v2 Merchant + Recipient dual configuration, `on_behalf_of` with Separate Charges and Transfers, payment-method availability, settlement-merchant semantics and transfer/payout eligibility. Stripe's current public integration guidance flags `on_behalf_of` combinations as requiring direct Stripe documentation/sales confirmation; do not infer support from API request shape.
+2. Only after that confirmation and access to an authorized isolated Stripe Sandbox account, run test-only onboarding and end-to-end flows: platform-side PaymentIntent, webhook finalization, 80/20 and 80/15/5 allocations, affiliate/provider transfers after completion, full refund before transfer, refund after transfer with explicit reversal/recovery, pending/failed refunds, idempotent retries and disputes. No real provider is required; use reserved synthetic test fixtures only.
 3. Verify Stripe processing-fee debits, Stripe-managed negative-balance handling, and the required embedded onboarding/account-management/notification-banner components in Sandbox and a browser. Configure the matching `STRIPE_PUBLISHABLE_KEY` in the preview Worker before browser validation.
 4. Verify the actual remote EmailJS template contains and uses `mail_payment_summary` and `mail_cancel_policy`; repository markup alone does not update the remote template.
 5. Owner must decide late-cancellation and no-show treatment and approve the manual-review workflow.
@@ -152,4 +154,4 @@ References:
 
 ## Release decision added 2026-12-29
 
-The direct-charge design remains the only implementation currently aligned with the owner's explicit provider-as-seller decision, but Stripe's published guidance generally positions destination charges for marketplaces and direct charges for connected merchants transacting directly with their customers. This is a platform-profile/compliance confirmation gate, not a code-only question. The platform incorporation country and provider operating countries must be confirmed before choosing a production Connect route.
+The original Direct Charge assessment is historical and superseded for new bookings by the owner-approved held-SCT candidate, which satisfies the post-experience hold requirement. The unresolved classification/eligibility issue remains: FiiViu's platform-branded storefront resembles Stripe's Marketplace profile, while the provider-as-contractual-seller and `on_behalf_of` intent need explicit Stripe confirmation. The platform incorporation country and provider operating countries must be confirmed before choosing a production Connect route. The held-SCT code is not launch-approved merely because CI passes.
