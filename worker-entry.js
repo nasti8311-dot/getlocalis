@@ -1,6 +1,6 @@
 import legacyWorker from "./worker.js";
 import { createMarketplaceRecipientAccount, createMarketplaceRecipientAccountLink, retrieveMarketplaceRecipientAccount, marketplaceRecipientStatus, isStripeModeConsistent, isStripeCheckoutExecutionAllowed, isConnectPayoutExecutionAllowed } from "./stripe-connect-v2.js";
-import { createMarketplaceMerchantAccount, marketplaceMerchantStatus, retrieveMarketplaceMerchantAccount } from "./stripe-connect-v2-direct-charge.js";
+import { createMarketplaceMerchantAccount, marketplaceMerchantStatus, retrieveMarketplaceMerchantAccount, createMarketplaceMerchantAccountSession } from "./stripe-connect-v2-direct-charge.js";
 import { retrieveProviderDirectChargePaymentIntent, refundProviderDirectChargePaymentIntent } from "./stripe-connect-direct-payments.js";
 import { bucharestLocalDateTimeToUtc } from "./marketplace-direct-charges.js";
 import {hashProviderPassword,hashProviderSession,providerRandomHex,ensureProviderAuthTables,createProviderSession,providerSessionCookie,authenticateProviderSession,providerSessionFromRequest} from "./provider-auth.js";
@@ -163,6 +163,7 @@ export default {
     if (url.pathname === "/api/provider/overview") return handleProviderOverview(request, env);
     if (url.pathname === "/api/provider/complete-booking") return handleProviderCompleteBooking(request, env);
     if (url.pathname === "/api/provider/connect-status") return handleProviderConnectStatus(request, env);
+    if (url.pathname === "/api/provider/connect-session") return handleProviderMerchantConnectSession(request, env);
     if (url.pathname === "/api/provider/connect-onboarding") return handleProviderConnectOnboarding(request, env);
     if (url.pathname === "/api/provider/direct-charge-onboarding") return handleProviderDirectChargeOnboarding(request, env);
     if (url.pathname === "/api/provider/direct-charge-status") return handleProviderDirectChargeStatus(request, env);
@@ -5012,6 +5013,31 @@ async function handleProviderDirectChargeOnboarding(request,env){
   }catch(error){
     console.error("FiiViu provider Merchant onboarding failed",error);
     return json({error:error?.message||"Merchant onboarding failed.",stripe_error_code:error?.code||undefined},error?.status===400?400:500);
+  }
+}
+
+async function handleProviderMerchantConnectSession(request,env){
+  if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
+  if(!env.DB||!env.STRIPE_SECRET_KEY)return json({error:"Stripe Connect is not configured."},503);
+  if(!isStripeModeConsistent(env))return json({error:"Connect session Stripe mode does not match STRIPE_MODE."},503);
+  const providerRef=await providerRefFromSession(request,env);
+  if(!providerRef)return json({error:"Unauthorized provider credentials"},401);
+  try{
+    await ensureMarketplaceProviderMerchantsTable(env);
+    const row=await env.DB.prepare("SELECT stripe_account_id,card_payments_enabled FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1").bind(providerRef).first();
+    const accountId=String(row?.stripe_account_id||"").trim();
+    if(!/^acct_[A-Za-z0-9]+$/.test(accountId))return json({error:"Bitte richte zuerst dein Stripe-Merchant-Konto ein."},409);
+    if(Number(row?.card_payments_enabled||0)!==1)return json({error:"Stripe-Onboarding ist noch nicht abgeschlossen. Bitte schließe zuerst die Verifizierung ab."},409);
+    const session=await createMarketplaceMerchantAccountSession(env,accountId);
+    if(!session?.client_secret)return json({error:"Stripe hat keine Connect-Sitzung zurückgegeben."},502);
+    const publishableKey=String(env.STRIPE_PUBLISHABLE_KEY||"").trim();
+    if(!/^pk_(test|live)_[A-Za-z0-9]+$/.test(publishableKey))return json({error:"STRIPE_PUBLISHABLE_KEY ist nicht konfiguriert."},503);
+    const expectedMode=String(env.STRIPE_MODE||"").toLowerCase();
+    if((publishableKey.startsWith("pk_test_")&&expectedMode!=="test")||(publishableKey.startsWith("pk_live_")&&expectedMode!=="live"))return json({error:"Connect publishable key mode does not match STRIPE_MODE."},503);
+    return json({client_secret:session.client_secret,publishable_key:publishableKey,account_id:accountId},200);
+  }catch(error){
+    console.error("FiiViu provider Merchant AccountSession failed",error);
+    return json({error:error?.message||"Stripe Connect session could not be created."},error?.status===400?400:500);
   }
 }
 
