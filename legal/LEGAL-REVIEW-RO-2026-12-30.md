@@ -383,3 +383,16 @@ The customer booking terms now have substantive DE/EN/RO sections rather than em
 The cancellation/refund page now has complete DE/EN/RO versions, each distinguishing FiiViu's 20% online platform fee from the provider's 80% on-site experience price and assigning refunds of any on-site payment to the provider where due. Its registered-office address is a placeholder; no assumed Bucharest address is published.
 
 The latest commit includes legal text and test changes. GitHub syntax, validation, responsive and Cloudflare Pages checks were running at the time of this memo update; results must be checked before merging. No production merge/deployment was performed.
+
+
+### 15.2 Provider contract version and onboarding gate
+
+The actual provider self-registration flow and the PDF emailed after acceptance were checked, not just the visible legal page. The old implementation generated and logged a v1.2 Romanian contract snapshot that still described the 20% as a commission/advance, even after the website text had been changed. This inconsistency has been corrected for new acceptances:
+
+- New provider acceptances are versioned **v1.3**, effective 30 December 2026.
+- A new `buildProviderContractSnapshotV13` is used for new sign-ups and for later retrieval of v1.3 contract PDFs. The historical v1.2 snapshot remains intact for older acceptances.
+- The v1.3 PDF snapshot now describes the 20% as the customer's fee for FiiViu's own platform/intermediation service; the 80% is paid directly to the provider. It includes cancellation/refund, provider cooperation and conditional DAC7 clauses.
+- The provider registration checkbox now describes the same 20/80 allocation and v1.3 version as the page and PDF.
+- Provider self-registration now fails closed until four official operator identity values are configured: legal name, registered address, CUI and Trade Register number. This prevents a new provider from accepting a contract whose platform counterparty is not yet legally identified.
+
+This is a deliberate launch safeguard because the operator is not yet incorporated. It does not create or infer the missing company details. Existing historical contract records remain associated with their original v1.2 version and are not rewritten.
