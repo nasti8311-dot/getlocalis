@@ -181,20 +181,20 @@ test("provider self-registration requires explicit contract acceptance and store
   const migration = read("migrations/018_provider_self_registration_contracts.sql");
   assert.match(worker, /url\.pathname === "\/api\/provider-register"/);
   assert.match(worker, /body\.accept_contract!==true/);
-  assert.match(worker, /contractVersion="v1\.2"/);
+  assert.match(worker, /contractVersion="v1\.3"/);
   assert.match(worker, /buildProviderContractSnapshotV13/);
   assert.match(worker, /Denumire completa: ____________________/);
   assert.match(worker, /Numar Registrul Comertului: ____________________/);
   assert.match(worker, /Cod TVA \(daca exista\): ____________________/);
-  assert.match(worker, /attachments:\[\{filename:"FiiViu-Contract-Parteneriat-v1\.2\.pdf",content:pdf\}\]/);
-  assert.match(worker, /\["v1\.0","v1\.1","v1\.2"\]/);
+  assert.match(worker, /attachments:\[\{filename:"FiiViu-Contract-Parteneriat-v1\.3\.pdf",content:pdf\}\]/);
+  assert.match(worker, /\["v1\.0","v1\.1","v1\.3"\]/);
   assert.match(worker, /hashProviderSession\(snapshot\) !== String\(row\.contract_sha256/);
   assert.match(page, /accept_contract:field\("accept_contract"\)\.checked/);
   assert.match(page, /privacy_notice_acknowledged:field\("privacy_notice_acknowledged"\)\.checked/);
   assert.match(page, /id="acceptContract" name="accept_contract" type="checkbox" required/);
   assert.match(page, /id="acknowledgePrivacy" name="privacy_notice_acknowledged" type="checkbox" required/);
   assert.doesNotMatch(page, /type="checkbox" checked disabled/);
-  assert.match(page, /versiunea v1\.2/);
+  assert.match(page, /versiunea v1\.3/);
   assert.match(terms, /20% din prețul total/);
   assert.match(terms, /taxe de înregistrare, configurare, listare, lunare sau abonament/);
   assert.match(terms, /taxa online de 20% este rambursată integral/);
@@ -1188,12 +1188,18 @@ test("production request entrypoints use the active worker modules, not legacy w
   assert.match(read("marketplace-entry.js"), /worker-entry\.js/);
 });
 
+test("legacy provider terms URL redirects to the canonical multilingual provider terms", () => {
+  const legacy = read("legal/anbieter-bedingungen.html");
+  assert.match(legacy, /http-equiv="refresh"/);
+  assert.match(legacy, /legal\/termeni-furnizori\.html\?lang=de/);
+});
+
 test("shared redesign styles and local font are linked across customer and operations pages", () => {
   const pages = [
     "index.html", "anbieter-register.html", "booking.html", "booking-verification.html",
     "cancel.html", "provider.html", "partner.html", "partner-werden.html", "partner-bulk.html",
     "organizer-admin.html", "admin.html", "admin/index.html",
-    "legal/anbieter-bedingungen.html", "legal/termeni-furnizori.html", "legal/anulare-si-rambursare.html",
+    "legal/termeni-furnizori.html", "legal/anulare-si-rambursare.html",
     "legal/impressum.html", "legal/index.html", "legal/politica-cookie.html",
     "legal/politica-de-confidentialitate.html", "legal/termeni-si-conditii.html"
   ];
