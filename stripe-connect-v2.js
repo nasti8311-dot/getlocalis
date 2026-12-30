@@ -80,7 +80,7 @@ export async function createMarketplaceRecipientAccount(env, {
   });
 }
 
-export async function createMarketplaceRecipientAccountLink(env, accountId, refreshUrl, returnUrl) {
+export async function createMarketplaceRecipientAccountLink(env, accountId, refreshUrl, returnUrl, configurations = ["recipient"]) {
   return stripeV2Request(env.STRIPE_SECRET_KEY, "/v2/core/account_links", {
     method: "POST",
     body: {
@@ -88,6 +88,7 @@ export async function createMarketplaceRecipientAccountLink(env, accountId, refr
       use_case: {
         type: "account_onboarding",
         account_onboarding: {
+          configurations,
           refresh_url: refreshUrl,
           return_url: returnUrl
         }
