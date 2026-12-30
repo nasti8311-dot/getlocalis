@@ -30,6 +30,8 @@ jobs:
         run: node --test tests/launch-hardening.test.js
       - name: Run affiliate accounting regression tests
         run: node --test tests/affiliate-accounting.test.js
+      - name: Run provider verification gate regression tests
+        run: node --test tests/provider-verification-gate.test.js
       - name: Run privacy and consent regression tests
         run: node --test tests/privacy-consent.test.js
       - name: Validate Wrangler configuration and worker bundle
