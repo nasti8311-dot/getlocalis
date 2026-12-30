@@ -41,6 +41,13 @@ test("booking cancellation is race-protected and idempotent", () => {
   assert.match(source, /status\s*=\s*['"]confirmed['"]/);
 });
 
+test("payment finalization replay cannot revive a cancelled or refunded booking", () => {
+  const source = read("worker-entry.js");
+  assert.match(source, /ON CONFLICT\(payment_intent_id\) DO UPDATE SET[\s\S]*?WHERE bookings\.status NOT IN \('cancelled','canceled','cancellation_processing','refunded'\)/);
+  assert.match(source, /COALESCE\(bookings\.payment_status,''\) <> 'refunded'/);
+  assert.match(source, /payment finalization replay ignored for terminal booking/);
+});
+
 test("runtime schema evolution is not used by launch paths", () => {
   for (const path of [
     "stripe-webhook.js",
