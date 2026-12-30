@@ -93,9 +93,9 @@ jobs:
               for (const hash of session.buckets[i]) {
                 const file = byHash.get(hash);
                 if (!file) throw new Error("Unknown asset hash " + hash);
-                form.append(hash, new Blob([file.bytes], { type: "application/octet-stream" }));
+                form.append(hash, new Blob([file.bytes.toString("base64")], { type: "application/octet-stream" }));
               }
-              const response = await fetch(base + "/workers/assets/upload?base64=false", {
+              const response = await fetch(base + "/workers/assets/upload?base64=true", {
                 method: "POST", headers: { Authorization: "Bearer " + session.jwt }, body: form
               });
               const data = await response.json();
