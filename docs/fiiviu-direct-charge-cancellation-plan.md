@@ -55,6 +55,19 @@ References:
 - Live checkout and affiliate transfers are guarded by explicit live-mode safety switches.
 - Regression tests cover allocation, onboarding readiness, cutoff/DST, refunds, webhook context, disputes and dashboard/cancellation behavior.
 
+## Stripe-managed risk and embedded provider components
+
+The provider Merchant configuration uses:
+- `fees_collector: application`: FiiViu bears Stripe processing fees through the platform application-fee balance.
+- `losses_collector: stripe`: Stripe manages negative-balance risk and connected-account remediation.
+- `dashboard: none`: providers use the FiiViu dashboard, with Stripe Connect embedded components for Stripe account tasks.
+
+Stripe requires the platform to expose the embedded Account Onboarding, Account Management and Notification Banner components when Stripe manages connected-account negative balances. The provider dashboard now mounts these components through Connect.js and creates a short-lived `/v1/account_sessions` session server-side, bound to the authenticated provider's Merchant account. The AccountSession endpoint enables all three required components and refuses requests without an authenticated provider, a registered Merchant account, a matching Stripe mode and a matching publishable key.
+
+Runtime configuration requirement: set `STRIPE_PUBLISHABLE_KEY` in the Cloudflare Worker environment alongside the matching `STRIPE_SECRET_KEY` and `STRIPE_MODE`. Preview must use `pk_test_`; production would require `pk_live_` only after a separately approved release. The publishable key is public, but must match the secret-key mode. This repository change does not set or rotate Cloudflare secrets/configuration.
+
+The embedded-components implementation is covered by mocked AccountSession contract tests. It has not yet been verified in a browser or against an actual Stripe Sandbox Merchant. The browser-loaded Connect.js module is pinned to `@stripe/connect-js@3.3.38`.
+
 ## Preview database migration
 
 Migration `030_marketplace_direct_charges.sql` was applied successfully to the isolated Cloudflare D1 preview database only:
@@ -82,9 +95,9 @@ Automated checks and successful preview deployment do not prove that Stripe Sand
 
 ## Remaining launch blockers
 
-1. Create a real test Accounts v2 Merchant account for a consenting test provider. Stripe's connected API tool currently does not expose POST /v2/core/accounts; its API search returns only Accounts v1 for connected-account listing. Do not substitute Accounts v1 or invent provider identity/contact details.
+1. Create a synthetic Accounts v2 Merchant in Stripe Sandbox using Stripe's documented test data and a reserved test-only provider fixture. No real provider or real identity is required; do not use fabricated real-world personal data or production accounts. The connected Stripe API tool does not expose POST /v2/core/accounts, so the isolated Worker/test harness must perform the Sandbox request.
 2. Run full Sandbox tests: Merchant onboarding and active capability, provider-context checkout, payment/webhook finalization, 80/20 and 80/15/5 allocations, affiliate transfer after completion, full refund with application-fee reversal, affiliate transfer reversal, pending/failed refund handling, retries and disputes.
-3. Verify Stripe processing-fee debits and the selected negative-balance/loss responsibility in Sandbox.
+3. Verify Stripe processing-fee debits, Stripe-managed negative-balance handling, and the required embedded onboarding/account-management/notification-banner components in Sandbox and a browser. Configure the matching `STRIPE_PUBLISHABLE_KEY` in the preview Worker before browser validation.
 4. Verify the actual remote EmailJS template contains and uses `mail_payment_summary` and `mail_cancel_policy`; repository markup alone does not update the remote template.
 5. Owner must decide late-cancellation and no-show treatment and approve the manual-review workflow.
 6. Qualified counsel/accountant in the actual company jurisdiction must review provider-as-seller terms, customer disclosures, invoices/receipts, VAT/tax, consumer rights, disputes and risk allocation. Romanian review is required if the entity or operations are Romanian.
