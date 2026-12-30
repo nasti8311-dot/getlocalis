@@ -52,15 +52,17 @@ References:
 
 ## Implementation currently on PR #314
 
-- Marketplace checkout resolves a provider Merchant account, requires active `card_payments`, calculates 80/20 or 80/15/5 server-side, and creates the PaymentIntent in provider-account context with `application_fee_amount`.
-- Booking finalization and webhooks retrieve/validate PaymentIntents in the connected-account context and persist a separate Direct Charge ledger row.
-- Affiliate transfers are idempotent and held until provider-confirmed completion; disputes block completion and affiliate settlement.
-- Customer cancellation through the inclusive cutoff issues a provider-context full refund and reverses the application fee. Refund status is distinguished as succeeded, pending, failed or reconciliation-required.
-- Cancellation cutoff is stored as UTC, derived from the Bucharest-local date/time.
-- Provider Merchant onboarding/status routes and dashboard controls are present. Legacy Recipient records are not overwritten.
-- Customer/provider/affiliate pages, booking confirmation, cancellation UI, email markup and German/English/Romanian legal copy have been updated for the new model.
-- Live checkout and affiliate transfers are guarded by explicit live-mode safety switches.
-- Regression tests cover allocation, onboarding readiness, cutoff/DST, refunds, webhook context, disputes and dashboard/cancellation behavior.
+- Marketplace checkout resolves a provider dual-config Accounts v2 account, requires Merchant card payments plus Recipient transfers/payouts to be active, calculates 80/20 or 80/15/5 server-side, and creates the full-value PaymentIntent on the platform with provider on_behalf_of and transfer_group.
+- PaymentIntent metadata is validated against on_behalf_of and transfer_group during booking finalization and webhook allocation.
+- The successful-payment webhook creates a held marketplace allocation. No provider or affiliate transfer is created at checkout.
+- Provider completion is authenticated and rejected until after the scheduled Bucharest-local experience start. It records completion in the allocation ledger; only completed, dispute-clear allocations are selected by the monthly provider/affiliate transfer process.
+- Monthly transfers use the gross provider and affiliate shares, less only any reconciled refunds. Stripe processing fees remain FiiViu's expense and are not deducted from those shares.
+- Full-value cancellation refunds the platform PaymentIntent within the inclusive 24-hour window. Disputes hold unsettled allocations; transfer reversals and failed transfer recovery use explicit reconciliation paths.
+- Historical payment models remain supported without rewriting old booking terms. Previous Direct Charge functions and ledger tables remain compatibility-only and are not called by the new marketplace checkout.
+- Customer/provider/affiliate pages, booking confirmation, cancellation UI, email markup and German/English/Romanian legal copy continue to identify full online payment and no on-site balance.
+- Live checkout and live transfer execution remain behind explicit safety switches.
+
+Validation still outstanding: actual Stripe Sandbox onboarding/checkout/refund/transfer tests, browser-level preview smoke test, remote EmailJS template verification, Stripe platform/country/capability confirmation and qualified Romanian/EU legal/accounting review. Mocked contract tests do not replace these gates.
 
 ## Stripe-managed risk and embedded provider components
 
