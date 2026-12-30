@@ -222,16 +222,13 @@ This section records the strongest conclusion available from the current product
 
 ### 13.1 Recommended structure: FiiViu customer-paid platform service fee (Model A)
 
-On the facts currently visible in the code and customer AGB:
-- FiiViu itself receives only 20% through a Stripe PaymentIntent on its own Stripe platform account.
-- The provider receives the remaining 80% directly from the customer at the venue; FiiViu neither receives nor transfers that money.
-- The customer-facing AGB already says the 20% is paid to FiiViu and the 80% to the provider.
-- Provider terms say the 20% is FiiViu's full intermediation commission and expressly say the provider owes no additional separate commission.
+The current branch and provider contract v1.3 now express the intended commercial structure consistently:
+- FiiViu receives 20% of the displayed total through a Stripe PaymentIntent on its own platform account as consideration for FiiViu's own platform/intermediation service.
+- The customer pays the remaining 80% of the displayed total directly to the provider at the venue. FiiViu neither receives, holds nor transfers that amount.
+- The customer terms, provider terms, cancellation policy and provider contract v1.3 state that the 20% is the customer's fee for FiiViu's own service, not an advance/deposit collected for the provider and not provider money.
+- The provider has no separate 20% payment obligation to FiiViu. The 20% is included in, not added on top of, the displayed total.
 
-The most internally consistent legal construction is therefore a **customer-funded FiiViu platform/intermediation service fee**, calculated as 20% of the displayed total, with the remaining 80% being the provider's directly payable experience price. This is not a provider deposit and not money held by FiiViu for onward payment to the provider. The 20% must not be described as an advance on the provider's price or as provider money.
-
-This construction is not yet perfectly expressed in the current documents: calling it a provider “commission” while the customer is the payer creates avoidable ambiguity. The customer terms, provider terms, cancellation page, checkout, receipt and invoice must all say the same thing: the customer pays FiiViu for the platform/intermediation service; the customer separately owes the provider the 80% experience price. The 20% is part of, not added on top of, the displayed total. The provider has no additional 20% debt to FiiViu.
-
+This is the most internally consistent construction for the current technical flow. The provider-facing phrase “commission” has been removed from the operative v1.3 payment explanation; historical v1.2 acceptance records remain unchanged and retain their original contract wording. Before launch, the same allocation must also be reflected in the actual receipt/invoice templates, checkout display and accounting entries, not only in the legal documents.
 ### 13.2 Payment-services conclusion
 
 Law 209/2019 Article 4(1)(b) excludes a commercial-agent payment arrangement only where the agent is authorised to act solely for the payer or solely for the payee. FiiViu should not rely on that exclusion for a dual-sided marketplace arrangement.
