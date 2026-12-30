@@ -178,6 +178,12 @@ export function resolveMarketplaceDisputeStatus(dispute,existingStatus="none"){
   return stripeStatus==="won"||stripeStatus==="lost"?stripeStatus:"open";
 }
 
+export function resolveMarketplaceDisputePayoutStatus({disputeStatus,completionStatus,refundAmountCents=0,grossAmountCents=0,hasTransferredItems=false}){
+  if(disputeStatus==="lost"&&hasTransferredItems)return "reconciliation_required";
+  if(disputeStatus==="won")return completionStatus==="completed"&&Number(refundAmountCents)<Number(grossAmountCents)?"eligible":"held";
+  return "held";
+}
+
 async function recordMarketplaceDisputeEvent(env,event){
   if(!env.DB)return;
   const dispute=event.data?.object||{};
@@ -206,12 +212,17 @@ async function recordMarketplaceDisputeEvent(env,event){
         .bind(paymentIntentId).run();
     }
   }
-  const allocations=await env.DB.prepare("SELECT id,booking_id,completion_status,refund_amount_cents,gross_amount_cents,dispute_status FROM marketplace_payment_allocations WHERE payment_intent_id=? OR charge_id=?").bind(paymentIntentId||"",chargeId||"").all();
+  const allocations=await env.DB.prepare(`SELECT id,booking_id,completion_status,refund_amount_cents,gross_amount_cents,dispute_status,
+    EXISTS(SELECT 1 FROM marketplace_payout_items mpi WHERE mpi.allocation_id=marketplace_payment_allocations.id
+      AND mpi.transfer_id IS NOT NULL AND mpi.status IN ('transferred','reversed')) AS has_transferred_items
+    FROM marketplace_payment_allocations WHERE payment_intent_id=? OR charge_id=?`).bind(paymentIntentId||"",chargeId||"").all();
   for(const allocation of allocations.results||[]){
     const status=resolveMarketplaceDisputeStatus(dispute,allocation.dispute_status);
-    const payoutStatus=status==="won"
-      ? (allocation.completion_status==="completed"&&Number(allocation.refund_amount_cents||0)<Number(allocation.gross_amount_cents||0)?"eligible":"held")
-      : "held";
+    const payoutStatus=resolveMarketplaceDisputePayoutStatus({
+      disputeStatus:status,completionStatus:allocation.completion_status,
+      refundAmountCents:allocation.refund_amount_cents,grossAmountCents:allocation.gross_amount_cents,
+      hasTransferredItems:Number(allocation.has_transferred_items)===1
+    });
     await env.DB.prepare("UPDATE marketplace_payment_allocations SET dispute_status=?,payout_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .bind(status,payoutStatus,allocation.id).run();
     if(status==="open"){
