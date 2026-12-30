@@ -1932,7 +1932,9 @@ export async function finalizePaidBooking(
             bookings.cancellation_token,
             excluded.cancellation_token
           ),
-          updated_at=CURRENT_TIMESTAMP`
+          updated_at=CURRENT_TIMESTAMP
+        WHERE bookings.status NOT IN ('cancelled','canceled','cancellation_processing','refunded')
+          AND COALESCE(bookings.payment_status,'') <> 'refunded'`
       )
       .bind(
         bookingId,
@@ -1988,6 +1990,25 @@ export async function finalizePaidBooking(
       )
       .bind(paymentIntent.id)
       .first();
+
+    if (!booking) {
+      throw new Error("Paid booking could not be loaded after finalization.");
+    }
+
+    // Stripe may redeliver payment_intent.succeeded after a refund/cancellation.
+    // The guarded upsert above preserves terminal states; stop here so a replay
+    // cannot send a fresh confirmation or recreate proof/access credentials.
+    if (
+      ["cancelled", "canceled", "cancellation_processing", "refunded"].includes(String(booking.status || "")) ||
+      String(booking.payment_status || "") === "refunded"
+    ) {
+      console.warn("FiiViu payment finalization replay ignored for terminal booking", {
+        bookingId: booking.booking_id,
+        status: booking.status,
+        paymentStatus: booking.payment_status
+      });
+      return;
+    }
 
     if (booking && !String(booking.booking_access_token || "").trim()) {
       const bookingAccessToken = providerRandomHex(32);
