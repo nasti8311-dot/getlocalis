@@ -277,3 +277,59 @@ The repository source confirms:
 - Law 88/2026, official ANAF-hosted text, amending RO e-Factura from 1 June 2026: https://static.anaf.ro/static/10/Anaf/legislatie/L_88_2026.pdf
 - Law 265/2022, Article 41, ONRC registration before economic activity: https://www.onrc.ro/documente/Legea%20nr.%20265_2022.pdf
 
+
+
+## 14. Actual processor, contract and cookie-behaviour audit (30 December 2026)
+
+### 14.1 Verification performed
+
+This follow-up compared the current branch source with the deployed Cloudflare Worker configuration. The Cloudflare API was used only to inspect the Worker architecture, binding names and secret names; no secret values were read. The deployed Worker has Cloudflare D1, R2 and Email Sending bindings. Its secret-name list includes `RESEND_API_KEY` and `STRIPE_SECRET_KEY`, but does not include `EMAILJS_PRIVATE_KEY`. The application source uses Resend for booking/cancellation emails and Cloudflare Email Sending for certain partner/account messages. This verifies configuration and code paths, not successful delivery or the identity of the contracting party.
+
+### 14.2 Processor and contract register
+
+| Provider / service | Actual use found in code or deployment | Public contract/DPA review | Account-specific status |
+|---|---|---|---|
+| Cloudflare Workers, D1, R2 and Email Sending | Live Worker serves `fiiviu.ro/*`; D1 stores booking/account data; R2 stores provider images; the Email Sending binding is used for certain partner/account emails. | Cloudflare DPA v6.4 is effective 3 April 2026. It applies when Cloudflare processes personal data as processor/subprocessor, includes EU SCC transfer terms, and provides a 30-day advance notice process for new/replacement subprocessors. | The API confirms deployed bindings, not the signed/accepted Main Agreement or DPA Effective Date. The DPA says it becomes effective when signed or otherwise agreed. Obtain the actual account document/acceptance record and verify the named Customer. |
+| Resend | `RESEND_API_KEY` is present in the deployed Worker. Resend is the primary booking, cancellation and notification email route. Payloads can include recipient email, name, booking ID, experience, date/time, booking details and cancellation link/token. | Resend DPA was reviewed. Resend states its DPA is pre-signed and in force for every account once the customer signs up; the signed copy is available under account Documents. Resend states primary processing and storage of customer data, including message content and delivery logs, are in the United States; it identifies EU SCCs and the EU-U.S. Data Privacy Framework. The DPA authorizes listed subprocessors and requires 14 days' notice of additions/replacements. | The API confirms a key exists, but does not expose the signed DPA, account legal name, plan or retention settings. Resend states 30-day email/log retention on Free, Pro and Scale plans while the account is active; confirm the actual plan and settings in the dashboard. Download and archive the signed DPA. |
+| Stripe | Stripe is integrated for the online booking payment. The previously verified Stripe account was Sandbox/test mode; no live payment was performed. | Stripe DPA last updated 28 September 2026 is incorporated by reference into the Stripe customer agreement. It distinguishes Stripe's processor and independent-controller roles and allows global transfers, including to the US, subject to its transfer mechanisms and subprocessor terms. | The public DPA is not proof of the specific Stripe account's contracting entity, current agreement or account-holder identity. Verify the account agreement and the named contracting party before live mode. |
+| Cloudflare Email Sending | The deployed `EMAIL` binding is used by partner/account email paths in the Worker. | Covered by Cloudflare's applicable service agreement/DPA to the extent it processes personal data as processor. | The binding is verified. The account's executed DPA and service-specific terms were not accessible through the API. |
+| EmailJS | A dormant fallback remains in source, but no `EMAILJS_PRIVATE_KEY` secret is bound to the deployed Worker; the active code therefore cannot use that fallback. | EmailJS's public DPA says it becomes part of the service contract only when incorporated into the Principal Agreement or an executed amendment. | Not verified as an active processor. Do not configure the private key or activate this fallback until its DPA is incorporated and the account's contracting party is verified. |
+| Google Translate / MyMemory / Argos / LibreTranslate | The previous Worker implementation sent provider offer titles, descriptions, meeting-point names and instructions to public translation endpoints. | The code used the public Google Translate web endpoint, MyMemory and public LibreTranslate/Argos mirrors, not a verified contracted Cloud Translation API. No Article 28 DPA was verified for those public endpoints. MyMemory's public terms state submitted translation segments may be stored long-term and used/shared for translation-memory and service-improvement purposes. | **Corrected in this branch:** all remote translation endpoint calls have been removed. Only local, hard-coded translations remain. Unrecognised offer text must be translated manually until a properly contracted service is selected. |
+| Browser-delivered assets | Tailwind Play CDN is loaded on several pages; the homepage additionally loads Font Awesome from cdnjs and Flatpickr from jsDelivr/npmcdn; some images load from Unsplash and Flickr. | These are public CDN/content requests, not covered by the Cloudflare/Resend/Stripe DPAs merely because those providers also appear elsewhere in the stack. Their own privacy terms and any onward CDN providers apply. | Requests are visible in source and occur before a user makes a consent choice. No account-level DPA or runtime cookie behaviour was established for these asset providers. Prefer self-hosting/version-pinning to reduce third-party exposure. |
+
+Public contract references reviewed:
+- Cloudflare DPA v6.4: https://www.cloudflare.com/cloudflare-customer-dpa/
+- Stripe DPA (updated 28 September 2026): https://stripe.com/legal/dpa
+- Resend DPA: https://resend.com/legal/dpa/
+- Resend GDPR / signed DPA and US storage FAQ: https://resend.com/security/gdpr
+- EmailJS DPA: https://www.emailjs.com/legal/data-protection-agreement/
+- MyMemory terms: https://mymemory.translated.net/terms-and-conditions
+
+### 14.3 Consent and browser-storage findings
+
+- The consent manager stores `fiiviu_consent_v1` in localStorage for up to 180 days. Necessary is always true; statistics and marketing default to false.
+- No FiiViu analytics or marketing tracker is currently integrated. The statistics/marketing controls store choices but do not currently activate a tracker.
+- The consent manager exposes a `loadScript` helper, but the reviewed pages do not use it to gate the static external assets.
+- Tailwind, cdnjs, jsDelivr/npmcdn and remote image requests are initiated by the page independently of the consent choice. These requests may disclose IP address, User-Agent, referrer and requested-resource information to the relevant provider/CDN. Such network disclosure is not automatically a cookie, but it is personal-data processing that must be transparently described and have a lawful basis.
+- Stripe.js is dynamically loaded only after the user starts the booking/payment flow; this is materially better than loading it on every page view.
+- The source review did not establish whether every external asset provider sets cookies or other browser storage at runtime. A browser/network test with a clean profile is still required for first visit, reject-all, accept-all, settings changes and payment initiation. Do not describe the current consent manager as blocking all third-party requests.
+
+### 14.4 Corrective changes made in this branch
+
+1. Disabled the public translation API calls (Google Translate web endpoint, MyMemory, Argos and LibreTranslate). Provider-entered offer text is no longer sent to those uncontracted public endpoints. Only known local phrase translations remain; new/unknown copy requires manual translation until a contracted provider is approved.
+2. Updated the DE/EN/RO privacy notice to identify the actual Cloudflare services (Workers, D1, R2 and Email Sending), Resend as the primary transactional email provider, Stripe's dual processing/controller roles, the current inactive EmailJS fallback, actual external browser resources and the relevant international-transfer disclosures.
+3. Updated the DE/EN/RO cookie policy to remove the inaccurate Pexels reference, identify Unsplash/Flickr and the actual CDN assets, and disclose that these technical requests currently occur before and independently of the consent-banner choice.
+4. Updated the consent banner text in all three languages to disclose that external technical resources may load regardless of the user's optional tracking choice.
+5. Added regression tests for the processor disclosures, actual external resources and removal of public translation API endpoints.
+
+### 14.5 Remaining launch requirements
+
+**P0 – executed agreements and contracting party:** Download and retain the actual signed Resend DPA from its account Documents page; verify the Cloudflare DPA Effective Date and Main Agreement; verify the Stripe customer agreement and DPA. For each, confirm the contracting party is the registered FiiViu operator once it exists, not an unrelated individual or another entity. The connected APIs do not expose those executed documents or prove the signatory's authority.
+
+**P0 – external browser assets:** Prefer self-hosting Tailwind, Font Awesome, Flatpickr and the images used by the site. If any remain external, document each recipient, controller/processor role, lawful basis, international transfer route and retention information. The current cookie banner is not a technical blocker for these assets.
+
+**P0 – runtime verification:** Perform a real browser network/storage audit with a clean profile in the EEA before launch. Capture requests, cookies, localStorage/sessionStorage and other browser storage before and after reject-all, accept-all, settings changes and payment initiation. The present result is a source/configuration review, not a completed runtime scan.
+
+**P1 – email minimisation and retention:** Confirm Resend's actual plan/retention settings and review notification templates for unnecessary personal data. Avoid sending reusable credentials in email; prefer one-time setup links. Document retention/deletion for message content, logs, cancellation tokens and provider images.
+
+**Conclusion:** The public DPAs provide a plausible contractual framework for Cloudflare, Resend and Stripe, but the executed account documents and named customer have not been verified. EmailJS is not active. Uncontracted translation endpoints have been removed from this branch. The current consent banner does not block the site's external technical assets; the updated notices disclose this, but self-hosting and a browser-level audit remain necessary before launch.
