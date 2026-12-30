@@ -265,6 +265,7 @@ test("cancellation policy enforces the 24-hour boundary", () => {
   assert.equal(getCancellationState({ booking_date: "2030-06-15", booking_time: "14:30" }).allowed, true);
   assert.equal(getCancellationState({ booking_date: "2020-06-15", booking_time: "14:30" }).allowed, false);
   assert.equal(getCancellationState({ booking_date: "not-a-date", booking_time: "14:30" }).allowed, false);
+  assert.equal(getCancellationState({ booking_date: "not-a-date", booking_time: "14:30" }).canCancel, false);
 });
 
 
