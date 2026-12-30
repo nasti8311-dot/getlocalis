@@ -487,7 +487,7 @@ async function translateOfferText(text, target, signal) {
   const source = String(text || "").trim();
   if (!source) return "";
   const common = {
-    "ro": {
+    ro: {
       "Vor dem Haus": "În fața casei",
       "Vor dem Cafe": "În fața cafenelei",
       "Bitte an wetterfeste Kleidung denken": "Vă rugăm să purtați îmbrăcăminte adecvată vremii",
@@ -505,7 +505,7 @@ async function translateOfferText(text, target, signal) {
       "Bitte Spaß Und gute Laune mitbringen...": "Vă rugăm să aduceți voie bună și să vă distrați...",
       "ca. 2 Stunden": "aproximativ 2 ore"
     },
-    "en": {
+    en: {
       "Vor dem Haus": "In front of the house",
       "Vor dem Cafe": "In front of the cafe",
       "Bitte an wetterfeste Kleidung denken": "Please remember to wear weather-appropriate clothing",
@@ -526,8 +526,8 @@ async function translateOfferText(text, target, signal) {
   };
   if (common[target]?.[source]) return common[target][source];
 
-  // Known catalog phrases are kept explicit so an external provider cannot
-  // return a stale/wrong language for these offers.
+  // Exact catalogue translations are local. Do not send provider-entered
+  // descriptions, meeting points or instructions to public translation APIs.
   const exact = {
     "Bitte teile uns in den Mitteilungen bei der Buchung mit, wann zwischen 16 - 21 Uhr du gerne dein Secret Menü hattest.": {
       en: "Please let us know in the booking notes what time between 4 PM and 9 PM you would like your Secret Menu.",
@@ -537,7 +537,6 @@ async function translateOfferText(text, target, signal) {
       de: "Bitte teile uns in den Buchungsmitteilungen mit, wann du zwischen 16 und 21 Uhr dein Secret Menü möchtest. Ein wechselndes Überraschungsmenü wird direkt aus der Küche serviert. Der genaue Ort wird nach der Buchung mitgeteilt.",
       ro: "Vă rugăm să ne spuneți în notele rezervării la ce oră, între 16:00 și 21:00, doriți să aveți meniul Secret Menu. Un meniu surpriză schimbător este servit direct din bucătărie. Locația exactă va fi comunicată după rezervare."
     },
-
     "Fusion & Street Food – „Vertraute Aromen. Unerwartete Kombinationen.“": {
       en: "Fusion & Street Food – “Familiar flavors. Unexpected combinations.”",
       ro: "Fusion & Street Food – „Arome familiare. Combinații neașteptate.”"
@@ -547,59 +546,7 @@ async function translateOfferText(text, target, signal) {
       ro: "Ce se întâmplă când preparatele clasice românești întâlnesc bucătăria internațională de street food? Aici începe Secret Menu. Combinații îndrăznețe, mici surprize și preparate pe care probabil nu le-ai încercat niciodată în această formă. Relaxat, creativ și perfect de împărțit."
     }
   };
-  if (exact[source]?.[target]) return exact[source][target];
-
-  const encoded = encodeURIComponent(source);
-
-  // Google Translate is the primary provider because it is reliable for the
-  // short DE/EN/RO catalog fields used by FiiViu. Keep the public mirrors as
-  // fallbacks so a temporary provider outage does not block saving an offer.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const googleUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + encodeURIComponent(target) + "&dt=t&dt=rm&q=" + encoded;
-      const response = await fetch(googleUrl, { signal, headers: { "Accept": "application/json" }, cf: { cacheTtl: 0, cacheEverything: false } });
-      if (response.ok) {
-        const data = await response.json();
-        const translated = Array.isArray(data?.[0])
-          ? data[0].map(part => Array.isArray(part) ? String(part[0] || "") : "").join("").trim()
-          : "";
-        if (translated && translated !== source) return translated;
-      }
-    } catch (_) {}
-  }
-
-  try {
-    const url = "https://api.mymemory.translated.net/get?q=" + encoded + "&langpair=auto|" + encodeURIComponent(target);
-    const response = await fetch(url, { signal, headers: { "Accept": "application/json" }, cf: { cacheTtl: 0, cacheEverything: false } });
-    if (response.ok) {
-      const data = await response.json();
-      const translated = String(data?.responseData?.translatedText || "").trim();
-      if (translated && translated !== source && !/^MYMEMORY/i.test(translated)) return translated;
-    }
-  } catch (_) {}
-
-  const mirrors = [
-    "https://translate.argosopentech.com/translate",
-    "https://libretranslate.de/translate"
-  ];
-  for (const endpoint of mirrors) {
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({ q: source, source: "auto", target, format: "text" }),
-        cf: { cacheTtl: 0, cacheEverything: false }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        const translated = String(data?.translatedText || "").trim();
-        if (translated && translated !== source) return translated;
-      }
-    } catch (_) {}
-  }
-
-  // Never silently store German as an "EN/RO translation".
-  return "";
+  return exact[source]?.[target] || "";
 }
 function translationFieldsNeedRefresh(source) {
   const fields = [
