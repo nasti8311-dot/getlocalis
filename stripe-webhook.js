@@ -421,8 +421,10 @@ async function createMarketplacePaymentAllocation(env,paymentIntent){
      !providerRef||!Number.isSafeInteger(gross)||gross<=0||
      !Number.isSafeInteger(providerCents)||!Number.isSafeInteger(partnerCents)||
      !Number.isSafeInteger(fiiviuCents)||providerCents+partnerCents+fiiviuCents!==gross||
-     !["eur","ron","usd","gbp"].includes(currency)){
-    throw new Error("Invalid Connect marketplace allocation metadata");
+     !["eur","ron","usd","gbp"].includes(currency)||
+     String(paymentIntent?.on_behalf_of||"")!==providerAccount||
+     String(paymentIntent?.transfer_group||"")!==bookingId){
+    throw new Error("Invalid Connect marketplace allocation or settlement-merchant context");
   }
 
 
