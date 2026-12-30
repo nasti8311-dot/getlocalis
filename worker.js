@@ -873,7 +873,8 @@ async function getPartnerStats(env,partnerRef){
   const ensureCurrency=currency=>{
     if(!totalsByCurrency[currency])totalsByCurrency[currency]={
       currency,revenueCents:0,commissionCents:0,availableCommissionCents:0,
-      pendingCommissionCents:0,paidCommissionCents:0,openCommissionCents:0
+      pendingCommissionCents:0,paidCommissionCents:0,openCommissionCents:0,
+      revenue:0,commission:0,availableCommission:0,pendingCommission:0,paidCommission:0,openCommission:0
     };
     return totalsByCurrency[currency];
   };
