@@ -444,7 +444,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
         booking_id:body.bookingId,provider_ref:body.providerRef,
         provider_connect_account_id:validProviderAccount,
         total_amount_cents:totalAmount,provider_due_cents:providerDueAmount,
-        fiiviu_fee_cents:fiiviuFeeAmount,application_fee_cents:body.applicationFeeCents,
+        fiiviu_fee_cents:fiiviuFeeAmount,
         partner_due_cents:partnerDueAmount,partner_ref:partnerRef,
         partner_connect_account_id:partnerConnectAccountId,
         experience_id:body.experienceId,offer_id:body.offerId,guests,
