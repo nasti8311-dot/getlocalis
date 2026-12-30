@@ -42,10 +42,10 @@ function makeDb({ allocations = [] } = {}) {
           calls.push({ kind: "first", query, args });
           if (query.startsWith("SELECT id FROM marketplace_payout_batches")) return batch;
           if (query.startsWith("SELECT stripe_account_id,onboarding_status,stripe_api_version FROM marketplace_provider_merchants")) {
-            return { stripe_account_id: "acct_provider123", onboarding_status: "verified", stripe_api_version: "v2" };
+            return { stripe_account_id: "acct_provider123", onboarding_status: "verified", payouts_enabled: 1, stripe_api_version: "v1" };
           }
           if (query.startsWith("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients")) {
-            return { stripe_account_id: "acct_affiliate123", payouts_enabled: 1, onboarding_status: "verified", stripe_api_version: "v2" };
+            return { stripe_account_id: "acct_affiliate123", payouts_enabled: 1, onboarding_status: "verified", stripe_api_version: "v1" };
           }
           if (query.startsWith("SELECT * FROM marketplace_payout_items")) {
             return [...items.values()].find(item => item.allocation_id === args[0] && item.recipient_kind === args[1]) || null;
