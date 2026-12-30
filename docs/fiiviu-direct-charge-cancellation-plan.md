@@ -1,6 +1,6 @@
 # FiiViu payment model — implementation and launch checklist
 
-Status: legacy implementation in draft PR; it does not meet the subsequently owner-confirmed post-experience settlement rule. See `docs/fiiviu-post-experience-settlement-requirement.md` for the controlling requirement and candidate architecture. Preview schema migrated; Stripe Sandbox end-to-end validation and legal review remain blockers.
+Status: held Separate Charges and Transfers implementation in draft PR #314; no merge or production deployment. The prior Direct Charge implementation is superseded for new bookings. Preview schema migrated; Stripe Sandbox end-to-end validation and legal review remain blockers.
 Branch: `feat/fiiviu-direct-charge-cancellation`
 PR: https://github.com/nasti8311-dot/getlocalis/pull/314
 Base PR: https://github.com/nasti8311-dot/getlocalis/pull/311
