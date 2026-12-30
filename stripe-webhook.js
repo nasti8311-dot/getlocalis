@@ -560,10 +560,25 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
     for(const recipient of recipients){
       const amount=recipient.gross-recipient.refund;
       const storedAccountId=recipient.account;
-      const verified=await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
+      let providerMerchant=null;
+      if(recipient.kind==="provider"){
+        providerMerchant=await env.DB.prepare("SELECT stripe_account_id,onboarding_status,stripe_api_version FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1").bind(recipient.ref).first().catch(()=>null);
+      }
+      const verified=providerMerchant || await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
       const accountId=String(verified?.stripe_account_id||"").trim();
       let recipientReady=Number(verified?.payouts_enabled)===1&&String(verified?.onboarding_status)==="verified";
-      if(String(verified?.stripe_api_version||"v1")==="v2"&&/^acct_[A-Za-z0-9]+$/.test(accountId)){
+      if(providerMerchant&&String(providerMerchant.stripe_api_version||"v2")==="v2"&&/^acct_[A-Za-z0-9]+$/.test(accountId)){
+        try{
+          const liveAccount=await retrieveMarketplaceMerchantAccount(env,accountId);
+          const liveStatus=marketplaceMerchantStatus(liveAccount);
+          recipientReady=liveStatus.cardPaymentsActive&&liveStatus.transfersActive&&liveStatus.payoutsActive&&liveStatus.status==="verified";
+          await env.DB.prepare("UPDATE marketplace_provider_merchants SET onboarding_status=?,card_payments_enabled=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider_ref=? AND stripe_account_id=?")
+            .bind(liveStatus.status,liveStatus.cardPaymentsActive?1:0,JSON.stringify(liveStatus.requirements||{}),recipient.ref,accountId).run();
+        }catch(error){
+          console.error("FiiViu provider Merchant/Recipient status refresh failed; payout held",recipient.ref,error);
+          recipientReady=false;
+        }
+      }else if(String(verified?.stripe_api_version||"v1")==="v2"&&/^acct_[A-Za-z0-9]+$/.test(accountId)){
         try{
           const liveAccount=await retrieveMarketplaceRecipientAccount(env,accountId);
           const liveStatus=marketplaceRecipientStatus(liveAccount);
