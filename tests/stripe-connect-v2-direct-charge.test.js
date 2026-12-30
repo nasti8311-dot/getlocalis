@@ -221,6 +221,7 @@ test("Direct-charge provider onboarding creates a Merchant account and assigns S
     assert.equal(result.id, "acct_direct_merchant");
     assert.equal(request.body.configuration.merchant.capabilities.card_payments.requested, true);
     assert.equal(request.body.configuration.recipient, undefined);
+    assert.equal(request.body.dashboard, "none");
     assert.equal(request.body.defaults.responsibilities.fees_collector, "application");
     assert.equal(request.body.defaults.responsibilities.losses_collector, "stripe");
     assert.equal(request.body.metadata.fiiviu_account_role, "direct_charge_merchant_v1");
