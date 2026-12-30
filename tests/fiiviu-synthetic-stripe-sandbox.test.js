@@ -38,7 +38,7 @@ test("synthetic Romanian provider requests dual Merchant/Recipient capability in
     assert.equal(body.configuration.merchant.capabilities.card_payments.requested, true);
     assert.equal(body.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
     assert.equal(body.defaults.responsibilities.fees_collector, "application");
-    assert.equal(body.defaults.responsibilities.losses_collector, "stripe");
+    assert.equal(body.defaults.responsibilities.losses_collector, "application");
     assert.equal(body.metadata.fiiviu_account_role, "sct_settlement_merchant_recipient_v2");
     assert.equal(body.metadata.fiiviu_provider_ref, "TEST_PROVIDER_ONLY");
     assert.equal(body.contact_email, "provider@example.invalid");
