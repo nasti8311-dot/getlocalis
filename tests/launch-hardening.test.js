@@ -649,7 +649,7 @@ test("legacy marketplace provider auth fallbacks are disabled", () => {
 
 test("marketplace catalog and checkout require an active provider", () => {
   const source = read("marketplace-entry.js");
-  assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
+  assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 AND verification_status='verified' LIMIT 1/);
   assert.ok(source.includes("WHERE e.status='published'"));
   assert.match(source, /FROM offers o INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1/);
   assert.match(source, /o\.active=1 AND \(o\.approval_status IS NULL OR o\.approval_status='approved'\)/);
@@ -821,7 +821,7 @@ test("marketplace checkout replaces client booking IDs with a server-generated I
 test("marketplace checkout requires a published experience and active provider", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /String\(experience\.status\)!=="published"/);
-  assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
+  assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 AND verification_status='verified' LIMIT 1/);
   assert.match(source, /Experience provider is not currently active/);
 });
 
@@ -926,7 +926,7 @@ test("all legacy admin auth comparisons trim configured and incoming credentials
 
 test("marketplace checkout revalidates that the experience provider is active", () => {
   const source = read("marketplace-entry.js");
-  assert.match(source, /SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=\? AND active=1 LIMIT 1/);
+  assert.match(source, /SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=\? AND active=1 AND verification_status='verified' LIMIT 1/);
   assert.match(source, /Experience provider is not currently active/);
   assert.match(source, /body\.providerName=String\(bodyProviderName\|\|experience\.provider_name\|\|""\)/);
 });
