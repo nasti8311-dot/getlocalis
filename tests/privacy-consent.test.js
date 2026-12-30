@@ -221,3 +221,19 @@ test("customer expressly requests immediate platform service and the acknowledge
   assert.match(privacy, /marcaj temporal generat de server/);
   assert.match(privacy, /serverseitigen Zeitstempel/);
 });
+
+
+test("customer checkout records express immediate platform-service consent before payment", () => {
+  const home = read("index.html");
+  const worker = read("worker-entry.js");
+  assert.match(home, /id="platform-service-acceptance"[^>]*required/);
+  assert.match(home, /platformServiceImmediatePerformanceRequested:\s*true/);
+  assert.match(home, /platformServiceWithdrawalAcknowledged:\s*true/);
+  assert.match(home, /platformServiceConsentAt:\s*new Date\(\)\.toISOString\(\)/);
+  assert.match(home, /customerTermsVersion:\s*"2026-12-30"/);
+  assert.match(worker, /data\.platformServiceImmediatePerformanceRequested!==true/);
+  assert.match(worker, /data\.platformServiceWithdrawalAcknowledged!==true/);
+  assert.match(worker, /metadata\[platform_service_start_requested\]/);
+  assert.match(worker, /metadata\[platform_service_withdrawal_acknowledged\]/);
+  assert.match(worker, /metadata\[platform_service_consent_at\]/);
+});
