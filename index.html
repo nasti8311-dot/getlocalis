@@ -4022,7 +4022,10 @@ async function createPaymentIntent({
     meetingInstructions,
     arrivalMinutesBefore,
     meetingLatitude,
-    meetingLongitude
+    meetingLongitude,
+    customerTermsVersion,
+    platformServiceImmediatePerformanceRequested,
+    platformServiceWithdrawalAcknowledged
 }) {
 
     const partnerRef =
@@ -4065,7 +4068,11 @@ const response =
                 arrivalMinutesBefore: arrivalMinutesBefore ?? null,
                 meetingLatitude: meetingLatitude || "",
                 meetingLongitude: meetingLongitude || "",
-                partnerRef: partnerRef
+                partnerRef: partnerRef,
+                customerTermsAccepted: true,
+                customerTermsVersion: String(customerTermsVersion || ""),
+                platformServiceImmediatePerformanceRequested: platformServiceImmediatePerformanceRequested === true,
+                platformServiceWithdrawalAcknowledged: platformServiceWithdrawalAcknowledged === true
             })
         });
 
@@ -4177,6 +4184,13 @@ async function processBooking(event) {
         return;
     }
 
+    const platformServiceAcceptance = document.getElementById("platform-service-acceptance");
+    if (!platformServiceAcceptance || !platformServiceAcceptance.checked) {
+        cardErrors.textContent = translations[currentLang].platform_service_required || "Please expressly request immediate performance of FiiViu's platform service.";
+        submitButton.disabled = false;
+        return;
+    }
+
     const tourName =
         document.getElementById("selected-tour-display").value;
 
@@ -4233,7 +4247,10 @@ async function processBooking(event) {
                 meetingInstructions: String(item.meetingInstructions?.[currentLang] || item.meetingInstructions || item.meetingPoint?.instructions || "").trim(),
                 arrivalMinutesBefore: item.arrivalMinutesBefore ?? item.meetingPoint?.arrivalMinutesBefore ?? null,
                 meetingLatitude: String(item.meetingPoint?.latitude || "").trim(),
-                meetingLongitude: String(item.meetingPoint?.longitude || "").trim()
+                meetingLongitude: String(item.meetingPoint?.longitude || "").trim(),
+                customerTermsVersion: "2026-12-30",
+                platformServiceImmediatePerformanceRequested: true,
+                platformServiceWithdrawalAcknowledged: true
             });
 
 
