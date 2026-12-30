@@ -253,9 +253,9 @@ test("Provider onboarding creates dual Merchant/Recipient capability for held SC
     assert.equal(result.id, "acct_direct_merchant");
     assert.equal(request.body.configuration.merchant.capabilities.card_payments.requested, true);
     assert.equal(request.body.configuration.recipient.capabilities.stripe_balance.stripe_transfers.requested, true);
-    assert.equal(request.body.dashboard, "none");
+    assert.equal(request.body.dashboard, "express");
     assert.equal(request.body.defaults.responsibilities.fees_collector, "application");
-    assert.equal(request.body.defaults.responsibilities.losses_collector, "stripe");
+    assert.equal(request.body.defaults.responsibilities.losses_collector, "application");
     assert.equal(request.body.metadata.fiiviu_account_role, "sct_settlement_merchant_recipient_v2");
     assert.equal(request.options.headers["Idempotency-Key"], "fiiviu-connect-v2-provider-held-sct-v2-provider-direct-1");
   } finally {
