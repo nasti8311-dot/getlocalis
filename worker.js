@@ -940,7 +940,7 @@ async function getPartnerStats(env,partnerRef){
   if(!env.STRIPE_SECRET_KEY)throw new Error("Stripe secret not configured");
   if(env.DB)await ensurePartnerTrackingTable(env);
   const payments=await searchPartnerPayments(env,partnerRef);
-  const successful=payments.filter(payment=>payment.status==="succeeded"&&String(payment.metadata?.payment_model||"")!=="connect_separate_charges_transfers_v1");
+  const successful=payments.filter(payment=>payment.status==="succeeded"&&!["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(String(payment.metadata?.payment_model||"")));
   const holdDays=getPartnerHoldDays(env);
   const cutoff=Math.floor(Date.now()/1000)-(holdDays*86400);
   let revenueCents=0,commissionCents=0,availableCommissionCents=0,pendingCommissionCents=0;
