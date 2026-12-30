@@ -47,6 +47,9 @@ function makeDb({ allocations = [] } = {}) {
           if (query.startsWith("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients")) {
             return { stripe_account_id: "acct_affiliate123", payouts_enabled: 1, onboarding_status: "verified", stripe_api_version: "v1" };
           }
+          if (query.startsWith("SELECT * FROM marketplace_payout_items WHERE id=?")) {
+            return [...items.values()].find(item => item.id === args[0]) || null;
+          }
           if (query.startsWith("SELECT * FROM marketplace_payout_items")) {
             return [...items.values()].find(item => item.allocation_id === args[0] && item.recipient_kind === args[1]) || null;
           }
