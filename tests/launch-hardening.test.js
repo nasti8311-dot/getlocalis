@@ -272,6 +272,7 @@ test("affiliate commission and manual payouts are currency-separated", () => {
   const worker = read("worker.js");
   const partner = read("partner.html");
   const admin = read("admin.html");
+  const adminIndex = read("admin/index.html");
   const migration = read("migrations/030_partner_payout_currency.sql");
   const deploy = read(".github/workflows/deploy-production.yml");
   assert.match(worker, /GROUP BY currency/);
@@ -282,6 +283,8 @@ test("affiliate commission and manual payouts are currency-separated", () => {
   assert.match(partner, /formatCurrencyTotals\(data\.totalsByCurrency/);
   assert.match(admin, /id="payoutCurrency"/);
   assert.match(admin, /totalsByCurrency,'openCommission'/);
+  assert.match(adminIndex, /id="payoutCurrency"/);
+  assert.match(adminIndex, /totalsByCurrency,'openCommission'/);
   assert.match(deploy, /SELECT partner_ref,amount_cents,currency,payout_date,status FROM partner_payouts LIMIT 0/);
 });
 
