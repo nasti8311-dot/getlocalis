@@ -1,0 +1,164 @@
+name: Deploy isolated Worker preview
+
+on:
+  push:
+    branches:
+      - fix/20-80-finalization-terminal-bookings
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!tests/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fiiviu-isolated-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    name: Deploy only getlocalis-preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Build and validate Worker bundle
+        run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-preview-dry-run
+
+      - name: Upload preview static assets
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const crypto = require("node:crypto");
+          const root = process.cwd();
+          const ignored = fs.readFileSync(".assetsignore", "utf8").split(/\r?\n/).map(x => x.trim()).filter(x => x && !x.startsWith("#"));
+          const skip = rel => ignored.some(pattern => {
+            if (pattern.endsWith("/")) return rel.startsWith(pattern);
+            if (pattern.startsWith("*.")) return rel.endsWith(pattern.slice(1));
+            if (pattern.includes("*")) return false;
+            return rel === pattern || rel.startsWith(pattern + "/");
+          });
+          const files = [];
+          function walk(dir) {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name);
+              const rel = path.relative(root, full).split(path.sep).join("/");
+              if (skip(rel)) continue;
+              if (entry.isDirectory() && [".git", ".github", "node_modules", ".wrangler", "tests", "docs"].includes(entry.name)) continue;
+              if (entry.isDirectory()) walk(full);
+              else if (entry.isFile()) files.push({ rel, bytes: fs.readFileSync(full) });
+            }
+          }
+          walk(root);
+          if (!files.length) throw new Error("No static assets were found.");
+          const manifest = {};
+          const byHash = new Map();
+          for (const file of files) {
+            const ext = path.extname(file.rel).slice(1);
+            const hash = crypto.createHash("sha256").update(file.bytes.toString("base64") + ext).digest("hex").slice(0, 32);
+            manifest["/" + file.rel] = { hash, size: file.bytes.length };
+            byHash.set(hash, file);
+          }
+          const base = "https://api.cloudflare.com/client/v4/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID;
+          const auth = { Authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN };
+          async function api(url, options = {}) {
+            const response = await fetch(url, { ...options, headers: { ...auth, ...(options.headers || {}) } });
+            const data = await response.json();
+            if (!response.ok || data.success === false) throw new Error("Cloudflare asset API failed: " + JSON.stringify(data.errors || data));
+            return data.result || data;
+          }
+          (async () => {
+            const session = await api(base + "/workers/scripts/getlocalis-preview/assets-upload-session", {
+              method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ manifest })
+            });
+            if (!session.jwt || !Array.isArray(session.buckets)) throw new Error("Cloudflare did not return an asset upload session.");
+            let completionJwt = session.jwt;
+            for (let i = 0; i < session.buckets.length; i++) {
+              const form = new FormData();
+              for (const hash of session.buckets[i]) {
+                const file = byHash.get(hash);
+                if (!file) throw new Error("Unknown asset hash " + hash);
+                form.append(hash, new Blob([file.bytes], { type: "application/octet-stream" }));
+              }
+              const response = await fetch(base + "/workers/assets/upload?base64=false", {
+                method: "POST", headers: { Authorization: "Bearer " + session.jwt }, body: form
+              });
+              const data = await response.json();
+              if (!response.ok || data.success === false) throw new Error("Cloudflare asset batch failed: " + JSON.stringify(data));
+              if (data.result?.jwt) completionJwt = data.result.jwt;
+            }
+            if (session.buckets.length && completionJwt === session.jwt) throw new Error("Missing final asset completion token.");
+            fs.appendFileSync(process.env.GITHUB_ENV, "ASSET_COMPLETION_JWT=" + completionJwt + "\n");
+            console.log("Uploaded " + files.length + " preview asset(s) in " + session.buckets.length + " batch(es).");
+          })().catch(error => { console.error(error); process.exit(1); });
+          NODE
+
+      - name: Upload preview Worker with isolated resources
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "${ASSET_COMPLETION_JWT:-}" || { echo "Missing preview asset completion token."; exit 1; }
+          bundle_file="$(find .wrangler-preview-dry-run -maxdepth 1 -type f -name '*.js' ! -name '*.map' -print -quit)"
+          test -n "$bundle_file" || { echo "Preview Worker bundle not found."; exit 1; }
+          main_module="$(basename "$bundle_file")"
+          node - "$main_module" "$GITHUB_SHA" > /tmp/preview-metadata.json <<'NODE'
+          const fs = require("node:fs");
+          const [mainModule, sha] = process.argv.slice(2);
+          const metadata = {
+            main_module: mainModule,
+            compatibility_date: "2026-09-14",
+            assets: {
+              jwt: process.env.ASSET_COMPLETION_JWT,
+              config: { run_worker_first: true, not_found_handling: "single-page-application" }
+            },
+            keep_bindings: ["plain_text", "secret_text"],
+            annotations: { "workers/message": "Isolated preview " + sha },
+            bindings: [
+              { type: "assets", name: "ASSETS" },
+              { type: "d1", name: "DB", id: "52aa2de4-6587-4ad5-a598-b4d8a6a1d5f0" },
+              { type: "r2_bucket", name: "PROVIDER_IMAGES", bucket_name: "fiiviu-provider-images-preview" }
+            ]
+          };
+          fs.writeFileSync("/tmp/preview-metadata.json", JSON.stringify(metadata));
+          NODE
+          curl --silent --show-error --fail-with-body \
+            --request PUT \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            --form "metadata=@/tmp/preview-metadata.json;type=application/json" \
+            --form "$main_module=@$bundle_file;type=application/javascript+module" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/getlocalis-preview" \
+            --output /tmp/preview-upload-response.json
+          jq . /tmp/preview-upload-response.json
+
+      - name: Verify isolated preview API
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            status="$(curl --silent --show-error --max-time 20 -o /tmp/preview-offers.json -w '%{http_code}' https://getlocalis-preview.nasti8311.workers.dev/api/offers)"
+            if [ "$status" = "200" ]; then
+              node -e 'const d=require("/tmp/preview-offers.json"); if(!Array.isArray(d.offers)) throw new Error("Preview offers response is invalid"); console.log("Preview offers API healthy; offer count:", d.offers.length)'
+              exit 0
+            fi
+            echo "Preview offers API returned HTTP $status (attempt $attempt/5)."
+            sleep 5
+          done
+          exit 1
