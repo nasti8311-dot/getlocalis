@@ -151,3 +151,18 @@ test("cancellation and refund policy is multilingual and distinguishes provider 
   assert.match(policy, /furnizorul trebuie să ramburseze/i);
   assert.match(policy, /erstattet der Anbieter/i);
 });
+
+test("provider registration accepts and snapshots contract v1.3", () => {
+  const registration = read("anbieter-register.html");
+  const entry = read("worker-entry.js");
+  const terms = read("legal/termeni-furnizori.html");
+  assert.match(registration, /versiunea v1\.3 din 30\.12\.2026/);
+  assert.match(registration, /nu reprezintă un avans încasat în numele meu/);
+  assert.match(entry, /const contractVersion="v1\.3"/);
+  assert.match(entry, /buildProviderContractSnapshotV13\(/);
+  assert.match(entry, /if \(version === "v1\.3"\)/);
+  assert.match(entry, /19\. Cooperare fiscala si raportarea platformei \(DAC7\)/);
+  assert.match(entry, /20\. Versiunea contractului: v1\.3/);
+  assert.match(terms, /Contract version and electronic acceptance/);
+  assert.match(terms, /Versiunea contractului și acceptarea electronică/);
+});
