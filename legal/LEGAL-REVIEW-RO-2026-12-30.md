@@ -401,3 +401,8 @@ This is a deliberate launch safeguard because the operator is not yet incorporat
 ### 15.2 Digital Services Act notice-and-action channel
 
 The DE/EN/RO customer terms now include a free notice channel for potentially illegal content at info@fiiviu.ro. The notice requirements ask for the exact URL/location, reasons, notifier name and contact email, and a statement of accuracy to the notifier's best knowledge. The terms state that sufficiently precise notices are reviewed diligently, objectively and in a timely manner, with acknowledgement and decision/reasons where required by law. A regression test covers all three language variants. This is a drafted operational process; FiiViu must monitor the mailbox and actually follow the process once the platform accepts user/provider content.
+
+
+### 15.3 Provider-facing payment terminology corrected
+
+A final cross-check of actual provider-facing screens and media found stale wording that still called the 20% customer payment an “advance/deposit” and described it as a provider commission. The provider registration page now states that the customer pays FiiViu 20% for FiiViu's own platform/intermediation service, that this is not an advance collected on the provider's behalf, and that the provider owes no separate commission. The provider dashboard table, booking details, cancellation confirmation and payment summary now call it the FiiViu platform fee. The German payment-proof page now uses “Plattformgebühr” rather than “Anzahlung”. The outdated provider flyer image, which repeated “20% avans online = comision FiiViu”, was removed from the live registration page and replaced with accurate text. Regression coverage was added to prevent this terminology from returning.
