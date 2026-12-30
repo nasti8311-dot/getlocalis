@@ -97,3 +97,20 @@ test("affiliate application requires and records explicit agreement acceptance",
   assert.match(privacy, /browser user-agent/);
   assert.match(privacy, /identificatorul browserului/);
 });
+
+
+test("privacy disclosures match deployed processors and external resources", () => {
+  const privacy = read("legal/politica-de-confidentialitate.html");
+  const cookies = read("legal/politica-cookie.html");
+  const worker = read("worker.js");
+  const consent = read("assets/js/fiiviu-consent.js");
+
+  for (const phrase of ["Cloudflare R2", "Resend is the primary service", "EmailJS is not enabled", "live.staticflickr.com", "public translation APIs"]) {
+    assert.ok(privacy.includes(phrase), "privacy notice missing: " + phrase);
+  }
+  for (const phrase of ["live.staticflickr.com", "regardless of your consent-banner choice", "cdn.tailwindcss.com", "cdn.jsdelivr.net"]) {
+    assert.ok(cookies.includes(phrase), "cookie policy missing: " + phrase);
+  }
+  assert.match(consent, /technical resources from external providers may load regardless of your choice/i);
+  assert.doesNotMatch(worker, /translate\.googleapis\.com|api\.mymemory\.translated\.net|translate\.argosopentech\.com|libretranslate\.de/i);
+});
