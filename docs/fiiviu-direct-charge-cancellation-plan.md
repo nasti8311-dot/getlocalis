@@ -110,6 +110,18 @@ Automated checks and successful preview deployment do not prove that Stripe Sand
 - Do not merge or deploy until the Sandbox, operational, EmailJS and legal blockers above are closed.
 
 
+## Stripe Connect business-model classification gate (2026-12-30)
+
+Stripe's own Connect business-model guidance distinguishes:
+- **SaaS platform:** the connected business accepts payments directly from its own customers; the connected account is usually the Merchant of Record (MoR); Stripe recommends Direct Charges.
+- **Marketplace:** the platform provides a platform-branded storefront for connected-account services; the platform is usually MoR; Stripe recommends Destination Charges or Separate Charges and Transfers and is ultimately responsible for connected-account negative balances.
+
+FiiViu's product is a platform-branded discovery and booking storefront, which resembles Stripe's Marketplace definition. The owner has separately and explicitly chosen the provider as the contractual seller and FiiViu as intermediary. That legal/commercial decision resembles Stripe's SaaS/direct-charge MoR pattern. Stripe's integration planner therefore surfaces a material classification mismatch: it recommends Direct Charges for SaaS, but Marketplace charge flows for a platform-branded storefront. This is not a code defect and must not be silently resolved by changing the seller model or charge type.
+
+**Launch blocker:** obtain written Stripe confirmation that FiiViu's actual platform profile, provider-as-seller contracts, customer journey, country setup and fee/risk allocation are eligible for Accounts v2 Merchant Direct Charges with `fees_collector: application` and `losses_collector: stripe`. If Stripe classifies FiiViu as a Marketplace, stop and re-evaluate the legal seller model and charge architecture with qualified counsel before changing implementation. Do not treat successful mocked tests or a Sandbox API call as Stripe approval of the business model.
+
+Reference: https://docs.stripe.com/connect/saas-platforms-and-marketplaces
+
 ## Release decision added 2026-12-29
 
 The direct-charge design remains the only implementation currently aligned with the owner's explicit provider-as-seller decision, but Stripe's published guidance generally positions destination charges for marketplaces and direct charges for connected merchants transacting directly with their customers. This is a platform-profile/compliance confirmation gate, not a code-only question. The platform incorporation country and provider operating countries must be confirmed before choosing a production Connect route.
