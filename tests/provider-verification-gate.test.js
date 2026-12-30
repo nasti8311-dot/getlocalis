@@ -95,7 +95,7 @@ test("checkout rejects an active but unverified provider before creating a Payme
     new Request("https://preview.example/api/create-payment-intent", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ offerId: "1" })
+      body: JSON.stringify({ offerId: "1", customerTermsAccepted: true, customerTermsVersion: "2026-12-30", platformServiceImmediatePerformanceRequested: true, platformServiceWithdrawalAcknowledged: true, platformServiceConsentAt: "2026-12-30T20:00:00.000Z" })
     }),
     { DB: db },
     { waitUntil() {} }
