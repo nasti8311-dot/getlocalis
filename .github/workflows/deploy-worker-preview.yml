@@ -134,7 +134,7 @@ jobs:
             bindings: [
               { type: "assets", name: "ASSETS" },
               { type: "d1", name: "DB", id: "52aa2de4-6587-4ad5-a598-b4d8a6a1d5f0" },
-              { type: "r2_bucket", name: "PROVIDER_IMAGES", bucket_name: "fiiviu-provider-images-preview" }
+              { type: "r2_bucket", name: "PROVIDER_IMAGES", bucket_name: "fiiviu-provider-images-preview", jurisdiction: "eu" }
             ]
           };
           fs.writeFileSync("/tmp/preview-metadata.json", JSON.stringify(metadata));
