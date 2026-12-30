@@ -268,6 +268,21 @@ test("cancellation policy enforces the 24-hour boundary", () => {
 });
 
 
+test("affiliate commission and manual payouts are currency-separated", () => {
+  const worker = read("worker.js");
+  const partner = read("partner.html");
+  const admin = read("admin.html");
+  const migration = read("migrations/030_partner_payout_currency.sql");
+  assert.match(worker, /GROUP BY currency/);
+  assert.match(worker, /totalsByCurrency/);
+  assert.match(worker, /WHERE partner_ref = \\? AND currency = \\? AND reference = \\?/);
+  assert.match(worker, /INSERT INTO partner_payouts \\(partner_ref,amount_cents,currency,payout_date,status,reference\\)/);
+  assert.match(migration, /ADD COLUMN currency TEXT NOT NULL DEFAULT 'RON'/);
+  assert.match(partner, /formatCurrencyTotals\(data\.totalsByCurrency/);
+  assert.match(admin, /id="payoutCurrency"/);
+  assert.match(admin, /totalsByCurrency,'openCommission'/);
+});
+
 test("Bucharest booking and cancellation times reject DST gaps and repeated hours", () => {
   const winter = new Date("2027-01-15T08:00:00.000Z");
   const summer = new Date("2027-07-15T07:00:00.000Z");
