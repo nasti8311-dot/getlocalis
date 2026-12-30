@@ -185,7 +185,7 @@ test("Accounts v2 retrieval requests recipient capability and requirements", asy
     await retrieveMarketplaceRecipientAccount({ STRIPE_SECRET_KEY: "sk_test_example" }, "acct_test_v2");
     assert.equal(requestUrl.pathname, "/v2/core/accounts/acct_test_v2");
     assert.equal(requestUrl.searchParams.get("include[0]"), "configuration.recipient");
-    assert.equal(requestUrl.searchParams.get("include[1]"), "configuration.recipient");\n    assert.equal(requestUrl.searchParams.get("include[2]"), "requirements");
+    assert.equal(requestUrl.searchParams.get("include[1]"), "requirements");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -309,7 +309,8 @@ test("Accounts v2 Merchant retrieval requests merchant capability and requiremen
     await retrieveMarketplaceMerchantAccount({ STRIPE_SECRET_KEY: "sk_test_example" }, "acct_merchant_v2");
     assert.equal(requestUrl.pathname, "/v2/core/accounts/acct_merchant_v2");
     assert.equal(requestUrl.searchParams.get("include[0]"), "configuration.merchant");
-    assert.equal(requestUrl.searchParams.get("include[1]"), "requirements");
+    assert.equal(requestUrl.searchParams.get("include[1]"), "configuration.recipient");
+    assert.equal(requestUrl.searchParams.get("include[2]"), "requirements");
   } finally {
     globalThis.fetch = originalFetch;
   }
