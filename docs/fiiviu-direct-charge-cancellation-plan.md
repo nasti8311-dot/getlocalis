@@ -1,6 +1,6 @@
 # FiiViu payment model — implementation and launch checklist
 
-Status: implementation in draft PR; preview schema migrated; Stripe Sandbox end-to-end validation and legal review remain blockers.
+Status: legacy implementation in draft PR; it does not meet the subsequently owner-confirmed post-experience settlement rule. See `docs/fiiviu-post-experience-settlement-requirement.md` for the controlling requirement and candidate architecture. Preview schema migrated; Stripe Sandbox end-to-end validation and legal review remain blockers.
 Branch: `feat/fiiviu-direct-charge-cancellation`
 PR: https://github.com/nasti8311-dot/getlocalis/pull/314
 Base PR: https://github.com/nasti8311-dot/getlocalis/pull/311
@@ -17,9 +17,11 @@ Base PR: https://github.com/nasti8311-dot/getlocalis/pull/311
 - Historical bookings retain their original model, terms and allocation.
 - Late cancellation and no-show treatment are not defined. Keep manual review; do not infer a refund policy.
 
-## Payment architecture
+## Current payment implementation on PR #314 — superseded for new bookings
 
-New bookings use Stripe Connect Direct Charges on the provider's Accounts v2 Merchant account:
+The following describes the code currently present in draft PR #314. It is **not the approved target behavior for new bookings**, because Direct Charges credit the provider's connected balance when the customer pays and therefore cannot hold the provider share at platform level until the experience is completed. The owner has since confirmed the mandatory delayed-settlement rule in `docs/fiiviu-post-experience-settlement-requirement.md`. Do not launch the current payment flow for new bookings as-is.
+
+The current draft code uses Stripe Connect Direct Charges on the provider's Accounts v2 Merchant account:
 - Charge 100% on the provider connected account; set FiiViu's application fee to 20%.
 - For affiliate bookings, FiiViu pays the affiliate 5% of gross booking value from its application-fee proceeds after provider-confirmed completion; FiiViu retains 15% before its own processing fees.
 - Do not use platform-side full charges followed by an 80% provider transfer for new bookings.
