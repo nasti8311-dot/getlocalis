@@ -8,7 +8,7 @@
   const TEXT = {
     de: {
       title: "Deine Privatsphäre ist uns wichtig",
-      body: "Wir verwenden notwendige Speichertechnologien für den Betrieb der Website. Optionale Statistik- und Marketing-Technologien sind standardmäßig ausgeschaltet. Du kannst alle akzeptieren, optionale Technologien ablehnen oder deine Auswahl festlegen.",
+      body: "Wir verwenden notwendige Speichertechnologien für den Betrieb der Website. Optionale Statistik- und Marketing-Technologien sind standardmäßig ausgeschaltet. Technische Ressourcen externer Anbieter können unabhängig von deiner Auswahl geladen werden; Details stehen in der Cookie-Richtlinie. Du kannst optionale Technologien ablehnen oder deine Auswahl festlegen.",
       accept: "Alle akzeptieren",
       reject: "Alle ablehnen",
       settings: "Einstellungen",
@@ -27,7 +27,7 @@
     },
     en: {
       title: "Your privacy matters",
-      body: "We use essential storage technologies to operate this website. Optional statistics and marketing technologies are off by default. You can accept all, reject optional technologies, or configure your choices.",
+      body: "We use essential storage technologies to operate this website. Optional statistics and marketing technologies are off by default. Technical resources from external providers may load regardless of your choice; see the Cookie Policy. You can reject optional technologies or configure your choices.",
       accept: "Accept all",
       reject: "Reject all",
       settings: "Settings",
@@ -46,7 +46,7 @@
     },
     ro: {
       title: "Confidențialitatea ta este importantă",
-      body: "Utilizăm tehnologii de stocare necesare pentru funcționarea site-ului. Tehnologiile opționale de statistică și marketing sunt dezactivate implicit. Poți accepta toate, refuza tehnologiile opționale sau îți poți configura opțiunile.",
+      body: "Utilizăm tehnologii de stocare necesare pentru funcționarea site-ului. Tehnologiile opționale de statistică și marketing sunt dezactivate implicit. Resursele tehnice de la furnizori externi pot fi încărcate indiferent de opțiunea ta; vezi Politica privind cookie-urile. Poți refuza tehnologiile opționale sau îți poți configura opțiunile.",
       accept: "Acceptă toate",
       reject: "Respinge toate",
       settings: "Setări",
