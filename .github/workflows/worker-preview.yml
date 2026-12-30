@@ -40,6 +40,8 @@ jobs:
 
       - name: Run launch hardening regression tests
         run: node --test tests/launch-hardening.test.js
+      - name: Run provider verification gate regression tests
+        run: node --test tests/provider-verification-gate.test.js
 
       - name: Validate Wrangler Worker bundle (dry run only)
         run: npx --yes wrangler@4 deploy --dry-run --outdir=.wrangler-preview-dry-run
