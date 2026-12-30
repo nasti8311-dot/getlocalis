@@ -35,7 +35,7 @@ test("creates a platform-side held charge with provider settlement merchant and 
     assert.equal(request.params.get("transfer_group"), "FV-ABCDEF123456");
     assert.equal(request.params.get("application_fee_amount"), null);
     assert.equal(request.params.get("transfer_data[destination]"), null);
-    assert.equal(request.params.get("metadata[payment_model]"), "connect_separate_charges_transfers_v1");
+    assert.equal(request.params.get("metadata[payment_model]"), "connect_sct_held_v2");
     assert.equal(request.params.get("metadata[provider_due_cents]"), "8000");
     assert.equal(request.params.get("metadata[partner_due_cents]"), "500");
   } finally {
