@@ -17,19 +17,21 @@ Base PR: https://github.com/nasti8311-dot/getlocalis/pull/311
 - Historical bookings retain their original model, terms and allocation.
 - Late cancellation and no-show treatment are not defined. Keep manual review; do not infer a refund policy.
 
-## Current payment implementation on PR #314 — superseded for new bookings
+## Previous Direct Charge implementation — superseded
 
-The following describes the code currently present in draft PR #314. It is **not the approved target behavior for new bookings**, because Direct Charges credit the provider's connected balance when the customer pays and therefore cannot hold the provider share at platform level until the experience is completed. The owner has since confirmed the mandatory delayed-settlement rule in `docs/fiiviu-post-experience-settlement-requirement.md`. Do not launch the current payment flow for new bookings as-is.
+The earlier PR version created the PaymentIntent in provider-account context. That credited the provider's connected balance at checkout and did not meet the subsequently confirmed requirement to hold the provider's 80% until the experience had actually taken place. It must not be used for new bookings.
 
-The current draft code uses Stripe Connect Direct Charges on the provider's Accounts v2 Merchant account:
-- Charge 100% on the provider connected account; set FiiViu's application fee to 20%.
-- For affiliate bookings, FiiViu pays the affiliate 5% of gross booking value from its application-fee proceeds after provider-confirmed completion; FiiViu retains 15% before its own processing fees.
-- Do not use platform-side full charges followed by an 80% provider transfer for new bookings.
-- Providers use separate Accounts v2 Merchant accounts. Existing Recipient accounts remain intact for legacy/historical settlement.
-- Provider Merchant configuration currently requests `card_payments`, with `fees_collector=application` and `losses_collector=stripe`. The owner confirmed FiiViu pays processing fees; Stripe-managed negative-balance responsibility is the current implementation choice but must be confirmed in Sandbox and in legal/risk review before launch.
-- Affiliate accounts remain Accounts v2 Recipient accounts with Stripe Transfers capability.
-- All money allocations are calculated server-side in integer cents. Browser values are never authoritative.
-- Full Direct Charge refunds explicitly refund the application fee. Any already-paid affiliate transfer must be reversed idempotently; failed reversals enter reconciliation.
+## Current draft target on PR #314 — held Separate Charges and Transfers
+
+- Marketplace checkout creates the full-value PaymentIntent on FiiViu's platform account and sets `on_behalf_of` to the provider as settlement merchant. The charge has a `transfer_group`, but no `application_fee_amount`, `transfer_data[destination]`, or connected-account request header.
+- Provider Accounts v2 request both Merchant (`card_payments`) and Recipient (`stripe_transfers`) configurations. Readiness requires card payments, transfers and payouts to be active.
+- Successful-payment webhook writes a held allocation row. No provider or affiliate transfer is created at checkout.
+- The provider completion endpoint records an auditable provider confirmation only after the scheduled experience time. Only completed, dispute-clear allocations are eligible for the monthly provider/affiliate transfer process.
+- Transfers use the gross agreed allocations: provider 80%, affiliate 5% where applicable. FiiViu retains 20% or 15%; Stripe processing fees are borne by FiiViu and do not reduce provider/affiliate shares.
+- The existing full-value cancellation/refund path acts on the platform PaymentIntent before transfers. After any transfer, reversals and recovery remain explicit reconciliation operations.
+- Historical bookings retain their original payment model and terms. The prior Direct Charge code remains only for compatibility/testing and is not the new marketplace checkout route.
+
+This is still a draft integration. The precise Romanian platform/provider country combination, Accounts v2 dual configuration, `on_behalf_of` settlement-merchant behavior, payment-method availability, and Stripe balance/transfer constraints require isolated Sandbox validation and confirmation with Stripe. The legal permissibility of holding funds in FiiViu's Stripe balance is a separate Romanian/EU legal and accounting gate.
 
 ## Stripe architecture fit — owner confirmation required
 
