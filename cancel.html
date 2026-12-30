@@ -33,7 +33,7 @@ async function load(){
  try{
  const r=await fetch('/api/cancel-booking?token='+encodeURIComponent(token));const d=await r.json();
  if(!r.ok)throw new Error(d.error||'notFound');
- setLanguage(d);direct=d.payment_model==='fiiviu_fee_20_direct_80';directCharge=d.payment_model==='connect_direct_charge_v1';allowed=Boolean(d.allowed);canCancel=Boolean(d.can_cancel);
+ setLanguage(d);direct=d.payment_model==='fiiviu_fee_20_direct_80';directCharge=['connect_direct_charge_v1','connect_sct_held_v2'].includes(d.payment_model);allowed=Boolean(d.allowed);canCancel=Boolean(d.can_cancel);
  document.getElementById('tour').textContent=d.tour_title;document.getElementById('date').textContent=d.booking_date;document.getElementById('time').textContent=(d.booking_time||'')+(lang==='de'?' Uhr':'');document.getElementById('guests').textContent=d.guests;document.getElementById('price').textContent=d.total_price;document.getElementById('id').textContent=d.booking_id;
  const policy=document.getElementById('policy');
  policy.textContent=directCharge?(d.manual_review_required?tr('directLate'):tr('directFree')):(!canCancel?tr('startedPolicy'):direct?(allowed?tr('directFree'):tr('directLate')):(allowed?tr('legacyFree'):tr('legacyLate')));
