@@ -74,17 +74,14 @@ export async function createMarketplaceMerchantAccount(env, {
           }
         }
       },
-      // FiiViu provides the provider dashboard. `none` is required here
-      // to retain Stripe-managed negative-balance liability while the
-      // platform collects processing fees; Express requires both liabilities
-      // to be assigned to the platform.
-      dashboard: "none",
+      // SCT charges live on FiiViu's platform account. Express is the
+      // supported dashboard model for marketplace flows; FiiViu collects
+      // processing fees and bears connected-account loss/reversal liability.
+      dashboard: "express",
       defaults: {
         responsibilities: {
-          // FiiViu pays processing fees; Stripe retains responsibility for
-          // unrecoverable negative balances on provider Merchant accounts.
           fees_collector: "application",
-          losses_collector: "stripe"
+          losses_collector: "application"
         }
       },
       metadata: {
@@ -249,8 +246,8 @@ export function isStripeCheckoutExecutionAllowed(env) {
 
 /**
  * Creates a short-lived Connect AccountSession for provider dual-config
- * Merchant/Recipient accounts. Stripe-managed negative-balance responsibility
- * requires onboarding, account management and notification banner components.
+ * Merchant/Recipient accounts. Embedded onboarding, account management and
+ * notification banner keep provider requirements and account status current.
  */
 export async function createMarketplaceMerchantAccountSession(env, accountId) {
   const id = String(accountId || "").trim();
