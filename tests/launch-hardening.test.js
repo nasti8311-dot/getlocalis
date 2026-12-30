@@ -174,7 +174,7 @@ test("homepage sends no client-priced amount and preserves the source offer ID",
   assert.match(html, /<html lang="en">/);
 });
 
-test("provider self-registration requires explicit contract acceptance and stores v1.2 evidence", () => {
+test("provider self-registration requires explicit contract acceptance and stores v1.3 evidence", () => {
   const worker = read("worker-entry.js");
   const page = read("anbieter-register.html");
   const terms = read("legal/anbieter-bedingungen.html");
@@ -182,7 +182,7 @@ test("provider self-registration requires explicit contract acceptance and store
   assert.match(worker, /url\.pathname === "\/api\/provider-register"/);
   assert.match(worker, /body\.accept_contract!==true/);
   assert.match(worker, /contractVersion="v1\.2"/);
-  assert.match(worker, /buildProviderContractSnapshotV12/);
+  assert.match(worker, /buildProviderContractSnapshotV13/);
   assert.match(worker, /Denumire completa: ____________________/);
   assert.match(worker, /Numar Registrul Comertului: ____________________/);
   assert.match(worker, /Cod TVA \(daca exista\): ____________________/);
@@ -197,7 +197,7 @@ test("provider self-registration requires explicit contract acceptance and store
   assert.match(page, /versiunea v1\.2/);
   assert.match(terms, /20% din prețul total/);
   assert.match(terms, /taxe de înregistrare, configurare, listare, lunare sau abonament/);
-  assert.match(terms, /avansul online de 20% este rambursat integral/);
+  assert.match(terms, /taxa online de 20% este rambursată integral/);
   assert.match(terms, /suporturi cu cod QR/);
   assert.match(terms, /Vollständiger Firmenname: ____________________/);
   assert.match(terms, /Handelsregisternummer: ____________________/);
@@ -1193,7 +1193,7 @@ test("shared redesign styles and local font are linked across customer and opera
     "index.html", "anbieter-register.html", "booking.html", "booking-verification.html",
     "cancel.html", "provider.html", "partner.html", "partner-werden.html", "partner-bulk.html",
     "organizer-admin.html", "admin.html", "admin/index.html",
-    "legal/anbieter-bedingungen.html", "legal/anulare-si-rambursare.html",
+    "legal/anbieter-bedingungen.html", "legal/termeni-furnizori.html", "legal/anulare-si-rambursare.html",
     "legal/impressum.html", "legal/index.html", "legal/politica-cookie.html",
     "legal/politica-de-confidentialitate.html", "legal/termeni-si-conditii.html"
   ];
