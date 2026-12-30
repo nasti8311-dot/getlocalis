@@ -231,6 +231,32 @@ export function isStripeCheckoutExecutionAllowed(env) {
 }
 
 
+/**
+ * Creates a short-lived Connect AccountSession for provider-owned Merchant
+ * accounts. Stripe-managed negative-balance responsibility requires the
+ * platform to expose onboarding, account management and notification banner.
+ */
+export async function createMarketplaceMerchantAccountSession(env, accountId) {
+  const id = String(accountId || "").trim();
+  if (!/^acct_[A-Za-z0-9]+$/.test(id)) {
+    const error = new Error("A valid provider Merchant account is required.");
+    error.code = "invalid_merchant_account";
+    error.status = 400;
+    throw error;
+  }
+  return stripeV2Request(env.STRIPE_SECRET_KEY, "/v1/account_sessions", {
+    method: "POST",
+    body: {
+      account: id,
+      components: {
+        account_onboarding: { enabled: true },
+        account_management: { enabled: true },
+        notification_banner: { enabled: true }
+      }
+    }
+  });
+}
+
 export async function retrieveMarketplaceMerchantAccount(env, accountId) {
   const query = new URLSearchParams();
   ["configuration.merchant", "requirements", "identity", "defaults"].forEach((value, index) => {
