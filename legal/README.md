@@ -30,3 +30,7 @@ Die folgenden Angaben dürfen erst nach erfolgter Unternehmensregistrierung anha
 
 ## Wichtiger Hinweis
 Diese Texte sind Arbeitsfassungen und keine individuelle Rechts- oder Steuerberatung. Der öffentliche Live-Betrieb darf erst nach Ergänzung der Pflichtangaben und fachlicher Prüfung erfolgen.
+
+## Interne rechtliche Prüfung (30.12.2026)
+
+Die vorläufige Prüfung nach rumänischem Recht und dem aktuellen technischen 20/80-Zahlungsfluss ist in [LEGAL-REVIEW-RO-2026-12-30.md](./LEGAL-REVIEW-RO-2026-12-30.md) dokumentiert. Sie enthält die Launch-Blocker, die offenen Fragen an rumänische Rechts- und Steuerberatung sowie eine NO-GO-Empfehlung bis zur Klärung. Das Dokument ist eine interne Issue-Spotting-Notiz und keine anwaltliche Freigabe.
