@@ -33,19 +33,22 @@ The earlier PR version created the PaymentIntent in provider-account context. Th
 
 This is still a draft integration. The precise Romanian platform/provider country combination, Accounts v2 dual configuration, `on_behalf_of` settlement-merchant behavior, payment-method availability, and Stripe balance/transfer constraints require isolated Sandbox validation and confirmation with Stripe. The legal permissibility of holding funds in FiiViu's Stripe balance is a separate Romanian/EU legal and accounting gate.
 
-## Stripe architecture fit — owner confirmation required
+## Stripe architecture fit — held SCT is the current candidate
 
-Stripe's current Connect guidance distinguishes direct charges from marketplace-style indirect charges:
-- Direct charges are transactions between the connected account and its customer. Stripe describes them as best suited to software platforms where customers often transact directly with the connected merchant.
-- Destination charges are described as best suited to marketplaces where customers transact with the platform for services provided by connected accounts.
-- Stripe's Connect integration recommendations do support direct charges with platform-owned payment fees and Stripe-owned negative-balance responsibility. The selected `fees_collector=application`, `losses_collector=stripe` combination is therefore technically consistent with the direct-charge fee/liability matrix.
-- This does not by itself establish that Stripe has approved FiiViu's specific business model or platform profile. Before production, confirm the platform profile and merchant-of-record/contracting-party description with Stripe for the actual platform country and provider countries. Do not silently switch to destination charges: that would change the payment merchant and contradict the confirmed provider-as-seller requirement.
-- If FiiViu is incorporated in a different country from its providers, obtain Stripe confirmation for the cross-border country pair before enabling connected-account payments.
+The owner-confirmed requirement is incompatible with provider-context Direct Charges because those credit the provider's connected balance when the customer pays. Destination Charges also do not meet the per-booking hold requirement because funds are routed automatically with the charge.
+
+The draft therefore uses Separate Charges and Transfers:
+- The platform creates the full-value charge and controls when transfers are created.
+- The provider is set as settlement merchant through on_behalf_of; this Stripe designation does not by itself determine the legal seller, VAT position or consumer-law obligations.
+- Provider accounts request both Accounts v2 Merchant and Recipient configurations: Merchant supports the provider's settlement-merchant role for on_behalf_of; Recipient enables later platform transfers.
+- FiiViu bears platform charge fees and platform negative-balance exposure for the charge/refund/dispute flow. The provider and affiliate receive their gross agreed shares only after completion.
+- Stripe documentation describes Accounts v2 accounts as supporting any or all Customer, Merchant and Recipient configurations. The exact combined Romanian account setup, cross-border country pair, capabilities and payment-method eligibility still require isolated Sandbox validation and confirmation with Stripe.
 
 References:
+- https://docs.stripe.com/connect/separate-charges-and-transfers
 - https://docs.stripe.com/connect/charges
-- https://docs.stripe.com/connect/integration-recommendations
-- https://docs.stripe.com/connect/saas/tasks/app-fees
+- https://docs.stripe.com/api/v2/core/accounts/create
+- https://docs.stripe.com/connect/accounts-v2/connected-account-configuration
 
 ## Implementation currently on PR #314
 
