@@ -54,9 +54,9 @@ test("consent manager is available across booking, partner, provider and legal s
 
 test("privacy policy contains current multilingual retention and transfer disclosures", () => {
   const policy = read("legal/politica-de-confidentialitate.html");
-  assert.ok(policy.includes("Letzte Aktualisierung: 7. November 2026"));
-  assert.ok(policy.includes("Last updated: 7 November 2026"));
-  assert.ok(policy.includes("Ultima actualizare: 7 noiembrie 2026"));
+  assert.ok(policy.includes("Letzte Aktualisierung: 30. Dezember 2026"));
+  assert.ok(policy.includes("Last updated: 30 December 2026"));
+  assert.ok(policy.includes("Ultima actualizare: 30 decembrie 2026"));
   assert.match(policy, /Art\. 25 des rumänischen Gesetzes Nr\. 82\/1991/);
   assert.match(policy, /Article 25 of Romanian Law No\. 82\/1991/);
   assert.match(policy, /content\.en\.sections=/);
@@ -113,4 +113,27 @@ test("privacy disclosures match deployed processors and external resources", () 
   }
   assert.match(consent, /technical resources from external providers may load regardless of your choice/i);
   assert.doesNotMatch(worker, /translate\.googleapis\.com|api\.mymemory\.translated\.net|translate\.argosopentech\.com|libretranslate\.de/i);
+});
+
+test("customer and provider terms are complete in German, English and Romanian", () => {
+  const customer = read("legal/termeni-si-conditii.html");
+  const provider = read("legal/termeni-furnizori.html");
+  assert.match(customer, /common\.en\.sections=\[/);
+  assert.match(customer, /common\.ro\.sections=\[/);
+  assert.match(customer, /common\.de\.sections=\[/);
+  assert.match(provider, /c\.en\.s\.push\(\["19\. Tax cooperation and platform reporting/);
+  assert.match(provider, /c\.ro\.s\.push\(\["19\. Cooperare fiscală/);
+  assert.match(provider, /c\.de\.s\.push\(\["19\. Steuerliche Mitwirkung/);
+  for (const phrase of ["20%","80%","DAC7","Trade Register number"]) assert.ok(customer.includes(phrase) || provider.includes(phrase), "missing legal term: "+phrase);
+  assert.doesNotMatch(customer, /sections:\[\]\s*,updated:/);
+  assert.doesNotMatch(provider, /s:\[\]\s*,updated:/);
+});
+
+test("operator identity remains a clear pre-launch placeholder, not a guessed address", () => {
+  const notice = read("legal/impressum.html");
+  const cancellation = read("legal/anulare-si-rambursare.html");
+  assert.match(notice, /\{\{REGISTERED_OFFICE_ADDRESS\}\}/);
+  assert.match(cancellation, /\{\{REGISTERED_OFFICE_ADDRESS\}\}/);
+  assert.doesNotMatch(notice, /Sitz: București, Rumänien/);
+  assert.doesNotMatch(cancellation, /cu sediul în București/);
 });
