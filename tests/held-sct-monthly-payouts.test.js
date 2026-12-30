@@ -69,7 +69,8 @@ function makeDb({ allocations = [] } = {}) {
 function accountFetch(calls) {
   return async (url, options = {}) => {
     const target = new URL(url);
-    if (target.pathname === "/v2/core/accounts/acct_provider_sct") {
+    calls.push({ requestUrl: String(url), method: options.method || "GET" });
+    if (target.pathname.startsWith("/v2/core/accounts/acct_provider_sct")) {
       return new Response(JSON.stringify({ configuration: {
         merchant: { capabilities: { card_payments: { status: "active" } } },
         recipient: { capabilities: { stripe_balance: {
@@ -77,7 +78,7 @@ function accountFetch(calls) {
         } } }
       }, requirements: { entries: [] } }), { status: 200 });
     }
-    if (target.pathname === "/v2/core/accounts/acct_affiliate_sct") {
+    if (target.pathname.startsWith("/v2/core/accounts/acct_affiliate_sct")) {
       return new Response(JSON.stringify({ configuration: {
         recipient: { capabilities: { stripe_balance: {
           stripe_transfers: { status: "active" }, payouts: { status: "active" }
@@ -113,7 +114,7 @@ test("held SCT monthly payout transfers the snapshotted 80/5 gross shares only a
     const result = await runMonthlyConnectPayouts({
       DB: db, STRIPE_SECRET_KEY: "sk_test_fiiviu_synthetic", STRIPE_MODE: "test"
     }, new Date("2026-12-30T12:00:00Z"));
-    assert.equal(result.processed, 2, JSON.stringify({ result, calls: db.calls }));
+    assert.equal(result.processed, 2, JSON.stringify({ result, calls: db.calls, stripeCalls }));
     assert.equal(result.transferred, 2);
     assert.equal(result.failed, 0);
     assert.equal(result.skipped, 0);
