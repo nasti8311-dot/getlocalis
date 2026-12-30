@@ -378,19 +378,23 @@ async function loadPartnerActivity(){
       if(!r.ok) throw new Error(data.error||('Statistik für '+p.partner_ref+' konnte nicht geladen werden.'));
       return {partner:p,stats:data};
     }));
-    const totals=results.reduce((a,x)=>({
-      scans:a.scans+Number(x.stats.scanCount||0),
-      visitors:a.visitors+Number(x.stats.uniqueVisitors||0),
-      bookings:a.bookings+Number(x.stats.bookings||0),
-      revenue:a.revenue+Number(x.stats.revenue||0),
-      commission:a.commission+Number(x.stats.commission||0)
-    }),{scans:0,visitors:0,bookings:0,revenue:0,commission:0});
+    const totals=results.reduce((a,x)=>{
+      a.scans+=Number(x.stats.scanCount||0);
+      a.visitors+=Number(x.stats.uniqueVisitors||0);
+      a.bookings+=Number(x.stats.bookings||0);
+      for(const [currency,value] of Object.entries(x.stats.totalsByCurrency||{})){
+        if(!a.currencies[currency])a.currencies[currency]={revenue:0,commission:0};
+        a.currencies[currency].revenue+=Number(value.revenue||0);
+        a.currencies[currency].commission+=Number(value.commission||0);
+      }
+      return a;
+    },{scans:0,visitors:0,bookings:0,currencies:{}});
     document.getElementById('activityPartners').textContent=activePartners.length.toLocaleString('de-DE');
     document.getElementById('activityScans').textContent=totals.scans.toLocaleString('de-DE');
     document.getElementById('activityVisitors').textContent=totals.visitors.toLocaleString('de-DE');
     document.getElementById('activityBookings').textContent=totals.bookings.toLocaleString('de-DE');
-    document.getElementById('activityRevenue').textContent=euro(totals.revenue);
-    document.getElementById('activityCommission').textContent=euro(totals.commission);
+    document.getElementById('activityRevenue').textContent=formatCurrencyTotals(totals.currencies,'revenue');
+    document.getElementById('activityCommission').textContent=formatCurrencyTotals(totals.currencies,'commission');
     rows.innerHTML=results.length?results.map(x=>'<tr><td><b>'+escapeHtml(x.partner.partner_ref)+'</b><br><span class="muted">'+escapeHtml(x.partner.name)+'</span></td><td>'+Number(x.stats.scanCount||0).toLocaleString('de-DE')+'</td><td>'+Number(x.stats.uniqueVisitors||0).toLocaleString('de-DE')+'</td><td>'+Number(x.stats.bookings||0).toLocaleString('de-DE')+'</td><td>'+formatCurrencyTotals(x.stats.totalsByCurrency,'revenue')+'</td><td>'+formatCurrencyTotals(x.stats.totalsByCurrency,'commission')+'</td></tr>').join(''):'<tr><td colspan="6" class="muted">Noch keine aktiven Partner vorhanden.</td></tr>';
     msg.textContent='Aktivitätsdaten aktualisiert.';
   }catch(e){msg.textContent=e.message||'Aktivitätsdaten konnten nicht geladen werden.';}
