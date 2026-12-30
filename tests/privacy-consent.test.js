@@ -147,7 +147,7 @@ test("cancellation and refund policy is multilingual and distinguishes provider 
   assert.match(policy, /mindestens 24 Stunden/);
   assert.match(policy, /at least 24 hours/);
   assert.match(policy, /cel puțin 24 de ore/);
-  assert.match(policy, /provider must refund/i);
+  assert.match(policy, /refunded by the provider/i);
   assert.match(policy, /furnizorul trebuie să ramburseze/i);
-  assert.match(policy, /Anbieter erstattet/i);
+  assert.match(policy, /erstattet der Anbieter/i);
 });
