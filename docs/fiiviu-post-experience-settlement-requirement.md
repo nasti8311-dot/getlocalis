@@ -1,6 +1,6 @@
 # FiiViu — post-experience settlement requirement
 
-Status: owner-confirmed business rule; held Separate Charges and Transfers implementation is in draft PR #314 and remains subject to Sandbox, Stripe and legal validation.
+Status: owner-confirmed business rule; the held Separate Charges and Transfers implementation is in draft PR #314. Automated validation and isolated preview deployment pass; genuine Stripe Sandbox, Stripe eligibility and legal validation remain open.
 
 ## Binding settlement rule
 
@@ -13,15 +13,13 @@ For every new booking:
 - A full customer refund remains available through the exact 24-hour-before-start cutoff, inclusive. The funds must remain available to execute that refund.
 - Historical bookings retain their legacy payment and settlement terms.
 
-## Consequence for the current implementation
+## Superseded Direct Charge path
 
-The current PR #314 Direct Charge flow creates the PaymentIntent in the provider's connected-account context. This does not satisfy the newly confirmed hold requirement by itself: the provider's share is credited to the connected account's Stripe balance at payment time, rather than being held by FiiViu until completion. A provider payout schedule is not the same as a platform-controlled, per-booking release and must not be assumed to satisfy this rule.
+The earlier provider-context Direct Charge implementation does not satisfy the confirmed hold requirement: it credits the provider's share to the connected account at payment time. That path is superseded for new bookings and is retained only for compatibility with historical bookings and regression coverage. A provider bank-payout schedule is not the same as a platform-controlled, per-booking release.
 
-Do not enable provider payouts or transfers before the completion gate. Do not treat a successful card charge as experience completion.
+## Held SCT architecture in draft PR #314
 
-## Candidate Connect architecture
-
-The leading candidate is **Separate Charges and Transfers**:
+The draft implements **Separate Charges and Transfers** for new bookings:
 1. Create and capture the customer's charge on the FiiViu platform account at checkout.
 2. Set `on_behalf_of` on that platform-side charge to the single provider connected account for the booking. Stripe's API/SDK documentation explicitly describes `on_behalf_of` as the way to specify the connected account as the settlement merchant for Separate Charges and Transfers. This is a settlement-merchant designation, not a guarantee that the provider is the legal seller for every legal or tax purpose.
 3. Do not create any provider or affiliate transfer at checkout. Keep their shares on the platform balance while the booking is pending.
@@ -42,7 +40,7 @@ For a normal FiiViu booking with one provider, one `on_behalf_of` account per ch
 - Stripe processing fees remain FiiViu's cost and must not reduce the provider's 80% or affiliate's 5%.
 - Separate Charges and Transfers does not use `application_fee_amount`; FiiViu's retained margin is implemented by transferring only the provider and affiliate shares, not by creating an application fee.
 
-## Draft implementation status (PR #314)
+## Draft implementation and automated validation (PR #314)
 
 The new-booking checkout path is being switched from provider-context Direct Charges to platform-side Separate Charges and Transfers:
 - New bookings use the distinct payment model ID `connect_sct_held_v2`; the earlier `connect_separate_charges_transfers_v1` identifier is retained for historical bookings and is not reinterpreted under the new hold rule.
@@ -50,7 +48,8 @@ The new-booking checkout path is being switched from provider-context Direct Cha
 - The provider's connected account is passed as `on_behalf_of` and as the settlement merchant; the PaymentIntent is created without a connected-account request header, `application_fee_amount`, or immediate `transfer_data`.
 - Provider accounts request both Accounts v2 Merchant (`card_payments`) and Recipient (`stripe_transfers`) configurations. Readiness requires card payments, transfers and payouts to be active.
 - The successful-payment webhook creates the allocation ledger in the held state. The existing provider completion endpoint records the provider confirmation only after the booked start time; only allocations marked completed and dispute-clear are eligible for the monthly provider/affiliate transfer process.
-- The transfer process pays the full agreed gross 80% provider and 5% affiliate amounts. Stripe processing fees remain on FiiViu's platform balance and therefore reduce FiiViu's retained 20%/15%, not provider or affiliate shares.
+- The monthly transfer process pays the snapshotted gross 80% provider and 5% affiliate amounts. Stripe processing fees remain on FiiViu's platform balance and therefore reduce FiiViu's retained 20%/15%, not provider or affiliate shares.
+- New deterministic CI tests cover the monthly transfer requests, destination accounts, source charge, idempotency keys, exact gross amounts, and the query gate for completed, dispute-clear, period-eligible allocations. The test suite and isolated preview Worker deployment both pass on the latest draft head.
 - Existing direct-charge helpers remain only for compatibility/testing; the new marketplace checkout route no longer calls them.
 
 This is a draft code path, not proof that Stripe will accept the exact Romanian platform/provider configuration. The precise combination of Accounts v2 Merchant + Recipient, `on_behalf_of`, payment methods, account countries, and transfer/payout capabilities still requires a genuine isolated Stripe Sandbox run and written Stripe confirmation where needed. The Romanian/EU holding model also requires qualified legal/accounting review.
