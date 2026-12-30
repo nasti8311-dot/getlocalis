@@ -1670,6 +1670,7 @@ test("draft legal terms describe platform-held new bookings and monthly affiliat
   const affiliateRo=read("legal/termeni-afiliere.html");
   assert.match(terms,/über das Plattformkonto von FiiViu eingezogen/);
   assert.match(terms,/only after completion is confirmed/);
+  assert.match(terms,/next monthly settlement run after completion is confirmed/);
   assert.match(terms,/în contul de platformă FiiViu/);
   assert.doesNotMatch(terms,/as a Direct Charge to the provider's connected account/);
   assert.doesNotMatch(terms,/new Direct Charge booking/);
