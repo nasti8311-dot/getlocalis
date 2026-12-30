@@ -334,3 +334,15 @@ Public contract references reviewed:
 **P1 – email minimisation and retention:** Confirm Resend's actual plan/retention settings and review notification templates for unnecessary personal data. Avoid sending reusable credentials in email; prefer one-time setup links. Document retention/deletion for message content, logs, cancellation tokens and provider images.
 
 **Conclusion:** The public DPAs provide a plausible contractual framework for Cloudflare, Resend and Stripe, but the executed account documents and named customer have not been verified. EmailJS is not active. Uncontracted translation endpoints have been removed from this branch. The current consent banner does not block the site's external technical assets; the updated notices disclose this, but self-hosting and a browser-level audit remain necessary before launch.
+
+
+### 14.6 Critical distinction: deployed production Worker versus this PR branch
+
+A read-only download of the currently deployed Cloudflare Worker script was also checked after the source review. It confirms that **production has not yet received the corrections in this PR**:
+
+- The deployed production Worker still contains the public Google Translate, MyMemory, Argos and LibreTranslate translation endpoints. The corresponding code path is used by offer creation/update and the admin translation/repair flow. It can transmit provider-entered offer titles, descriptions, meeting-point names and instructions. The MyMemory terms describe long-term storage of submitted segments. This is a live code-level exposure until the PR branch is merged and deployed; the present PR change removes those external calls but is not yet live.
+- The deployed Worker still contains dormant EmailJS fallback code. The live secret/binding inventory has no `EMAILJS_PRIVATE_KEY`, so this fallback is not currently configured to send. Do not add that secret before incorporating EmailJS's DPA.
+- The live secret/binding inventory confirms `RESEND_API_KEY`, `STRIPE_SECRET_KEY` and the Cloudflare `EMAIL` binding. The production code includes both Resend and Cloudflare Email Sending routes. No secret values were accessed.
+- The PR branch's updated privacy/cookie notices and consent-banner clarification are not yet production website text. They remain pending merge/deployment.
+
+No production Worker, D1 database, secrets or website assets were changed during this audit. **Until the PR is approved and deployed under the existing safety gates, the production translation API calls remain present.** Given that the platform has no real providers yet, avoid entering real personal data in provider offer fields in the production admin until this correction is deployed.
