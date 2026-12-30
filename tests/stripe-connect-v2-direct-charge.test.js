@@ -93,18 +93,18 @@ test("Merchant AccountSession enables Stripe-required onboarding, account manage
   globalThis.fetch = async (url, options) => {
     request = { url, options, body: JSON.parse(options.body) };
     return new Response(JSON.stringify({
-      object: "account_session", account: "acct_test_merchant",
+      object: "account_session", account: "acct_testmerchant123",
       client_secret: "cuss_test_session_secret", livemode: false
     }), { status: 200 });
   };
   try {
     const session = await createMarketplaceMerchantAccountSession(
-      { STRIPE_SECRET_KEY: "sk_test_example" }, "acct_test_merchant"
+      { STRIPE_SECRET_KEY: "sk_test_example" }, "acct_testmerchant123"
     );
     assert.equal(session.client_secret, "cuss_test_session_secret");
     assert.equal(request.url, "https://api.stripe.com/v1/account_sessions");
     assert.equal(request.options.headers["Stripe-Version"], "2026-12-16.endive");
-    assert.equal(request.body.account, "acct_test_merchant");
+    assert.equal(request.body.account, "acct_testmerchant123");
     assert.deepEqual(request.body.components, {
       account_onboarding: { enabled: true },
       account_management: { enabled: true },
