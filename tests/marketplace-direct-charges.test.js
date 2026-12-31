@@ -31,17 +31,17 @@ test("rejects unsafe, fractional and too-small amounts", () => {
   }
 });
 
-test("full refund is eligible one second before and exactly at the 24-hour cutoff", () => {
+test("full refund is eligible one millisecond before and exactly at the 24-hour cutoff", () => {
   const start = Date.UTC(2027, 0, 10, 15, 0, 0);
   const cutoff = start - FREE_CANCELLATION_WINDOW_MS;
-  assert.equal(isWithinFreeCancellationWindow(start, cutoff - 1000), true);
+  assert.equal(isWithinFreeCancellationWindow(start, cutoff - 1), true);
   assert.equal(isWithinFreeCancellationWindow(start, cutoff), true);
 });
 
-test("full refund is no longer automatically eligible one second after cutoff", () => {
+test("full refund is no longer automatically eligible one millisecond after cutoff", () => {
   const start = Date.UTC(2027, 0, 10, 15, 0, 0);
   const cutoff = start - FREE_CANCELLATION_WINDOW_MS;
-  assert.equal(isWithinFreeCancellationWindow(start, cutoff + 1000), false);
+  assert.equal(isWithinFreeCancellationWindow(start, cutoff + 1), false);
 });
 
 test("cancellation helper rejects invalid timestamps", () => {
