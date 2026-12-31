@@ -237,3 +237,19 @@ test("customer checkout records express immediate platform-service consent befor
   assert.match(worker, /metadata\[platform_service_withdrawal_acknowledged\]/);
   assert.match(worker, /metadata\[platform_service_consent_at\]/);
 });
+
+
+test("public affiliate agreement aliases keep identical DE/EN/RO contract text", () => {
+  const canonical = read("legal/termeni-afiliere.html");
+  const legacy = read("legal/affiliate-bedingungen.html");
+  const extractContract = source => {
+    const match = source.match(/const content=\{([\s\S]*?)\n\};/);
+    assert.ok(match, "affiliate contract content object must exist");
+    return match[1].replace(/\s+/g, " ").trim();
+  };
+  assert.equal(
+    extractContract(canonical),
+    extractContract(legacy),
+    "affiliate agreement translations and clauses must not drift between public URLs"
+  );
+});
