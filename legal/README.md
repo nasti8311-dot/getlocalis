@@ -30,3 +30,25 @@ Die folgenden Angaben dürfen erst nach erfolgter Unternehmensregistrierung anha
 
 ## Wichtiger Hinweis
 Diese Texte sind Arbeitsfassungen und keine individuelle Rechts- oder Steuerberatung. Der öffentliche Live-Betrieb darf erst nach Ergänzung der Pflichtangaben und fachlicher Prüfung erfolgen.
+
+## Interne rechtliche Prüfung (30.12.2026)
+
+Die vorläufige Prüfung nach rumänischem Recht und dem aktuellen technischen 20/80-Zahlungsfluss ist in [LEGAL-REVIEW-RO-2026-12-30.md](./LEGAL-REVIEW-RO-2026-12-30.md) dokumentiert. Sie enthält die Launch-Blocker, die offenen Fragen an rumänische Rechts- und Steuerberatung sowie eine NO-GO-Empfehlung bis zur Klärung. Das Dokument ist eine interne Issue-Spotting-Notiz und keine anwaltliche Freigabe.
+
+
+## Abgleich vom 30.12.2026
+
+- Kunden-AGB, Anbieterbedingungen und Stornierungsregeln bilden FiiViu als Vermittlungsplattform ab: Erlebnisvertrag Kunde–Anbieter; FiiViu erbringt die eigene Plattform-/Vermittlungsleistung.
+- 20 % des angezeigten Gesamtpreises werden online an FiiViu für diese Plattformleistung gezahlt; 80 % werden direkt an den Anbieter gezahlt. FiiViu vereinnahmt oder verwahrt die 80 % nicht.
+- Die Affiliate-Bedingungen wurden an die technische Berechnung von 5 % des gesamten angezeigten Buchungswerts angepasst. Rückerstattungen der vor Ort gezahlten 80 % müssen FiiViu zur manuellen Provisionskorrektur gemeldet werden.
+- Anbieterbedingungen und Datenschutzerklärung enthalten jetzt eine bedingte DAC7-Regelung: erforderliche Anbieter-/Steuerdaten werden erhoben und gemeldet, soweit FiiViu nach den tatsächlichen Aktivitäten gesetzlich meldepflichtig ist.
+- Die öffentlichen DPAs von Cloudflare, Resend und Stripe wurden online geprüft; kontospezifische Vertragspartei und Annahmedatum sind nicht öffentlich verifizierbar.
+
+**Wichtig:** Die Rechtstexte sind als Arbeitsfassung inhaltlich abgestimmt, aber noch nicht für einen kommerziellen Livebetrieb freigegeben. Da der Betreiber noch nicht gegründet ist, müssen Firmenname, Rechtsform, CUI, ONRC-Nummer, eingetragener Sitz und Steuerstatus nach Gründung aus den offiziellen Dokumenten eingetragen werden. Bis dahin keine echten Buchungen, Livezahlungen oder Anbieter-Onboardings.
+
+
+## Provider contract v1.3
+
+New provider registrations use contract version v1.3 (effective 30 December 2026). The same version is rendered in the DE/EN/RO provider terms, captured in the server-generated acceptance snapshot, hashed, logged and emailed as a PDF. Historical v1.2 acceptance records remain unchanged. The legacy `/legal/anbieter-bedingungen.html` URL redirects to the canonical multilingual `/legal/termeni-furnizori.html?lang=de` page.
+
+Provider self-registration remains disabled until the operator's official legal name, registered address, CUI and Trade Register number are configured after incorporation. This avoids collecting new provider acceptances against an unidentified platform operator.

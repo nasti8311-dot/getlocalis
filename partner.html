@@ -97,6 +97,7 @@ main>div:first-child h1,main>div:first-child p,main>div:first-child a{color:#fff
     const loginError=document.getElementById('login-error');
     function authHeaders(){return {}}
     function euro(value,currency='RON'){return new Intl.NumberFormat('ro-RO',{style:'currency',currency}).format(Number(value)||0)}
+    function formatCurrencyTotals(totals,key){const rows=Object.entries(totals||{}).filter(([,v])=>Number(v?.[key]||0)!==0);return rows.length?rows.sort(([a],[b])=>a.localeCompare(b)).map(([currency,v])=>euro(v[key],currency)).join(' · '):euro(0,'EUR')}
     function date(value){if(!value)return '—';return new Intl.DateTimeFormat('ro-RO',{dateStyle:'medium',timeStyle:'short'}).format(new Date(Number(value)*1000))}
     function dateIso(value){if(!value)return '—';return new Intl.DateTimeFormat('ro-RO',{dateStyle:'medium'}).format(new Date(value))}
     function escapeHtml(value){return String(value??'').replace(/[&<>'"]/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]))}
@@ -138,10 +139,10 @@ main>div:first-child h1,main>div:first-child p,main>div:first-child a{color:#fff
         document.getElementById('scan-count').textContent=Number(data.scanCount||0).toLocaleString('ro-RO');
         document.getElementById('unique-visitors').textContent=Number(data.uniqueVisitors||0).toLocaleString('ro-RO');
         document.getElementById('bookings').textContent=data.bookings;
-        document.getElementById('revenue').textContent=euro(data.revenue,data.currency||'RON');
-        document.getElementById('open-commission').textContent=euro(data.openCommission,data.currency||'RON');
-        document.getElementById('pending-commission').textContent=euro(data.pendingCommission,data.currency||'RON');
-        document.getElementById('paid-commission').textContent=euro(data.paidCommission,data.currency||'RON');
+        document.getElementById('revenue').textContent=formatCurrencyTotals(data.totalsByCurrency,'revenue');
+        document.getElementById('open-commission').textContent=formatCurrencyTotals(data.totalsByCurrency,'openCommission');
+        document.getElementById('pending-commission').textContent=formatCurrencyTotals(data.totalsByCurrency,'pendingCommission');
+        document.getElementById('paid-commission').textContent=formatCurrencyTotals(data.totalsByCurrency,'paidCommission');
         renderBookings(Array.isArray(data.bookingDetails)?data.bookingDetails:[]);
         message.classList.add('hidden'); login.classList.add('hidden'); dashboard.classList.remove('hidden');
       }catch(error){message.textContent=error.message||'Datele partenerului nu au putut fi încărcate.'}

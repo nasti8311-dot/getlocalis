@@ -55,7 +55,7 @@ async function handleProviderRoute(request,env,ctx){
     const status=publish?"published":"draft";
     let providerName=String(body.providerName||"").trim();
     if(!providerName){
-      const provider=await env.DB.prepare("SELECT name FROM providers WHERE connect_account_id=? AND active=1 LIMIT 1").bind(account).first();
+      const provider=await env.DB.prepare("SELECT name FROM providers WHERE connect_account_id=? AND active=1 AND verification_status='verified' LIMIT 1").bind(account).first();
       providerName=String(provider?.name||"").trim();
     }
     await env.DB.prepare(`INSERT INTO experiences (
@@ -90,7 +90,7 @@ async function handleProviderRoute(request,env,ctx){
 async function resolveProviderAccount(request,env){
   const sessionProviderRef=await authenticateProviderSession(request,env).catch(()=>null);
   if(!sessionProviderRef||!env.DB)return "";
-  const sessionProvider=await env.DB.prepare("SELECT connect_account_id FROM providers WHERE provider_ref=? AND active=1 LIMIT 1").bind(sessionProviderRef).first();
+  const sessionProvider=await env.DB.prepare("SELECT connect_account_id FROM providers WHERE provider_ref=? AND active=1 AND verification_status='verified' LIMIT 1").bind(sessionProviderRef).first();
   const sessionAccount=String(sessionProvider?.connect_account_id||"").trim();
   return /^acct_[A-Za-z0-9]+$/.test(sessionAccount)?sessionAccount:"";
 }
@@ -100,7 +100,7 @@ async function handlePublicOffers(request,env){
   if(!env.DB)return json({offers:[]});
   try{
     await ensureExperiencesTable(env);
-    const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_connect_account_id,e.provider_name,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.capacity,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_address,e.meeting_city,e.meeting_country,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published'").all();
+    const experiences=await env.DB.prepare("SELECT e.id,e.experience_id,e.provider_connect_account_id,e.provider_name,e.title,e.title_en,e.title_ro,e.description,e.description_en,e.description_ro,e.price_cents,e.currency,e.available_times,e.capacity,e.meeting_point_name,e.meeting_point_name_en,e.meeting_point_name_ro,e.meeting_address,e.meeting_city,e.meeting_country,e.meeting_instructions,e.meeting_instructions_en,e.meeting_instructions_ro,e.arrival_minutes_before,e.category,e.image_url,e.gallery_urls,e.status FROM experiences e INNER JOIN providers p ON p.active=1 AND p.verification_status='verified' AND ((e.provider_connect_account_id IS NOT NULL AND e.provider_connect_account_id<>'' AND p.connect_account_id=e.provider_connect_account_id) OR ((e.provider_connect_account_id IS NULL OR e.provider_connect_account_id='') AND lower(p.name)=lower(e.provider_name))) WHERE e.status='published'").all();
     const blockedTourTitle = title => /old[ -]?town story walk|turul cu povești al centrului vechi|bucharest bike story/i.test(String(title||""));
     const providerExperiences=[];
     for (const x of (experiences.results||[])) {
@@ -142,7 +142,7 @@ async function handlePublicOffers(request,env){
     // marketplace catalogue above reads the separate experiences table, so
     // both published sources must be merged for the public website.
     await ensureOffersTable(env);
-    const approvedOffers=await env.DB.prepare("SELECT o.id,o.provider_ref,p.name AS provider_name,o.title,o.title_en,o.title_ro,o.description,o.description_en,o.description_ro,o.price_cents,o.currency,o.available_times,o.capacity,o.availability_rules,o.meeting_point_name,o.meeting_point_name_en,o.meeting_point_name_ro,o.meeting_address,o.meeting_city,o.meeting_country,o.meeting_instructions,o.meeting_instructions_en,o.meeting_instructions_ro,o.arrival_minutes_before,o.duration,o.guide_language,o.category,o.image_url,o.gallery_urls,o.pay_on_site_card,o.pay_on_site_cash,o.active FROM offers o INNER JOIN providers p ON p.provider_ref=o.provider_ref AND p.active=1 WHERE o.active=1 AND (o.approval_status IS NULL OR o.approval_status='approved') ORDER BY o.category ASC,o.title ASC,o.id ASC").all();
+    const approvedOffers=await env.DB.prepare("SELECT o.id,o.provider_ref,p.name AS provider_name,o.title,o.title_en,o.title_ro,o.description,o.description_en,o.description_ro,o.price_cents,o.currency,o.available_times,o.capacity,o.availability_rules,o.meeting_point_name,o.meeting_point_name_en,o.meeting_point_name_ro,o.meeting_address,o.meeting_city,o.meeting_country,o.meeting_instructions,o.meeting_instructions_en,o.meeting_instructions_ro,o.arrival_minutes_before,o.duration,o.guide_language,o.category,o.image_url,o.gallery_urls,o.pay_on_site_card,o.pay_on_site_cash,o.active FROM offers o INNER JOIN providers p ON p.provider_ref=o.provider_ref AND p.active=1 AND p.verification_status='verified' WHERE o.active=1 AND (o.approval_status IS NULL OR o.approval_status='approved') ORDER BY o.category ASC,o.title ASC,o.id ASC").all();
     const publicOffers=[];
     for(const offer of (approvedOffers.results||[])){
       const offerLike={
@@ -168,6 +168,10 @@ async function handlePublicOffers(request,env){
 async function createMarketplacePaymentIntent(request,env,ctx){
   let body;
   try{ body=await request.json(); }catch(_){ return json({error:"Invalid JSON payload"},400); }
+  if(body.customerTermsAccepted!==true || String(body.customerTermsVersion||"")!=="2026-12-30" || body.platformServiceImmediatePerformanceRequested!==true || body.platformServiceWithdrawalAcknowledged!==true){
+    return json({error:"Customer terms and immediate platform-service acknowledgement are required."},400);
+  }
+  body.platformServiceConsentAt=new Date().toISOString();
   if(!env.DB)return json({error:"D1 database not configured"},500);
 
   let experienceId=String(body.experienceId||body.tourKey||body.experienceKey||body.experience_id||"").trim().toLowerCase();
@@ -192,7 +196,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
 
       if(offer){
         const provider=await env.DB.prepare(
-          "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE provider_ref=? AND active=1 LIMIT 1"
+          "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE provider_ref=? AND active=1 AND verification_status='verified' LIMIT 1"
         ).bind(String(offer.provider_ref||"")).first();
 
         experienceId="offer-"+String(offer.id);
@@ -260,14 +264,14 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     let activeProvider=null;
     if(/^acct_[A-Za-z0-9]+$/.test(providerAccount)){
       activeProvider=await env.DB.prepare(
-        "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=? AND active=1 LIMIT 1"
+        "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=? AND active=1 AND verification_status='verified' LIMIT 1"
       ).bind(providerAccount).first();
       if(!activeProvider){
         return json({error:"Experience provider is not currently active"},409);
       }
     }else{
       activeProvider=await env.DB.prepare(
-        "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE name=? AND active=1 LIMIT 1"
+        "SELECT provider_ref,name,connect_account_id,active FROM providers WHERE name=? AND active=1 AND verification_status='verified' LIMIT 1"
       ).bind(String(experience.provider_name||"").trim()).first();
       if(!activeProvider){
         return json({error:"Experience provider is not currently active"},409);
@@ -573,15 +577,34 @@ function normalizeAvailableTimes(value){
   }catch(_){ }
   return raw.split(",").map(v=>v.trim()).filter(Boolean);
 }
-function toBucharestDate(dateValue,timeValue){
+export function toBucharestDate(dateValue,timeValue){
   const date=String(dateValue||"").trim(), time=String(timeValue||"").trim();
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return null;
   const [y,m,d]=date.split("-").map(Number),[hh,mm]=time.split(":").map(Number);
-  const guess=Date.UTC(y,m-1,d,hh,mm);
-  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date(guess));
-  const v=Object.fromEntries(parts.map(p=>[p.type,p.value]));
-  const offset=Date.UTC(Number(v.year),Number(v.month)-1,Number(v.day),Number(v.hour),Number(v.minute),Number(v.second))-guess;
-  return new Date(guess-offset);
+  const wallTime=Date.UTC(y,m-1,d,hh,mm,0);
+  const calendarCheck=new Date(wallTime);
+  if(calendarCheck.getUTCFullYear()!==y||calendarCheck.getUTCMonth()+1!==m||calendarCheck.getUTCDate()!==d)return null;
+
+  // A Bucharest wall-clock time must map to exactly one real instant.
+  // Sampling both sides of the DST transitions detects spring gaps (zero
+  // candidates) and autumn repeats (two candidates) instead of silently
+  // shifting or arbitrarily choosing one occurrence.
+  const offsets=new Set();
+  for(let delta=-36;delta<=36;delta+=6){
+    const sample=new Date(wallTime+delta*60*60*1000);
+    const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(sample);
+    const v=Object.fromEntries(parts.map(p=>[p.type,Number(p.value)]));
+    offsets.add(Date.UTC(v.year,v.month-1,v.day,v.hour,v.minute,v.second)-sample.getTime());
+  }
+
+  const candidates=[];
+  for(const offset of offsets){
+    const instant=new Date(wallTime-offset);
+    const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(instant);
+    const v=Object.fromEntries(parts.map(p=>[p.type,Number(p.value)]));
+    if(v.year===y&&v.month===m&&v.day===d&&v.hour===hh&&v.minute===mm&&v.second===0)candidates.push(instant);
+  }
+  return candidates.length===1?candidates[0]:null;
 }
 async function handleMarketplaceWebhook(request,env,ctx){
   let body,event;

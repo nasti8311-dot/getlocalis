@@ -287,6 +287,9 @@ export default {
 
       try {
         const data = JSON.parse(body);
+        if(data.customerTermsAccepted!==true || String(data.customerTermsVersion||"")!=="2026-12-30" || data.platformServiceImmediatePerformanceRequested!==true || data.platformServiceWithdrawalAcknowledged!==true || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T/.test(String(data.platformServiceConsentAt||""))){
+          return json({error:"Customer terms and immediate platform-service acknowledgement are required."},400);
+        }
 
         data.customerName = data.customerName || "";
         data.customerEmail = data.customerEmail || "";
@@ -349,6 +352,11 @@ export default {
         params.set("amount",String(amount));
         params.set("currency",currency);
         params.set("metadata[fiiviu_checkout]","1");
+        params.set("metadata[customer_terms_accepted]","1");
+        params.set("metadata[customer_terms_version]",String(data.customerTermsVersion||""));
+        params.set("metadata[platform_service_start_requested]","1");
+        params.set("metadata[platform_service_withdrawal_acknowledged]","1");
+        params.set("metadata[platform_service_consent_at]",String(data.platformServiceConsentAt||""));
         params.set("metadata[payment_model]","fiiviu_fee_20_direct_80");
         params.set("metadata[total_amount_cents]",String(totalAmountCents));
         params.set("metadata[fiiviu_fee_cents]",String(fiiviuFeeCents));
@@ -1355,6 +1363,7 @@ function getCancellationState(booking) {
   if (!start) {
     return {
       allowed: false,
+      canCancel: false,
       deadline: null
     };
   }
@@ -1489,19 +1498,46 @@ function zonedLocalDateTimeToInstant(
   second,
   timeZone
 ) {
-  // Convert a wall-clock time in the configured booking timezone to an
-  // absolute instant. Iterating the timezone offset avoids the one-pass DST
-  // edge case around the spring/fall clock changes.
-  let instantMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  // A local wall-clock time must map to exactly one absolute instant.
+  // Sampling offsets around the requested date detects DST gaps (no valid
+  // candidate) and repeated hours (more than one candidate) without silently
+  // shifting the booking or choosing an arbitrary occurrence.
+  const wallTime = Date.UTC(year, month - 1, day, hour, minute, second);
+  const offsets = new Set();
 
-  for (let i = 0; i < 4; i++) {
-    const offsetMs = timeZoneOffsetMs(new Date(instantMs), timeZone);
-    const corrected = Date.UTC(year, month - 1, day, hour, minute, second) - offsetMs;
-    if (corrected === instantMs) break;
-    instantMs = corrected;
+  for (let delta = -36; delta <= 36; delta += 6) {
+    const sample = new Date(wallTime + delta * 60 * 60 * 1000);
+    offsets.add(timeZoneOffsetMs(sample, timeZone));
   }
 
-  return new Date(instantMs);
+  const candidates = [];
+  for (const offset of offsets) {
+    const instant = new Date(wallTime - offset);
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(instant);
+    const values = Object.fromEntries(parts.map(part => [part.type, Number(part.value)]));
+
+    if (
+      values.year === year &&
+      values.month === month &&
+      values.day === day &&
+      values.hour === hour &&
+      values.minute === minute &&
+      values.second === second
+    ) {
+      candidates.push(instant);
+    }
+  }
+
+  return candidates.length === 1 ? candidates[0] : null;
 }
 
 function timeZoneOffsetMs(date, timeZone) {
@@ -1932,7 +1968,9 @@ export async function finalizePaidBooking(
             bookings.cancellation_token,
             excluded.cancellation_token
           ),
-          updated_at=CURRENT_TIMESTAMP`
+          updated_at=CURRENT_TIMESTAMP
+        WHERE bookings.status NOT IN ('cancelled','canceled','cancellation_processing','refunded')
+          AND COALESCE(bookings.payment_status,'') <> 'refunded'`
       )
       .bind(
         bookingId,
@@ -1988,6 +2026,25 @@ export async function finalizePaidBooking(
       )
       .bind(paymentIntent.id)
       .first();
+
+    if (!booking) {
+      throw new Error("Paid booking could not be loaded after finalization.");
+    }
+
+    // Stripe may redeliver payment_intent.succeeded after a refund/cancellation.
+    // The guarded upsert above preserves terminal states; stop here so a replay
+    // cannot send a fresh confirmation or recreate proof/access credentials.
+    if (
+      ["cancelled", "canceled", "cancellation_processing", "refunded"].includes(String(booking.status || "")) ||
+      String(booking.payment_status || "") === "refunded"
+    ) {
+      console.warn("FiiViu payment finalization replay ignored for terminal booking", {
+        bookingId: booking.booking_id,
+        status: booking.status,
+        paymentStatus: booking.payment_status
+      });
+      return;
+    }
 
     if (booking && !String(booking.booking_access_token || "").trim()) {
       const bookingAccessToken = providerRandomHex(32);
@@ -3343,9 +3400,10 @@ async function handleAdminResendProviderContract(request, env) {
     const row = await env.DB.prepare("SELECT p.provider_ref,p.name,p.company_name,p.cui,p.representative_name,a.email,l.accepted_at,l.contract_version,l.contract_sha256 FROM provider_accounts a JOIN providers p ON p.provider_ref=a.provider_ref JOIN vendor_contract_logs l ON l.provider_ref=p.provider_ref WHERE lower(a.email)=? AND lower(p.contact_email)=? ORDER BY l.accepted_at DESC LIMIT 1").bind(email,email).first();
     if (!row) return json({ error: "No matching provider contract found." }, 404);
     const acceptedAt = String(row.accepted_at || ""); const version = String(row.contract_version || "");
-    if (!acceptedAt || !["v1.0","v1.1","v1.2"].includes(version)) return json({ error: "Stored contract metadata is incomplete." }, 409);
+    if (!acceptedAt || !["v1.0","v1.1","v1.2","v1.3"].includes(version)) return json({ error: "Stored contract metadata is incomplete." }, 409);
     let snapshot = ["FiiViu Partnervertrag / Bedingungen fuer Erlebnisanbieter","Vertragsversion: " + version,"Platformă: FiiViu S.R.L. | https://fiiviu.ro/legal/anbieter-bedingungen.html","Anbieter: " + String(row.company_name || row.name || ""),"CUI: " + String(row.cui || ""),"Gesetzlicher Vertreter: " + String(row.representative_name || ""),"E-Mail: " + email,"Akzeptiert am (UTC): " + acceptedAt,"","1. Gegenstand und Vermittlung: FiiViu vermittelt Kunden an Anbieter und stellt Buchungs-, Zahlungs- und Kommunikationsfunktionen bereit. Der Dienstleistungsvertrag kommt direkt zwischen Kunde und Anbieter zustande. Im 20/80-Modell zahlt der Kunde 20 Prozent des Gesamtpreises online an FiiViu; die verbleibenden 80 Prozent zahlt er direkt vor Ort an den Anbieter.","2. Anbieterangaben: Der Anbieter stellt vollstaendige und richtige Unternehmens-, Kontakt-, Register- und Zahlungsdaten sowie gesetzlich erforderliche Nachweise bereit.","3. Qualitaet und Rechtmaessigkeit: Der Anbieter bietet nur rechtmaessige Leistungen an, fuer die erforderliche Genehmigungen, Versicherungen und Qualifikationen vorliegen. Preise, Verfuegbarkeit, Treffpunkt, Teilnahme-, Sicherheits- und Stornierungsangaben muessen aktuell sein.","4. Provision und Zahlungen: Die 20-Prozent-Online-Anzahlung wird ueber Stripe direkt an FiiViu gezahlt und deckt die vereinbarte Vermittlungsprovision vollstaendig ab. Der Anbieter zieht die verbleibenden 80 Prozent direkt vor Ort ein, bar und/oder per Kartenterminal entsprechend den im Angebot angegebenen Zahlungsarten.","5. Ranking und Sichtbarkeit: Die Platzierung kann von Kategorie, Verfuegbarkeit, Relevanz, Aktualitaet, Preis, Nachfrage, Qualitaet und Vollstaendigkeit abhaengen. Eine bestimmte Platzierung wird nicht garantiert.","6. Sperrung und Beendigung: FiiViu kann Angebote bei gesetzlichen Pflichten, Sicherheitsrisiken, fehlenden Nachweisen, erheblichen Vertragsverletzungen oder unrichtigen Angaben sperren oder entfernen. Gesetzliche Rechte bleiben unberuehrt.","7. Anbieterbeschwerden: Beschwerden zu technischen Problemen, Massnahmen oder diesen Bedingungen koennen kostenlos an info@fiiviu.ro gerichtet werden.","8. Datenschutz: Beide Parteien beachten die anwendbaren Datenschutzgesetze. Der Anbieter verwendet Kundendaten nur im rechtlich zulaessigen Umfang.","9. Geistiges Eigentum: Der Anbieter gewaehrleistet die rechtmaessige Nutzung seiner Bilder, Texte, Marken und sonstigen Inhalte und raeumt FiiViu ein einfaches Nutzungsrecht fuer die Plattformdarstellung ein.","10. Haftung: Der Anbieter haftet nach den gesetzlichen Vorschriften fuer seine Leistung und fuer rechtswidrige oder unrichtige von ihm bereitgestellte Inhalte.","11. Aenderungen: Bedingungen werden mit angemessener Vorankuendigung geaendert, soweit gesetzlich erforderlich. Wesentliche Aenderungen wirken nicht unzulaessig auf bereits geschlossene Buchungen zurueck.","12. Anwendbares Recht: Es gilt rumaenisches Recht unter Beachtung zwingender EU- und Verbraucherschutzvorschriften.","13. Unternehmensangaben: Die vollstaendigen Unternehmensdaten von FiiViu S.R.L. werden vor dem oeffentlichen Launch im Impressum veroeffentlicht.","","Diese Vertragsfassung wird durch die ausdrueckliche elektronische Zustimmung des angegebenen gesetzlichen Vertreters angenommen. Die Zustimmung wird mit Zeitstempel, IP-Adresse, User-Agent, Vertragsversion und SHA-256-Pruefsumme protokolliert."].join("\n");
     if (version === "v1.2") snapshot = buildProviderContractSnapshotV12({companyName:String(row.company_name || row.name || ""),cui:String(row.cui || ""),representativeName:String(row.representative_name || ""),email,acceptedAt});
+    if (version === "v1.3") snapshot = buildProviderContractSnapshotV13({companyName:String(row.company_name || row.name || ""),cui:String(row.cui || ""),representativeName:String(row.representative_name || ""),email,acceptedAt});
     if (version === "v1.1") snapshot = ["FiiViu – Contract de parteneriat și condiții pentru furnizorii de experiențe","Versiunea contractului: "+version,"Platformă: FiiViu S.R.L. | https://fiiviu.ro/legal/anbieter-bedingungen.html","Furnizor: "+String(row.company_name || row.name || ""),"CUI: "+String(row.cui || ""),"Reprezentant legal: "+String(row.representative_name || ""),"E-mail: "+email,"Acceptat la (UTC): "+acceptedAt,"","1. Obiect și intermediere: FiiViu conectează clienții cu furnizorii și oferă funcții de rezervare, plată și comunicare. Contractul de prestare a serviciului se încheie direct între client și furnizor. În modelul 20/80, clientul plătește online către FiiViu 20% din prețul total, iar restul de 80% direct furnizorului, la fața locului.","2. Datele furnizorului: Furnizorul transmite date complete și corecte despre companie, contact, registru și plăți, precum și documentele justificative cerute de lege.","3. Calitate și legalitate: Furnizorul oferă numai servicii legale pentru care deține autorizațiile, asigurările și calificările necesare. Informațiile despre preț, disponibilitate, locul întâlnirii, participare, siguranță și anulare trebuie să fie actuale.","4. Comision și plăți: Avansul online de 20% este plătit prin Stripe direct către FiiViu și acoperă integral comisionul de intermediere convenit. Furnizorul încasează restul de 80% direct la fața locului, în numerar și/sau prin terminal de card, conform metodelor indicate în ofertă.","5. Ordine și vizibilitate: Poziționarea poate depinde de categorie, disponibilitate, relevanță, actualitate, preț, cerere, calitate și completitudinea datelor. Nu este garantată o anumită poziție.","6. Suspendare și încetare: FiiViu poate suspenda sau elimina ofertele atunci când o impun obligațiile legale, riscurile de siguranță, lipsa documentelor, încălcările contractuale grave sau informațiile incorecte. Drepturile prevăzute de lege rămân valabile.","7. Reclamațiile furnizorilor: Reclamațiile privind probleme tehnice, măsuri sau aceste condiții pot fi trimise gratuit la info@fiiviu.ro.","8. Protecția datelor: Ambele părți respectă legislația aplicabilă privind protecția datelor. Furnizorul utilizează datele clienților numai în limitele permise de lege.","9. Proprietate intelectuală: Furnizorul garantează utilizarea legală a imaginilor, textelor, mărcilor și celorlalte materiale și acordă FiiViu un drept neexclusiv de utilizare pentru afișarea pe platformă.","10. Răspundere: Furnizorul răspunde potrivit legii pentru serviciile sale și pentru conținutul ilegal sau incorect furnizat.","11. Modificări: Modificările condițiilor sunt comunicate cu un preaviz rezonabil atunci când legea o cere. Modificările importante nu se aplică retroactiv rezervărilor încheiate, cu excepția cazurilor permise de lege.","12. Legea aplicabilă: Se aplică dreptul român, cu respectarea normelor imperative ale UE și a protecției consumatorilor.","13. Datele societății: Datele complete ale FiiViu S.R.L. vor fi publicate înainte de lansarea publică pe pagina de informații juridice.","","Această versiune a contractului este acceptată prin consimțământul electronic expres al reprezentantului legal indicat. Acceptarea este înregistrată cu marcaj temporal, adresă IP, User-Agent, versiunea contractului și amprenta SHA-256."].join("\n");
     if (await hashProviderSession(snapshot) !== String(row.contract_sha256 || "")) return json({ error: "Contract hash mismatch; no email sent." }, 409);
     const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { "Authorization": "Bearer " + String(env.RESEND_API_KEY).trim(), "Content-Type": "application/json" }, body: JSON.stringify({ from: "FiiViu <noreply@fiiviu.ro>", to: [email], subject: "Contractul de parteneriat FiiViu acceptat (" + version + ")", text: "În atașament găsiți contractul de parteneriat acceptat la data de " + acceptedAt + " UTC.", attachments: [{ filename: "FiiViu-Contract-Parteneriat-" + version + ".pdf", content: buildProviderContractPdf(snapshot) }] }) });
@@ -3356,6 +3414,10 @@ async function handleAdminResendProviderContract(request, env) {
 async function handleProviderRegistration(request,env){
   if(request.method!=="POST")return json({error:"Method Not Allowed"},405);
   if(!env.DB)return json({error:"Baza de date nu este configurată."},500);
+  // Fail closed until the platform operator is legally registered and its official identity is configured.
+  if(!String(env.LEGAL_ENTITY_NAME||"").trim()||!String(env.LEGAL_ENTITY_ADDRESS||"").trim()||!String(env.LEGAL_ENTITY_CUI||"").trim()||!String(env.LEGAL_ENTITY_REGISTRATION_NUMBER||"").trim()){
+    return json({error:"Înregistrarea furnizorilor va fi activată după înregistrarea juridică a operatorului FiiViu și configurarea datelor oficiale ale societății."},503);
+  }
   // Account registration must not be blocked by an optional contract-email delivery outage.
   try{
     await ensureProvidersTable(env);
@@ -3391,8 +3453,8 @@ async function handleProviderRegistration(request,env){
     const acceptedAt=new Date().toISOString();
     const ipAddress=String(request.headers.get("CF-Connecting-IP")||"unknown").slice(0,128);
     const userAgent=String(request.headers.get("User-Agent")||"unknown").slice(0,1000);
-    const contractVersion="v1.2";
-    const contractSnapshot=buildProviderContractSnapshotV12({companyName,cui,representativeName,email,acceptedAt});
+    const contractVersion="v1.3";
+    const contractSnapshot=buildProviderContractSnapshotV13({companyName,cui,representativeName,email,acceptedAt});
     const contractHash=await hashProviderSession(contractSnapshot);
     const contractLogId=crypto.randomUUID();
     await env.DB.batch([
@@ -3409,10 +3471,10 @@ async function handleProviderRegistration(request,env){
         body:JSON.stringify({
           from:"FiiViu <noreply@fiiviu.ro>",
           to:[email],
-          subject:"Contractul de parteneriat FiiViu acceptat (v1.2)",
-          text:"Îți mulțumim pentru înregistrarea la FiiViu. În atașament găsești contractul de parteneriat, versiunea v1.2, acceptat la data de "+acceptedAt+" UTC. Autentificare: https://fiiviu.ro/provider.html",
-          html:"<p>Îți mulțumim pentru înregistrarea la FiiViu.</p><p>În atașament găsești contractul de parteneriat, versiunea <strong>v1.2</strong>, acceptat la data de "+acceptedAt+" UTC.</p><p><a href=\"https://fiiviu.ro/provider.html\">Accesează panoul furnizorului</a></p>",
-          attachments:[{filename:"FiiViu-Contract-Parteneriat-v1.2.pdf",content:pdf}]
+          subject:"Contractul de parteneriat FiiViu acceptat ("+contractVersion+")",
+          text:"Îți mulțumim pentru înregistrarea la FiiViu. În atașament găsești contractul de parteneriat, versiunea "+contractVersion+", acceptat la data de "+acceptedAt+" UTC. Autentificare: https://fiiviu.ro/provider.html",
+          html:"<p>Îți mulțumim pentru înregistrarea la FiiViu.</p><p>În atașament găsești contractul de parteneriat, versiunea <strong>"+contractVersion+"</strong>, acceptat la data de "+acceptedAt+" UTC.</p><p><a href=\"https://fiiviu.ro/provider.html\">Accesează panoul furnizorului</a></p>",
+          attachments:[{filename:"FiiViu-Contract-Parteneriat-"+contractVersion+".pdf",content:pdf}]
         })
       });
       const result=await response.json().catch(()=>({}));
@@ -3468,6 +3530,48 @@ function buildProviderContractSnapshotV12({companyName,cui,representativeName,em
   ].join("\n");
 }
 
+function buildProviderContractSnapshotV13({companyName,cui,representativeName,email,acceptedAt}){
+  return [
+    "FiiViu - Contract de parteneriat si conditii pentru furnizorii de experiente",
+    "Versiunea contractului: v1.3",
+    "Platforma: FiiViu | https://fiiviu.ro/legal/termeni-furnizori.html?lang=ro",
+    "Datele de identificare ale operatorului platformei:",
+    "Denumire completa: ____________________",
+    "CUI: ____________________",
+    "Numar Registrul Comertului: ____________________",
+    "Adresa completa a sediului social: ____________________",
+    "Cod TVA (daca exista): ____________________",
+    "Furnizor: "+companyName,
+    "CUI: "+cui,
+    "Reprezentant legal: "+representativeName,
+    "E-mail: "+email,
+    "Acceptat la (UTC): "+acceptedAt,
+    "",
+    "1. Obiect: FiiViu conecteaza clientii cu furnizorii si pune la dispozitie functii de rezervare, plata si comunicare. Contractul de prestare a serviciului se incheie direct intre client si furnizor. In modelul 20/80, clientul plateste online catre FiiViu 20% din pretul total afisat, ca pret pentru serviciul propriu de platforma/intermediere al FiiViu; restul de 80% reprezinta pretul experientei si se plateste direct furnizorului, la fata locului. Furnizorul nu datoreaza FiiViu un comision separat. FiiViu nu incaseaza, nu pastreaza si nu transfera suma de 80%. Furnizorul ramane responsabil pentru executarea legala, sigura si conforma cu contractul.",
+    "2. Datele furnizorului: Furnizorul transmite numele, adresa, telefonul, e-mailul, datele registrului, informatiile de plata si celelalte dovezi cerute de lege. FiiViu poate amana listarea pana la primirea datelor obligatorii.",
+    "3. Calitate si legalitate: Furnizorii pot oferi numai servicii legale pentru care detin autorizatiile, asigurarile si calificarile necesare. Informatiile privind pretul, disponibilitatea, locul intalnirii, participarea, siguranta si anularea trebuie sa fie corecte si actuale.",
+    "4. Serviciul de platforma si platile: In modelul 20/80, clientul plateste online catre FiiViu, prin Stripe, 20% din pretul total afisat, ca pret pentru serviciul propriu de platforma/intermediere al FiiViu. Acest tarif este platit de client, nu este o datorie separata a furnizorului si nu reprezinta un avans incasat de FiiViu in numele furnizorului. Furnizorul incaseaza restul de 80% direct de la client, la fata locului, in numerar si/sau cu cardul, conform metodelor activate in oferta. FiiViu nu incaseaza, nu pastreaza si nu transfera suma de 80%. Cei 20% sunt inclusi in pretul total afisat si nu se adauga peste acesta. In programul actual nu se percep furnizorului taxe de inregistrare, configurare, listare, lunare sau abonament si niciun comision separat. Anularile sunt reglementate la sectiunea 16; rambursarea taxei online se face conform conditiilor comunicate clientului si drepturilor legale imperative.",
+    "5. Ordonare si vizibilitate: Pozitia ofertelor poate depinde de categorie, disponibilitate, relevanta pentru cautare, actualitate, pret, cerere, calitate si completitudinea tehnica a datelor. Evidentierile comerciale platite, daca exista, vor fi marcate ca atare. Nu este garantata o anumita pozitie.",
+    "6. Suspendare si incetare: FiiViu poate suspenda sau elimina oferte daca legea, riscurile de securitate, lipsa documentelor, incalcarile contractuale semnificative sau informatiile incorecte o impun. Motivele vor fi comunicate pe un suport durabil atunci cand legea o cere. Incetarea obisnuita respecta termenele convenite si drepturile imperative.",
+    "7. Reclamatii ale furnizorilor: Furnizorii pot depune gratuit reclamatii privind probleme tehnice, masuri sau acesti termeni la info@fiiviu.ro. FiiViu va analiza reclamatiile intr-un termen rezonabil si va comunica individual rezultatul. Daca FiiViu se califica drept intreprindere mica in sensul Regulamentului (UE) 2019/1150, se aplica exceptiile legale pentru anumite obligatii P2B; acest statut este verificat intern.",
+    "8. Protectia datelor: Datele personale ale furnizorilor sunt prelucrate conform politicii de confidentialitate si legislatiei aplicabile. Furnizorii trebuie sa utilizeze datele personale ale clientilor numai in limitele permise de lege.",
+    "9. Proprietate intelectuala: Furnizorii garanteaza ca imaginile, textele, marcile si celelalte materiale furnizate FiiViu pot fi utilizate legal si nu incalca drepturile tertilor. FiiViu primeste un drept neexclusiv de utilizare pentru platforma pe durata si in scopul relatiei.",
+    "10. Raspundere: Furnizorii raspund potrivit legii pentru serviciile si continutul ilegal sau inexact furnizat. Orice despagubire catre FiiViu se aplica numai in masura permisa de lege si daca prejudiciul rezulta dintr-o incalcare imputabila furnizorului.",
+    "11. Modificari: Modificarile sunt comunicate cu un termen rezonabil atunci cand legea o cere. Modificarile importante nu se aplica retroactiv rezervarilor incheiate, cu exceptia cazurilor permise de lege.",
+    "12. Legea aplicabila: Se aplica dreptul roman, cu respectarea normelor imperative ale UE si a protectiei consumatorilor. Competenta se stabileste potrivit normelor imperative aplicabile.",
+    "13. Datele societatii: Datele de identificare ale operatorului platformei FiiViu vor fi completate din documentele oficiale: denumire completa, CUI, numar de inregistrare la Registrul Comertului, adresa completa a sediului social si cod TVA (daca exista). Pana la completare, aceste campuri raman necompletate.",
+    "14. Contul furnizorului si oferte: Dupa inregistrarea reusita, furnizorul primeste acces la propriul cont. Din acest cont isi poate crea ofertele si, in masura in care functia este disponibila, le poate modifica si poate consulta rezervarile si detaliile aferente contului sau. Ofertele pot fi supuse verificarii sau aprobarii FiiViu inainte de publicare. Datele de autentificare trebuie pastrate confidential.",
+    "15. Rezervari si prestarea serviciilor: Furnizorul trebuie sa mentina corecte si actuale preturile, datele, capacitatea disponibila, punctul de intalnire, descrierea serviciului si metodele de plata la fata locului activate. O rezervare confirmata prin FiiViu dupa plata online trebuie onorata conform informatiilor afisate in oferta. Furnizorul raspunde pentru personal, autorizatii, siguranta, calitate, informarea clientilor, documentele fiscale si taxele aferente serviciului. Nu pot fi solicitate taxe suplimentare nedeclarate.",
+    "16. Anulari si neprezentare: Daca clientul anuleaza cu cel putin 24 de ore inainte de inceperea experientei, taxa online de 20% pentru serviciul de platforma este rambursata integral prin metoda initiala de plata. Daca anuleaza cu mai putin de 24 de ore inainte, taxa online pentru serviciul de platforma nu se ramburseaza, in principiu, in masura permisa de lege. Dupa inceperea experientei, anularea online nu mai este disponibila, sub rezerva drepturilor legale imperative. Daca furnizorul anuleaza o rezervare confirmata si experienta nu are loc, taxa online de 20% este rambursata integral; orice suma din cei 80% platita direct furnizorului se ramburseaza de catre furnizor atunci cand este datorata. Furnizorul trebuie sa raporteze fara intarziere anularea prin contul sau catre FiiViu si sa informeze clientul. In caz de neprezentare a clientului, taxa online pentru serviciul de platforma nu se ramburseaza, in principiu, conform conditiilor comunicate si legii aplicabile. Furnizorul informeaza FiiViu fara intarziere despre orice rambursare a sumei de 80% platite direct la fata locului, pentru verificarea si ajustarea manuala a comisionului de afiliere, daca este cazul. FiiViu nu incaseaza restul de 80%.",
+    "17. Vizibilitate si promovare: FiiViu poate promova ofertele prin website, campanii digitale, retele sociale, materiale publicitare si suporturi cu cod QR amplasate in unitati de cazare precum apartamente de vacanta/Airbnb si alte locatii partenere din turism. Aceste activitati se pot modifica; nu se garanteaza un anumit nivel de vizibilitate, un numar de solicitari sau rezervari ori o anumita pozitie.",
+    "18. Comunicarea cu clientii: Furnizorul poate utiliza datele de rezervare si de contact numai pentru executarea si gestionarea rezervarii respective si in alte scopuri permise de lege. Clientii nu pot fi determinati sa efectueze plati nedeclarate sau rezervari in afara platformei.",
+    "",
+    "19. Cooperare fiscala si raportarea platformei (DAC7): Furnizorul transmite catre FiiViu informatii corecte si actualizate necesare raportarilor fiscale si ale platformei prevazute de lege. Acestea pot include numele complet sau denumirea societatii, adresa profesionala si de domiciliu, numarul de identificare fiscala, rezidenta fiscala, data nasterii sau datele de inregistrare si datele contului financiar cerute de lege. Furnizorul actualizeaza fara intarziere aceste informatii si coopereaza la verificarile impuse de lege. In masura in care FiiViu are obligatii de raportare potrivit DAC7 sau altor norme fiscale, FiiViu transmite autoritatii competente informatiile si datele tranzactiilor cerute de lege. Raportarea nu schimba responsabilitatea furnizorului pentru propriile impozite, facturi si documente justificative. FiiViu poate suspenda publicarea sau functiile de rezervare pana la furnizarea si verificarea informatiilor obligatorii.",
+    "20. Versiunea contractului: v1.3, in vigoare de la 30 decembrie 2026. Contractul acceptat este generat in format PDF si transmis furnizorului; amprenta SHA-256 si datele acceptarii sunt pastrate in jurnalul electronic.",
+    "Consimtamant electronic expres: reprezentantul legal bifeaza personal caseta de acceptare in formularul de inregistrare. Acceptarea este inregistrata cu marcaj temporal, adresa IP, User-Agent, versiunea contractului si amprenta SHA-256."
+  ].join("\n");
+}
+
 function buildProviderContractPdf(snapshot){
   const ascii=String(snapshot||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
     .replace(/[–—]/g,"-").replace(/[“”]/g,'"').replace(/[’‘]/g,"'").replace(/[^\x20-\x7E\n]/g," ");
@@ -3491,7 +3595,7 @@ function buildProviderContractPdf(snapshot){
   const pageRefs=pages.map((_,i)=>(5+i*2)+" 0 R").join(" ");
   objects[2]="<< /Type /Pages /Kids ["+pageRefs+"] /Count "+pages.length+" >>";
   objects[3]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
-  const pdfVersion=String(snapshot||"").match(/(?:Versiunea contractului|Vertragsversion):\s*(v\d+\.\d+)/i)?.[1]||"v1.2";
+  const pdfVersion=String(snapshot||"").match(/(?:Versiunea contractului|Vertragsversion):\s*(v\d+\.\d+)/i)?.[1]||"v1.3";
   objects[4]="<< /Producer (FiiViu) /Title (Contract de parteneriat FiiViu "+pdfVersion+") >>";
   pages.forEach((lines,i)=>{
     const pageId=5+i*2,streamId=pageId+1;

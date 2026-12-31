@@ -1,5 +1,7 @@
 import { calculateSettlementReleaseAt } from "../stripe-webhook.js";
 import { getCancellationState, parseBookingDateTime } from "../worker-entry.js";
+import { toBucharestDate } from "../marketplace-entry.js";
+import { getBookingEventTimestamp } from "../worker.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -39,6 +41,13 @@ test("booking cancellation is race-protected and idempotent", () => {
   assert.match(source, /fiiviu-cancel-/);
   assert.match(source, /status\s*=\s*['"]cancelled['"],\s*payment_status\s*=\s*['"]refunded['"]/);
   assert.match(source, /status\s*=\s*['"]confirmed['"]/);
+});
+
+test("payment finalization replay cannot revive a cancelled or refunded booking", () => {
+  const source = read("worker-entry.js");
+  assert.match(source, /ON CONFLICT\(payment_intent_id\) DO UPDATE SET[\s\S]*?WHERE bookings\.status NOT IN \('cancelled','canceled','cancellation_processing','refunded'\)/);
+  assert.match(source, /COALESCE\(bookings\.payment_status,''\) <> 'refunded'/);
+  assert.match(source, /payment finalization replay ignored for terminal booking/);
 });
 
 test("runtime schema evolution is not used by launch paths", () => {
@@ -165,30 +174,30 @@ test("homepage sends no client-priced amount and preserves the source offer ID",
   assert.match(html, /<html lang="en">/);
 });
 
-test("provider self-registration requires explicit contract acceptance and stores v1.2 evidence", () => {
+test("provider self-registration requires explicit contract acceptance and stores v1.3 evidence", () => {
   const worker = read("worker-entry.js");
   const page = read("anbieter-register.html");
-  const terms = read("legal/anbieter-bedingungen.html");
+  const terms = read("legal/termeni-furnizori.html");
   const migration = read("migrations/018_provider_self_registration_contracts.sql");
   assert.match(worker, /url\.pathname === "\/api\/provider-register"/);
   assert.match(worker, /body\.accept_contract!==true/);
-  assert.match(worker, /contractVersion="v1\.2"/);
-  assert.match(worker, /buildProviderContractSnapshotV12/);
+  assert.match(worker, /contractVersion="v1\.3"/);
+  assert.match(worker, /buildProviderContractSnapshotV13/);
   assert.match(worker, /Denumire completa: ____________________/);
   assert.match(worker, /Numar Registrul Comertului: ____________________/);
   assert.match(worker, /Cod TVA \(daca exista\): ____________________/);
-  assert.match(worker, /attachments:\[\{filename:"FiiViu-Contract-Parteneriat-v1\.2\.pdf",content:pdf\}\]/);
-  assert.match(worker, /\["v1\.0","v1\.1","v1\.2"\]/);
+  assert.match(worker, /attachments:\[\{filename:"FiiViu-Contract-Parteneriat-"\+contractVersion\+"\.pdf",content:pdf\}\]/);
+  assert.match(worker, /\["v1\.0","v1\.1","v1\.2","v1\.3"\]/);
   assert.match(worker, /hashProviderSession\(snapshot\) !== String\(row\.contract_sha256/);
   assert.match(page, /accept_contract:field\("accept_contract"\)\.checked/);
   assert.match(page, /privacy_notice_acknowledged:field\("privacy_notice_acknowledged"\)\.checked/);
   assert.match(page, /id="acceptContract" name="accept_contract" type="checkbox" required/);
   assert.match(page, /id="acknowledgePrivacy" name="privacy_notice_acknowledged" type="checkbox" required/);
   assert.doesNotMatch(page, /type="checkbox" checked disabled/);
-  assert.match(page, /versiunea v1\.2/);
+  assert.match(page, /versiunea v1\.3/);
   assert.match(terms, /20% din prețul total/);
   assert.match(terms, /taxe de înregistrare, configurare, listare, lunare sau abonament/);
-  assert.match(terms, /avansul online de 20% este rambursat integral/);
+  assert.match(terms, /tariful online de 20% este rambursat integral/);
   assert.match(terms, /suporturi cu cod QR/);
   assert.match(terms, /Vollständiger Firmenname: ____________________/);
   assert.match(terms, /Handelsregisternummer: ____________________/);
@@ -257,8 +266,48 @@ test("cancellation policy enforces the 24-hour boundary", () => {
   assert.equal(getCancellationState({ booking_date: "2030-06-15", booking_time: "14:30" }).allowed, true);
   assert.equal(getCancellationState({ booking_date: "2020-06-15", booking_time: "14:30" }).allowed, false);
   assert.equal(getCancellationState({ booking_date: "not-a-date", booking_time: "14:30" }).allowed, false);
+  assert.equal(getCancellationState({ booking_date: "not-a-date", booking_time: "14:30" }).canCancel, false);
 });
 
+
+test("affiliate commission and manual payouts are currency-separated", () => {
+  const worker = read("worker.js");
+  const partner = read("partner.html");
+  const admin = read("admin.html");
+  const adminIndex = read("admin/index.html");
+  const migration = read("migrations/030_partner_payout_currency.sql");
+  const deploy = read(".github/workflows/deploy-production.yml");
+  assert.match(worker, /GROUP BY currency/);
+  assert.match(worker, /totalsByCurrency/);
+  assert.match(worker, /WHERE partner_ref = \? AND currency = \? AND reference = \?/);
+  assert.match(worker, /INSERT INTO partner_payouts \(partner_ref,amount_cents,currency,payout_date,status,reference\)/);
+  assert.match(migration, /ADD COLUMN currency TEXT NOT NULL DEFAULT 'EUR'/);
+  assert.match(partner, /formatCurrencyTotals\(data\.totalsByCurrency/);
+  assert.match(admin, /id="payoutCurrency"/);
+  assert.match(admin, /totalsByCurrency,'openCommission'/);
+  assert.match(adminIndex, /id="payoutCurrency"/);
+  assert.match(adminIndex, /totalsByCurrency,'openCommission'/);
+  assert.match(deploy, /SELECT partner_ref,amount_cents,currency,payout_date,status FROM partner_payouts LIMIT 0/);
+});
+
+test("Bucharest booking and cancellation times reject DST gaps and repeated hours", () => {
+  const winter = new Date("2027-01-15T08:00:00.000Z");
+  const summer = new Date("2027-07-15T07:00:00.000Z");
+  assert.equal(toBucharestDate("2027-01-15", "10:00")?.toISOString(), winter.toISOString());
+  assert.equal(toBucharestDate("2027-07-15", "10:00")?.toISOString(), summer.toISOString());
+  assert.equal(toBucharestDate("2027-03-28", "03:30"), null);
+  assert.equal(toBucharestDate("2027-10-31", "03:30"), null);
+
+  assert.equal(parseBookingDateTime("2027-01-15", "10:00")?.toISOString(), winter.toISOString());
+  assert.equal(parseBookingDateTime("2027-07-15", "10:00")?.toISOString(), summer.toISOString());
+  assert.equal(parseBookingDateTime("2027-03-28", "03:30"), null);
+  assert.equal(parseBookingDateTime("2027-10-31", "03:30"), null);
+
+  assert.equal(getBookingEventTimestamp("2027-01-15", "10:00"), Date.parse(winter.toISOString()) / 1000);
+  assert.equal(getBookingEventTimestamp("2027-07-15", "10:00"), Date.parse(summer.toISOString()) / 1000);
+  assert.equal(getBookingEventTimestamp("2027-03-28", "03:30"), null);
+  assert.equal(getBookingEventTimestamp("2027-10-31", "03:30"), null);
+});
 
 test("legacy partner token endpoint is disabled", () => {
   const source = read("worker.js");
@@ -267,7 +316,7 @@ test("legacy partner token endpoint is disabled", () => {
   const block = source.slice(start, end);
   assert.match(block, /Legacy partner token endpoint disabled/);
   assert.ok(block.includes("},410,corsHeaders);"));
-  assert.doesNotMatch(block, /generatePartnerToken\\(\\)/);
+  assert.doesNotMatch(block, /generatePartnerToken\(\)/);
   assert.doesNotMatch(block, /INSERT INTO partner_auth_tokens/);
 });
 
@@ -600,7 +649,7 @@ test("legacy marketplace provider auth fallbacks are disabled", () => {
 
 test("marketplace catalog and checkout require an active provider", () => {
   const source = read("marketplace-entry.js");
-  assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
+  assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 AND verification_status='verified' LIMIT 1/);
   assert.ok(source.includes("WHERE e.status='published'"));
   assert.match(source, /FROM offers o INNER JOIN providers p ON p\.provider_ref=o\.provider_ref AND p\.active=1/);
   assert.match(source, /o\.active=1 AND \(o\.approval_status IS NULL OR o\.approval_status='approved'\)/);
@@ -772,7 +821,7 @@ test("marketplace checkout replaces client booking IDs with a server-generated I
 test("marketplace checkout requires a published experience and active provider", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /String\(experience\.status\)!=="published"/);
-  assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 LIMIT 1/);
+  assert.match(source, /FROM providers WHERE provider_ref=\? AND active=1 AND verification_status='verified' LIMIT 1/);
   assert.match(source, /Experience provider is not currently active/);
 });
 
@@ -877,7 +926,7 @@ test("all legacy admin auth comparisons trim configured and incoming credentials
 
 test("marketplace checkout revalidates that the experience provider is active", () => {
   const source = read("marketplace-entry.js");
-  assert.match(source, /SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=\? AND active=1 LIMIT 1/);
+  assert.match(source, /SELECT provider_ref,name,connect_account_id,active FROM providers WHERE connect_account_id=\? AND active=1 AND verification_status='verified' LIMIT 1/);
   assert.match(source, /Experience provider is not currently active/);
   assert.match(source, /body\.providerName=String\(bodyProviderName\|\|experience\.provider_name\|\|""\)/);
 });
@@ -1139,12 +1188,18 @@ test("production request entrypoints use the active worker modules, not legacy w
   assert.match(read("marketplace-entry.js"), /worker-entry\.js/);
 });
 
+test("legacy provider terms URL redirects to the canonical multilingual provider terms", () => {
+  const legacy = read("legal/anbieter-bedingungen.html");
+  assert.match(legacy, /http-equiv="refresh"/);
+  assert.match(legacy, /legal\/termeni-furnizori\.html\?lang=de/);
+});
+
 test("shared redesign styles and local font are linked across customer and operations pages", () => {
   const pages = [
     "index.html", "anbieter-register.html", "booking.html", "booking-verification.html",
     "cancel.html", "provider.html", "partner.html", "partner-werden.html", "partner-bulk.html",
     "organizer-admin.html", "admin.html", "admin/index.html",
-    "legal/anbieter-bedingungen.html", "legal/anulare-si-rambursare.html",
+    "legal/termeni-furnizori.html", "legal/anulare-si-rambursare.html",
     "legal/impressum.html", "legal/index.html", "legal/politica-cookie.html",
     "legal/politica-de-confidentialitate.html", "legal/termeni-si-conditii.html"
   ];

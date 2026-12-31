@@ -447,21 +447,36 @@ if (url.pathname === "/api/offers") {
           if(!partnerRef)return json({error:"Partner-Code fehlt"},400,corsHeaders);
           const partner=await env.DB.prepare("SELECT id,name,type,partner_ref,active FROM partners WHERE partner_ref = ? LIMIT 1").bind(partnerRef).first();
           if(!partner)return json({error:"Partner nicht gefunden"},404,corsHeaders);
-          const result=await env.DB.prepare("SELECT id,partner_ref,amount_cents,payout_date,status,reference,created_at FROM partner_payouts WHERE partner_ref = ? ORDER BY payout_date DESC, id DESC").bind(partnerRef).all();
+          const result=await env.DB.prepare("SELECT id,partner_ref,amount_cents,currency,payout_date,status,reference,created_at FROM partner_payouts WHERE partner_ref = ? ORDER BY payout_date DESC, id DESC").bind(partnerRef).all();
           return json({partner,payouts:(result.results||[]).map(p=>({...p,amount:Number(p.amount_cents)/100}))},200,corsHeaders);
         }
         if(request.method!=="POST")return json({error:"Method Not Allowed"},405,corsHeaders);
-        const body=await request.json(); const bodyPartnerRef=String(body.partnerRef||"").trim(); const amountCents=Number(body.amountCents); const payoutDate=String(body.payoutDate||"").trim(); const reference=String(body.reference||"").trim();
-        if(!bodyPartnerRef)return json({error:"Partner-Code fehlt"},400,corsHeaders); if(!Number.isInteger(amountCents)||amountCents<=0)return json({error:"Invalid payout amount"},400,corsHeaders); if(!/^\d{4}-\d{2}-\d{2}$/.test(payoutDate))return json({error:"Invalid payout date"},400,corsHeaders);
+        const body=await request.json();
+        const bodyPartnerRef=String(body.partnerRef||"").trim();
+        const amountCents=Number(body.amountCents);
+        const currency=String(body.currency||"").trim().toUpperCase();
+        const payoutDate=String(body.payoutDate||"").trim();
+        const reference=String(body.reference||"").trim();
+        if(!bodyPartnerRef)return json({error:"Partner-Code fehlt"},400,corsHeaders);
+        if(!Number.isInteger(amountCents)||amountCents<=0)return json({error:"Invalid payout amount"},400,corsHeaders);
+        if(!["EUR","RON"].includes(currency))return json({error:"Bitte eine gültige Auszahlungswährung wählen."},400,corsHeaders);
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(payoutDate))return json({error:"Invalid payout date"},400,corsHeaders);
         const partner=await env.DB.prepare("SELECT id,name,active FROM partners WHERE partner_ref = ? LIMIT 1").bind(bodyPartnerRef).first();
         if(!partner)return json({error:"Partner nicht gefunden"},404,corsHeaders);
         if(Number(partner.active)!==1)return json({error:"Dieser Partner ist deaktiviert."},400,corsHeaders);
-        const stats=await getPartnerStats(env,bodyPartnerRef); const openCommissionCents=Math.round(stats.openCommission*100);
-        if(openCommissionCents<0)return json({error:"Für diesen Partner besteht aktuell ein negativer Provisionssaldo durch Rückerstattungen nach früheren Auszahlungen.",openCommission:stats.openCommission,paidCommission:stats.paidCommission,pendingCommission:stats.pendingCommission},400,corsHeaders);
-        if(amountCents>openCommissionCents)return json({error:"Auszahlung ist höher als die aktuell auszahlbare Provision.",openCommission:stats.openCommission,pendingCommission:stats.pendingCommission,requestedAmount:amountCents/100},400,corsHeaders);
-        if(reference){const existing=await env.DB.prepare("SELECT id FROM partner_payouts WHERE partner_ref = ? AND reference = ? LIMIT 1").bind(bodyPartnerRef,reference).first();if(existing)return json({error:"Diese Auszahlungsreferenz existiert bereits."},409,corsHeaders)}
-        const result=await env.DB.prepare("INSERT INTO partner_payouts (partner_ref,amount_cents,payout_date,status,reference) VALUES (?,?,?,'paid',?)").bind(bodyPartnerRef,amountCents,payoutDate,reference||null).run(); const updatedStats=await getPartnerStats(env,bodyPartnerRef);
-        return json({success:true,payoutId:result.meta?.last_row_id||null,partnerRef:bodyPartnerRef,amount:amountCents/100,payoutDate,reference:reference||null,openCommission:updatedStats.openCommission,pendingCommission:updatedStats.pendingCommission,paidCommission:updatedStats.paidCommission},201,corsHeaders);
+        const stats=await getPartnerStats(env,bodyPartnerRef);
+        const currencyStats=stats.totalsByCurrency?.[currency]||{openCommissionCents:0,openCommission:0,pendingCommission:0,paidCommission:0};
+        const openCommissionCents=Number(currencyStats.openCommissionCents||0);
+        if(openCommissionCents<0)return json({error:"Für diese Währung besteht aktuell ein negativer Provisionssaldo durch Rückerstattungen nach früheren Auszahlungen.",currency,openCommission:currencyStats.openCommission,paidCommission:currencyStats.paidCommission,pendingCommission:currencyStats.pendingCommission},400,corsHeaders);
+        if(amountCents>openCommissionCents)return json({error:"Auszahlung ist höher als die aktuell auszahlbare Provision in "+currency+".",currency,openCommission:currencyStats.openCommission,pendingCommission:currencyStats.pendingCommission,requestedAmount:amountCents/100},400,corsHeaders);
+        if(reference){
+          const existing=await env.DB.prepare("SELECT id FROM partner_payouts WHERE partner_ref = ? AND currency = ? AND reference = ? LIMIT 1").bind(bodyPartnerRef,currency,reference).first();
+          if(existing)return json({error:"Diese Auszahlungsreferenz existiert bereits."},409,corsHeaders);
+        }
+        const result=await env.DB.prepare("INSERT INTO partner_payouts (partner_ref,amount_cents,currency,payout_date,status,reference) VALUES (?,?,?,?,'paid',?)").bind(bodyPartnerRef,amountCents,currency,payoutDate,reference||null).run();
+        const updatedStats=await getPartnerStats(env,bodyPartnerRef);
+        const updatedCurrencyStats=updatedStats.totalsByCurrency?.[currency]||{openCommission:0,pendingCommission:0,paidCommission:0};
+        return json({success:true,payoutId:result.meta?.last_row_id||null,partnerRef:bodyPartnerRef,amount:amountCents/100,currency,payoutDate,reference:reference||null,openCommission:updatedCurrencyStats.openCommission,pendingCommission:updatedCurrencyStats.pendingCommission,paidCommission:updatedCurrencyStats.paidCommission},201,corsHeaders);
       }catch(error){return json({error:error?.message||"Server error"},500,corsHeaders)}
     }
     return env.ASSETS.fetch(request);
@@ -472,7 +487,7 @@ async function translateOfferText(text, target, signal) {
   const source = String(text || "").trim();
   if (!source) return "";
   const common = {
-    "ro": {
+    ro: {
       "Vor dem Haus": "În fața casei",
       "Vor dem Cafe": "În fața cafenelei",
       "Bitte an wetterfeste Kleidung denken": "Vă rugăm să purtați îmbrăcăminte adecvată vremii",
@@ -490,7 +505,7 @@ async function translateOfferText(text, target, signal) {
       "Bitte Spaß Und gute Laune mitbringen...": "Vă rugăm să aduceți voie bună și să vă distrați...",
       "ca. 2 Stunden": "aproximativ 2 ore"
     },
-    "en": {
+    en: {
       "Vor dem Haus": "In front of the house",
       "Vor dem Cafe": "In front of the cafe",
       "Bitte an wetterfeste Kleidung denken": "Please remember to wear weather-appropriate clothing",
@@ -511,8 +526,8 @@ async function translateOfferText(text, target, signal) {
   };
   if (common[target]?.[source]) return common[target][source];
 
-  // Known catalog phrases are kept explicit so an external provider cannot
-  // return a stale/wrong language for these offers.
+  // Exact catalogue translations are local. Do not send provider-entered
+  // descriptions, meeting points or instructions to public translation APIs.
   const exact = {
     "Bitte teile uns in den Mitteilungen bei der Buchung mit, wann zwischen 16 - 21 Uhr du gerne dein Secret Menü hattest.": {
       en: "Please let us know in the booking notes what time between 4 PM and 9 PM you would like your Secret Menu.",
@@ -522,7 +537,6 @@ async function translateOfferText(text, target, signal) {
       de: "Bitte teile uns in den Buchungsmitteilungen mit, wann du zwischen 16 und 21 Uhr dein Secret Menü möchtest. Ein wechselndes Überraschungsmenü wird direkt aus der Küche serviert. Der genaue Ort wird nach der Buchung mitgeteilt.",
       ro: "Vă rugăm să ne spuneți în notele rezervării la ce oră, între 16:00 și 21:00, doriți să aveți meniul Secret Menu. Un meniu surpriză schimbător este servit direct din bucătărie. Locația exactă va fi comunicată după rezervare."
     },
-
     "Fusion & Street Food – „Vertraute Aromen. Unerwartete Kombinationen.“": {
       en: "Fusion & Street Food – “Familiar flavors. Unexpected combinations.”",
       ro: "Fusion & Street Food – „Arome familiare. Combinații neașteptate.”"
@@ -532,59 +546,7 @@ async function translateOfferText(text, target, signal) {
       ro: "Ce se întâmplă când preparatele clasice românești întâlnesc bucătăria internațională de street food? Aici începe Secret Menu. Combinații îndrăznețe, mici surprize și preparate pe care probabil nu le-ai încercat niciodată în această formă. Relaxat, creativ și perfect de împărțit."
     }
   };
-  if (exact[source]?.[target]) return exact[source][target];
-
-  const encoded = encodeURIComponent(source);
-
-  // Google Translate is the primary provider because it is reliable for the
-  // short DE/EN/RO catalog fields used by FiiViu. Keep the public mirrors as
-  // fallbacks so a temporary provider outage does not block saving an offer.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const googleUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + encodeURIComponent(target) + "&dt=t&dt=rm&q=" + encoded;
-      const response = await fetch(googleUrl, { signal, headers: { "Accept": "application/json" }, cf: { cacheTtl: 0, cacheEverything: false } });
-      if (response.ok) {
-        const data = await response.json();
-        const translated = Array.isArray(data?.[0])
-          ? data[0].map(part => Array.isArray(part) ? String(part[0] || "") : "").join("").trim()
-          : "";
-        if (translated && translated !== source) return translated;
-      }
-    } catch (_) {}
-  }
-
-  try {
-    const url = "https://api.mymemory.translated.net/get?q=" + encoded + "&langpair=auto|" + encodeURIComponent(target);
-    const response = await fetch(url, { signal, headers: { "Accept": "application/json" }, cf: { cacheTtl: 0, cacheEverything: false } });
-    if (response.ok) {
-      const data = await response.json();
-      const translated = String(data?.responseData?.translatedText || "").trim();
-      if (translated && translated !== source && !/^MYMEMORY/i.test(translated)) return translated;
-    }
-  } catch (_) {}
-
-  const mirrors = [
-    "https://translate.argosopentech.com/translate",
-    "https://libretranslate.de/translate"
-  ];
-  for (const endpoint of mirrors) {
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Accept": "application/json" },
-        body: JSON.stringify({ q: source, source: "auto", target, format: "text" }),
-        cf: { cacheTtl: 0, cacheEverything: false }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        const translated = String(data?.translatedText || "").trim();
-        if (translated && translated !== source) return translated;
-      }
-    } catch (_) {}
-  }
-
-  // Never silently store German as an "EN/RO translation".
-  return "";
+  return exact[source]?.[target] || "";
 }
 function translationFieldsNeedRefresh(source) {
   const fields = [
@@ -803,6 +765,10 @@ function partnerSessionCookie(value,maxAge=2592000){
 }
 async function ensurePayoutsTable(env){
   await requireTables(env, ["partner_payouts"]);
+  const columns=await env.DB.prepare("PRAGMA table_info(partner_payouts)").all();
+  if(!(columns.results||[]).some(row=>String(row.name)==="currency")){
+    throw new Error("Partner payout currency migration 030 is required before payout reporting.");
+  }
 }
 async function ensureBookingSettlementsTable(env){
   const rows=await env.DB.prepare("PRAGMA table_info(booking_settlements)").all();
@@ -815,32 +781,44 @@ async function generatePartnerRef(env,name){const base=name.normalize("NFD").rep
 function buildPartnerLink(partnerRef){return "https://fiiviu.ro/?ref="+encodeURIComponent(partnerRef)}
 function buildQrUrl(partnerRef){return "https://api.qrserver.com/v1/create-qr-code/?size=500x500&data="+encodeURIComponent(buildPartnerLink(partnerRef))}
 
-function getBookingEventTimestamp(dateValue,timeValue){
+export function getBookingEventTimestamp(dateValue,timeValue){
   const date=String(dateValue||"").trim();
   const time=String(timeValue||"").trim();
   const match=date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  const timeMatch=time.match(/^(\d{1,2}):(\d{2})/);
+  const timeMatch=time.match(/^(\d{1,2}):(\d{2})$/);
   if(!match||!timeMatch)return null;
-  const year=Number(match[1]), month=Number(match[2]), day=Number(match[3]);
-  const hour=Number(timeMatch[1]), minute=Number(timeMatch[2]);
-  if(!Number.isInteger(year)||!Number.isInteger(month)||!Number.isInteger(day)||!Number.isInteger(hour)||!Number.isInteger(minute))return null;
+  const year=Number(match[1]),month=Number(match[2]),day=Number(match[3]);
+  const hour=Number(timeMatch[1]),minute=Number(timeMatch[2]);
+  if(month<1||month>12||day<1||day>31||hour<0||hour>23||minute<0||minute>59)return null;
+  const wallTime=Date.UTC(year,month-1,day,hour,minute,0);
+  const calendarCheck=new Date(wallTime);
+  if(calendarCheck.getUTCFullYear()!==year||calendarCheck.getUTCMonth()+1!==month||calendarCheck.getUTCDate()!==day)return null;
 
-  // Booking dates/times are entered as Bucharest local wall-clock time.
-  // Cloudflare Workers run in UTC, so do not let the runtime's timezone
-  // interpretation change the meaning of the customer's selected time.
-  const localText = String(date)+"T"+String(hour).padStart(2,"0")+":"+String(minute).padStart(2,"0")+":00";
-  const probe = Date.UTC(year,month-1,day,hour,minute,0);
-  const parts = new Intl.DateTimeFormat("en-US",{
-    timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",
-    hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
-  }).formatToParts(new Date(probe));
-  const values={};
-  for(const part of parts) if(part.type!=="literal") values[part.type]=Number(part.value);
-  const shownWallUtc=Date.UTC(values.year,values.month-1,values.day,values.hour,values.minute,values.second);
-  const offsetMs=shownWallUtc-probe;
-  const utc=probe-offsetMs;
-  if(!Number.isFinite(utc)) return null;
-  return Math.floor(utc/1000);
+  // Match the booking checkout's strict Bucharest wall-time resolution.
+  // Nonexistent spring times and ambiguous autumn repeats stay ineligible
+  // instead of receiving an arbitrary release timestamp.
+  const offsets=new Set();
+  for(let delta=-36;delta<=36;delta+=6){
+    const sample=new Date(wallTime+delta*60*60*1000);
+    const parts=new Intl.DateTimeFormat("en-US",{
+      timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",
+      hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
+    }).formatToParts(sample);
+    const values=Object.fromEntries(parts.map(part=>[part.type,Number(part.value)]));
+    offsets.add(Date.UTC(values.year,values.month-1,values.day,values.hour,values.minute,values.second)-sample.getTime());
+  }
+
+  const candidates=[];
+  for(const offset of offsets){
+    const instant=new Date(wallTime-offset);
+    const parts=new Intl.DateTimeFormat("en-US",{
+      timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",
+      hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"
+    }).formatToParts(instant);
+    const values=Object.fromEntries(parts.map(part=>[part.type,Number(part.value)]));
+    if(values.year===year&&values.month===month&&values.day===day&&values.hour===hour&&values.minute===minute&&values.second===0)candidates.push(instant);
+  }
+  return candidates.length===1?Math.floor(candidates[0].getTime()/1000):null;
 }
 function getPartnerHoldDays(env){const value=Number(env.PARTNER_COMMISSION_HOLD_DAYS??14);return Number.isFinite(value)?Math.max(0,Math.min(Math.floor(value),90)):14}
 async function getPartnerStats(env,partnerRef){
@@ -850,12 +828,20 @@ async function getPartnerStats(env,partnerRef){
   const successful=payments.filter(payment=>payment.status==="succeeded");
   const holdDays=getPartnerHoldDays(env);
   const cutoff=Math.floor(Date.now()/1000)-(holdDays*86400);
-  let revenueCents=0;
-  let commissionCents=0;
-  let availableCommissionCents=0;
-  let pendingCommissionCents=0;
+  const totalsByCurrency={};
+  const ensureCurrency=currency=>{
+    if(!totalsByCurrency[currency])totalsByCurrency[currency]={
+      currency,revenueCents:0,commissionCents:0,availableCommissionCents:0,
+      pendingCommissionCents:0,paidCommissionCents:0,openCommissionCents:0,
+      revenue:0,commission:0,availableCommission:0,pendingCommission:0,paidCommission:0,openCommission:0
+    };
+    return totalsByCurrency[currency];
+  };
   const bookingDetails=[];
   for(const payment of successful){
+    const currency=String(payment.currency||"eur").trim().toUpperCase();
+    if(!["EUR","RON"].includes(currency))continue;
+    const totals=ensureCurrency(currency);
     const receivedCents=Number(payment.amount_received||payment.amount||0);
     const refundedDepositCents=Math.min(receivedCents,await getSuccessfulRefundAmount(env,payment.id));
     const grossBookingCents=Math.max(0,Number(payment.metadata?.total_amount_cents)||receivedCents);
@@ -870,9 +856,10 @@ async function getPartnerStats(env,partnerRef){
     const bookingTime=String(payment.metadata?.booking_time||"").trim();
     const eventTimestamp=getBookingEventTimestamp(bookingDate,bookingTime);
     const commissionAvailable=eventTimestamp!==null&&eventTimestamp<=cutoff;
-    revenueCents+=netBookingCents;
-    commissionCents+=bookingCommissionCents;
-    if(commissionAvailable)availableCommissionCents+=bookingCommissionCents;else pendingCommissionCents+=bookingCommissionCents;
+    totals.revenueCents+=netBookingCents;
+    totals.commissionCents+=bookingCommissionCents;
+    if(commissionAvailable)totals.availableCommissionCents+=bookingCommissionCents;
+    else totals.pendingCommissionCents+=bookingCommissionCents;
     bookingDetails.push({
       paymentIntentId:payment.id,
       bookingId:payment.metadata?.booking_id||payment.id,
@@ -886,18 +873,26 @@ async function getPartnerStats(env,partnerRef){
       commissionAvailableAt:eventTimestamp===null?null:new Date((eventTimestamp+holdDays*86400)*1000).toISOString(),
       bookingDate,
       bookingTime,
-      currency:String(payment.currency||"eur").toLowerCase(),
+      currency:currency.toLowerCase(),
       created:Number(payment.created||0)
     });
   }
   bookingDetails.sort((a,b)=>b.created-a.created);
-  let paidCents=0;
   if(env.DB){
     await ensurePayoutsTable(env);
-    const payoutResult=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS paid_cents FROM partner_payouts WHERE partner_ref = ? AND status = 'paid'").bind(partnerRef).first();
-    paidCents=Number(payoutResult?.paid_cents||0);
+    const payoutRows=await env.DB.prepare("SELECT currency,COALESCE(SUM(amount_cents),0) AS paid_cents FROM partner_payouts WHERE partner_ref=? AND status='paid' GROUP BY currency").bind(partnerRef).all();
+    for(const row of payoutRows.results||[]){
+      const currency=String(row.currency||"RON").trim().toUpperCase();
+      if(["EUR","RON"].includes(currency))ensureCurrency(currency).paidCommissionCents=Number(row.paid_cents||0);
+    }
   }
-  const openCommissionCents=availableCommissionCents-paidCents;
+  for(const totals of Object.values(totalsByCurrency)){
+    totals.openCommissionCents=totals.availableCommissionCents-totals.paidCommissionCents;
+    for(const key of ["revenue","commission","availableCommission","pendingCommission","paidCommission","openCommission"]){
+      const centsKey={revenue:"revenueCents",commission:"commissionCents",availableCommission:"availableCommissionCents",pendingCommission:"pendingCommissionCents",paidCommission:"paidCommissionCents",openCommission:"openCommissionCents"}[key];
+      totals[key]=totals[centsKey]/100;
+    }
+  }
   let scanCount=0;
   let uniqueVisitors=0;
   if(env.DB){
@@ -906,11 +901,22 @@ async function getPartnerStats(env,partnerRef){
     const visitorResult=await env.DB.prepare("SELECT COUNT(*) AS visitor_count FROM partner_visitors WHERE partner_ref=?").bind(partnerRef).first();
     uniqueVisitors=Number(visitorResult?.visitor_count||0);
   }
-  const link=buildPartnerLink(partnerRef);
-  return{partnerRef,partnerLink:link,qrUrl:buildQrUrl(partnerRef),bookings:successful.length,revenue:revenueCents/100,commission:commissionCents/100,openCommission:openCommissionCents/100,availableCommission:availableCommissionCents/100,pendingCommission:pendingCommissionCents/100,paidCommission:paidCents/100,holdDays,scanCount,uniqueVisitors,currency:"ron",bookingDetails};
+  const currencies=Object.keys(totalsByCurrency).sort();
+  const summaryCurrency=currencies.length===1?currencies[0]:(currencies.includes("RON")?"RON":currencies[0]||"RON");
+  const summary=totalsByCurrency[summaryCurrency]||ensureCurrency(summaryCurrency);
+  return{
+    partnerRef,partnerLink:buildPartnerLink(partnerRef),qrUrl:buildQrUrl(partnerRef),
+    bookings:successful.length,
+    revenue:summary.revenue,commission:summary.commission,
+    openCommission:summary.openCommission,availableCommission:summary.availableCommission,
+    pendingCommission:summary.pendingCommission,paidCommission:summary.paidCommission,
+    currency:summaryCurrency.toLowerCase(),
+    mixedCurrency:currencies.length>1,
+    totalsByCurrency,holdDays,scanCount,uniqueVisitors,bookingDetails
+  };
 }
 async function searchPartnerPayments(env,partnerRef){const allPayments=[];let page="";for(let i=0;i<100;i++){const query="metadata['partner_ref']:"+"'"+partnerRef.replace(/'/g,"\\'")+"'";const stripeUrl="https://api.stripe.com/v1/payment_intents/search?query="+encodeURIComponent(query)+"&limit=100"+(page?"&page="+encodeURIComponent(page):"");const stripeResponse=await fetch(stripeUrl,{method:"GET",headers:{"Authorization":"Bearer "+env.STRIPE_SECRET_KEY}});const data=await stripeResponse.json();if(!stripeResponse.ok)throw new Error(data?.error?.message||"Stripe error");allPayments.push(...(data.data||[]));if(!data.next_page)break;page=data.next_page}return allPayments}
 async function getSuccessfulRefundAmount(env,paymentIntentId){let refundedCents=0;let startingAfter="";for(let i=0;i<100;i++){let stripeUrl="https://api.stripe.com/v1/refunds?payment_intent="+encodeURIComponent(paymentIntentId)+"&limit=100";if(startingAfter)stripeUrl+="&starting_after="+encodeURIComponent(startingAfter);const stripeResponse=await fetch(stripeUrl,{method:"GET",headers:{"Authorization":"Bearer "+env.STRIPE_SECRET_KEY}});const data=await stripeResponse.json();if(!stripeResponse.ok)throw new Error(data?.error?.message||"Stripe refund lookup error");for(const refund of data.data||[])if(refund.status==="succeeded")refundedCents+=Number(refund.amount||0);if(!data.has_more||!(data.data||[]).length)break;startingAfter=data.data[data.data.length-1].id}return refundedCents}
 function json(data,status,corsHeaders){return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json",...corsHeaders}})}
 
-export { translateOfferFields, translationFieldsNeedRefresh, ensureOffersTable };
+export { translateOfferFields, translationFieldsNeedRefresh, ensureOffersTable, getPartnerStats };
