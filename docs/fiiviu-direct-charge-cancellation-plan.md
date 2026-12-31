@@ -1,3 +1,26 @@
+## Owner decision — 20% online FiiViu commission / 80% provider paid on-site (2026-12-31)
+
+**This is the authoritative owner-confirmed model for all new FiiViu bookings. It supersedes the earlier full-online-payment, held-SCT, provider-transfer and provider `on_behalf_of` design documented below.** The older material is retained only as historical context and must not be used as current implementation requirements.
+
+- Customer pays only FiiViu's 20% commission online to FiiViu's platform Stripe account.
+- Customer pays the provider's 80% directly on-site, outside FiiViu and outside Stripe.
+- Affiliate bookings split the online commission into 15% FiiViu and 5% affiliate; provider still receives 80% directly from the customer on-site.
+- FiiViu bears Stripe processing fees from its own commission.
+- New Stripe PaymentIntents must charge only the server-calculated 20% commission, not the 100% booking value.
+- No provider Stripe account, Merchant or Recipient capability, provider transfer, provider payout, held provider balance, or provider `on_behalf_of` is needed for this flow.
+- If affiliate payouts use Stripe Connect, only a separately gated affiliate Recipient transfer for 5% of gross booking value may remain, funded from FiiViu's collected commission. Never create a provider transfer.
+- Cancellation/refund of a new booking can refund only the online 20% actually charged. The provider's 80% on-site payment is outside the FiiViu Stripe refund path and must not be reported as refunded by Stripe.
+- Historical bookings retain their original snapshotted payment model and terms; never reinterpret old full-value SCT/direct-charge records.
+
+### Implementation status / mandatory alignment
+
+The current branch is not yet aligned: `marketplace-entry.js` still submits `amount=totalAmount` and `paymentModel=connect_sct_held_v2`; `worker-entry.js` accepts a full-value Connect checkout; held-SCT allocation, provider dual Accounts v2 onboarding, provider completion and monthly provider transfer paths still implement the superseded model.
+
+A safe migration must coordinate checkout amount calculation and validation, booking/ledger metadata, confirmation and cancellation UI, email templates, DE/EN/RO legal disclosures, refund/dispute reconciliation, and affiliate-only commission accounting. Do not merely change the PaymentIntent amount while leaving full-value provider allocation, completion or refund logic in place. Keep new checkout fail-closed until these paths are aligned. Historical models must remain readable and reconcilable.
+
+**Current decision:** no Stripe written confirmation for held SCT, Accounts v2 Merchant + Recipient dual configuration, or provider `on_behalf_of` is required for the 20/80 flow because those features are not part of the selected architecture. Stripe confirmation is still required for any affiliate Connect payout route if its eligibility/country/capability assumptions remain unresolved. Legal/accounting review is still required for commission characterization, provider-as-seller disclosures, invoicing/VAT and cancellation terms. Stop before any real provider onboarding, Stripe support escalation, sandbox-account setup, or legal approval.
+
+
 # FiiViu payment model — implementation and launch checklist
 
 Status: held Separate Charges and Transfers implementation in draft PR #314; no merge or production deployment. The prior Direct Charge implementation is superseded for new bookings. Preview schema migrated; Stripe Sandbox end-to-end validation and legal review remain blockers.
