@@ -180,3 +180,13 @@ References:
 ## Release decision added 2026-12-29
 
 The original Direct Charge assessment is historical and superseded for new bookings by the owner-approved held-SCT candidate, which satisfies the post-experience hold requirement. The unresolved classification/eligibility issue remains: FiiViu's platform-branded storefront resembles Stripe's Marketplace profile, while the provider-as-contractual-seller and `on_behalf_of` intent need explicit Stripe confirmation. The platform incorporation country and provider operating countries must be confirmed before choosing a production Connect route. The held-SCT code is not launch-approved merely because CI passes.
+
+
+## Public Stripe documentation re-check (2027-01-01)
+
+- Stripe's Accounts v2 configuration guide describes separate responsibility settings and clarifies that indirect/separate payment fees are collected from the platform; connected-account transfer configuration is only relevant when the platform actually sends transfers. Reference: https://docs.stripe.com/connect/accounts-v2/connected-account-configuration
+- Stripe's transfer-reversal API confirms that transfer reversals are a distinct operation against an existing connected-account transfer and may be limited by the connected account's available balance. Reference: https://docs.stripe.com/api/transfer_reversals and https://docs.stripe.com/api/transfer_reversals/create
+- Stripe Support explicitly notes that reversing a Connect transfer does not refund the customer's payment. Reference: https://support.stripe.com/questions/how-do-i-issue-refunds
+- Stripe's refund-fee guidance states that original payment processing, Connect and currency-conversion fees are not returned for refunds. This must be included in FiiViu commission-margin modelling; it does not change the selected 20/80 flow. Reference: https://support.stripe.com/questions/understanding-fees-for-refunded-payments
+
+These references reinforce that the selected commission-only charge should be modelled as a normal platform payment and that provider transfer/reversal machinery is not part of the 80% on-site amount. They do not establish legal seller/MoR, tax/VAT or Romanian consumer-law treatment; those remain counsel/accounting questions.
