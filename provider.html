@@ -100,7 +100,7 @@ button.secondary{background:#eef2f8!important;color:#263a56!important;border:1px
 </head><body>
 <h1>Panoul FiiViu pentru furnizori</h1><p class="hint">Gestionează rezervările, veniturile și plățile pentru furnizorul tău.</p>
 <section><h2>Organizator și oferte</h2><p class="muted">Creează organizatori, asociază oferte și gestionează fotografiile.</p><p><a href="/anbieter/register" style="color:#d95d1f;font-weight:700;text-decoration:underline">Înregistrează-te ca furnizor →</a></p><p style="margin-top:8px"><a href="/organizer-admin.html" style="color:#d95d1f;font-weight:700;text-decoration:underline">Creează organizatori și gestionează ofertele →</a></p></section><section><h2>Autentificare furnizor</h2><p class="muted">Autentifică-te cu accesul tău personal FiiViu. Datele tale sunt vizibile doar pentru furnizorul tău.</p><form id="providerLoginForm"><label for="providerEmail">E-mail</label><input id="providerEmail" type="email" autocomplete="username" placeholder="nume@exemplu.ro" required><label for="providerPassword">Parolă</label><input id="providerPassword" type="password" autocomplete="current-password" placeholder="Parolă" required><button type="submit">Autentificare</button><div id="providerLoginError" class="result error" style="display:none"></div></form><div class="provider-session-actions" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><button type="button" id="providerLogout" class="secondary" style="display:none">Deconectare</button><button type="button" id="providerAccountCancel" class="secondary" style="display:none">Închide contul de furnizor</button></div><div id="providerIdentity" class="muted" style="margin-top:12px"></div></section>
-<section><h2>Panoul furnizorului</h2><p class="muted">Rezervări, venituri și plăți pentru furnizorul tău.</p><div class="grid" id="providerStatsCards" style="margin-top:14px"><div class="card"><strong>Rezervări</strong><div id="providerStatBookings">–</div></div><div class="card"><strong>Valoarea totală a rezervărilor</strong><div id="providerStatRevenue">–</div></div><div class="card"><strong>Câștigul furnizorului</strong><div id="providerStatProviderRevenue">–</div></div><div class="card"><strong>De primit de la FiiViu (80%)</strong><div id="providerStatAvailable">–</div></div><div class="card"><strong>Plăți Stripe în procesare</strong><div id="providerStatPending">–</div></div><div class="card"><strong>Plăți Stripe către provider</strong><div id="providerStatPaid">–</div></div></div><div class="card" id="providerConnectPanel" style="margin-top:18px;padding:18px;border:1px solid #e4e9f1;border-radius:16px"><h3>Plăți și verificare Stripe</h3><p class="muted">Conectează contul bancar al firmei prin Stripe. Clienții plătesc integral online; plățile către furnizor se fac lunar, după confirmarea activității.</p><div id="providerConnectStatus" class="muted" role="status" aria-live="polite">Starea Stripe nu a fost încă verificată.</div><button type="button" id="providerConnectStart">Configurează plățile</button><button type="button" class="secondary" id="providerConnectRefresh">Verifică din nou</button><div id="providerConnectResult" class="result" style="display:none"></div></div><div class="card" style="margin-top:18px"><h3>Rezervări viitoare</h3><div id="providerUpcoming" class="muted" style="margin-top:10px">Nu a fost încă încărcat.</div></div><div class="card" style="margin-top:18px"><h3>Rezervări anterioare</h3><div style="overflow-x:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Rezervare</th><th style="text-align:left;padding:8px">Experiență</th><th style="text-align:left;padding:8px">Data și ora</th><th style="text-align:left;padding:8px">Client</th><th style="text-align:left;padding:8px">E-mail</th><th style="text-align:right;padding:8px">Total</th><th style="text-align:right;padding:8px">Partea FiiViu</th><th style="text-align:right;padding:8px">Partea furnizorului</th><th style="text-align:left;padding:8px">Numerar/card</th><th style="text-align:left;padding:8px">Stare</th></tr></thead><tbody id="providerRecentRows"></tbody></table></div></div></section><section id="providerPushSection"><h2>Notificări push</h2><p class="muted">Primește o notificare pe telefon sau computer când apare o rezervare nouă, chiar dacă panoul FiiViu nu este deschis.</p><div id="providerPushStatus" class="muted" role="status" aria-live="polite">Verificăm disponibilitatea notificărilor…</div><button type="button" id="providerPushEnable">Activează notificările</button><button type="button" id="providerPushDisable" class="secondary" style="display:none">Dezactivează notificările</button><div id="providerPushResult" class="result" style="display:none"></div></section>
+<section><h2>Panoul furnizorului</h2><p class="muted">Rezervări, venituri și plăți pentru furnizorul tău.</p><div class="grid" id="providerStatsCards" style="margin-top:14px"><div class="card"><strong>Rezervări</strong><div id="providerStatBookings">–</div></div><div class="card"><strong>Valoarea totală a rezervărilor</strong><div id="providerStatRevenue">–</div></div><div class="card"><strong>Câștigul furnizorului</strong><div id="providerStatProviderRevenue">–</div></div><div class="card"><strong>Încasări în contul Stripe al furnizorului (Direct Charge)</strong><div id="providerStatDirect">–</div></div><div class="card"><strong>De primit de la FiiViu (modelul anterior)</strong><div id="providerStatAvailable">–</div></div><div class="card"><strong>Plăți Stripe în procesare</strong><div id="providerStatPending">–</div></div><div class="card"><strong>Plăți istorice prin FiiViu</strong><div id="providerStatPaid">–</div></div></div><div class="card" id="providerConnectPanel" style="margin-top:18px;padding:18px;border:1px solid #e4e9f1;border-radius:16px"><h3>Plăți și verificare Stripe</h3><p class="muted">Conectează contul bancar al firmei prin Stripe. Clienții plătesc integral online. Pentru rezervările noi, plata integrală este procesată de FiiViu. Partea furnizorului (80%) rămâne în soldul Stripe al platformei și se transferă numai după confirmarea desfășurării activității; simpla trecere a datei rezervării nu declanșează plata.</p><label for="providerStripeEmail" style="display:block;margin:10px 0 6px">E-mail pentru contul Stripe</label><input id="providerStripeEmail" type="email" autocomplete="email" placeholder="nume@firma.ro" required style="width:100%;max-width:420px;padding:10px;border:1px solid #ccd3df;border-radius:8px"><label for="providerBusinessType" style="display:block;margin:10px 0 6px">Tipul entității înregistrate la Stripe</label><select id="providerBusinessType" required style="width:100%;max-width:420px;padding:10px;border:1px solid #ccd3df;border-radius:8px"><option value="">Alege tipul entității</option><option value="individual">Persoană fizică / individual</option><option value="company">Companie / persoană juridică</option></select><div id="providerConnectStatus" class="muted" role="status" aria-live="polite">Starea Stripe nu a fost încă verificată.</div><button type="button" id="providerConnectStart">Configurează plățile</button><button type="button" class="secondary" id="providerConnectRefresh">Verifică din nou</button><div id="providerConnectResult" class="result" style="display:none"></div><div id="providerConnectEmbedded" style="display:none;margin-top:18px"><div id="providerConnectBanner" style="margin-bottom:14px"></div><div id="providerConnectOnboarding" style="margin-bottom:18px"></div><div id="providerConnectManagement"></div></div></div><div class="card" style="margin-top:18px"><h3>Rezervări viitoare</h3><div id="providerUpcoming" class="muted" style="margin-top:10px">Nu a fost încă încărcat.</div></div><div class="card" style="margin-top:18px"><h3>Rezervări anterioare</h3><div style="overflow-x:auto;margin-top:10px"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Rezervare</th><th style="text-align:left;padding:8px">Experiență</th><th style="text-align:left;padding:8px">Data și ora</th><th style="text-align:left;padding:8px">Client</th><th style="text-align:left;padding:8px">E-mail</th><th style="text-align:right;padding:8px">Total</th><th style="text-align:right;padding:8px">Partea FiiViu</th><th style="text-align:right;padding:8px">Partea furnizorului</th><th style="text-align:left;padding:8px">Numerar/card</th><th style="text-align:left;padding:8px">Stare</th></tr></thead><tbody id="providerRecentRows"></tbody></table></div></div></section><section id="providerPushSection"><h2>Notificări push</h2><p class="muted">Primește o notificare pe telefon sau computer când apare o rezervare nouă, chiar dacă panoul FiiViu nu este deschis.</p><div id="providerPushStatus" class="muted" role="status" aria-live="polite">Verificăm disponibilitatea notificărilor…</div><button type="button" id="providerPushEnable">Activează notificările</button><button type="button" id="providerPushDisable" class="secondary" style="display:none">Dezactivează notificările</button><div id="providerPushResult" class="result" style="display:none"></div></section>
 <section><h2>Rezervare de test</h2><p class="muted">Creează o rezervare internă de test și trimite e-mailuri clientului și organizatorului. Nu se transferă bani reali.</p><label for="providerTestEmail">E-mail de test al clientului</label><input id="providerTestEmail" type="email" placeholder="adresa-ta-de-test@exemplu.ro" autocomplete="email"><button type="button" id="providerTestBooking">Creează rezervare de test și trimite e-mailurile</button><div id="providerTestResult" class="result" style="display:none"></div></section>
 <section><h2>Adaugă o experiență nouă</h2><p class="muted">Adaugă o experiență în București. Prețul este introdus implicit în EUR; poți alege RON dacă preferi. Încarcă fotografiile și stabilește zilele și orele în care experiența poate fi rezervată.</p>
 <form id="experienceForm" class="card" style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px">
@@ -122,18 +122,12 @@ button.secondary{background:#eef2f8!important;color:#263a56!important;border:1px
 <div style="grid-column:1/-1"><label for="expImageFiles">Fotografii (alege fișiere de pe telefon sau calculator)</label><input id="expImageFiles" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple><small class="muted">Prima fotografie va fi imaginea principală. Maximum 5 fotografii, fiecare de până la 8 MB.</small><div id="expImagePreview" class="muted" style="margin-top:8px"></div></div>
 <div style="grid-column:1/-1"><label for="expInstructions">Instrucțiuni pentru participare și întâlnire</label><textarea id="expInstructions" placeholder="Ce ar trebui să știe participanții înainte de sosire?"></textarea></div>
 <div style="grid-column:1/-1;padding:16px;border:1px solid #d9d1c7;border-radius:14px;background:#fffdf9">
-<strong style="display:block;font-size:17px;margin-bottom:12px">Metode de plată la fața locului</strong>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px">
-<label for="expCash" style="display:flex;align-items:center;gap:14px;min-height:64px;padding:14px 16px;border:2px solid #b8aa98;border-radius:12px;background:#fff;cursor:pointer;font-size:16px;font-weight:600;line-height:1.4">
-<input id="expCash" type="checkbox" checked style="width:24px;height:24px;min-width:24px;accent-color:#176b4d;cursor:pointer"> Numerar la fața locului
-</label>
-<label for="expCard" style="display:flex;align-items:center;gap:14px;min-height:64px;padding:14px 16px;border:2px solid #b8aa98;border-radius:12px;background:#fff;cursor:pointer;font-size:16px;font-weight:600;line-height:1.4">
-<input id="expCard" type="checkbox" checked style="width:24px;height:24px;min-width:24px;accent-color:#176b4d;cursor:pointer"> Card la fața locului
-</label>
+<strong style="display:block;font-size:17px;margin-bottom:8px">Plată integrală online</strong>
+<p class="muted" style="margin:0">Clientul plătește 100% din preț online la rezervare. Nu se încasează nicio diferență la fața locului. Furnizorul primește 80% din valoarea rezervării; FiiViu reține comisionul platformei (20%, sau 15% pentru rezervările atribuite unui afiliat, care primește 5%).</p>
+<input id="expCash" type="checkbox" checked hidden aria-hidden="true" tabindex="-1">
+<input id="expCard" type="checkbox" checked hidden aria-hidden="true" tabindex="-1">
 </div>
-<small class="muted" style="display:block;margin-top:10px">Bifează una sau ambele opțiuni. Avansul de 20% se achită online.</small>
-</div>
-<div style="grid-column:1/-1;padding:14px;background:#f8f5ef;border-radius:14px;line-height:1.8"><strong>Sumarul plății</strong><div>Preț total: <strong id="expTotalPreview">0,00 RON</strong></div><div>Plată online (20 %): <strong id="expDepositPreview">0,00 RON</strong></div><div>Rest de plată la fața locului (80%): <strong id="expRestPreview">0,00 RON</strong></div></div>
+<div style="grid-column:1/-1;padding:14px;background:#f8f5ef;border-radius:14px;line-height:1.8"><strong>Sumarul plății</strong><div>Preț total: <strong id="expTotalPreview">0,00 RON</strong></div><div>Plătit online (100%): <strong id="expDepositPreview">0,00 RON</strong></div><div>Rest de plată la fața locului: <strong id="expRestPreview">0,00 RON</strong></div></div>
 <div style="grid-column:1/-1;display:flex;gap:10px;flex-wrap:wrap"><button type="submit" id="saveExperienceButton">Trimite experiența spre verificare</button><button type="button" id="cancelEdit" class="secondary" style="display:none">Anulează editarea</button></div><div id="expResult" class="result" style="display:none"></div>
 </form>
 <h2 style="margin-top:28px">Experiențele mele</h2><button id="reload" class="secondary">Reîmprospătează</button><div id="list" class="muted" style="margin-top:14px">Nu au fost încărcate.</div></section>
@@ -327,43 +321,89 @@ accountCancelButton?.addEventListener('click',async()=>{
 });
 
 async function cancelProviderBooking(bookingId){
-  if(!confirm('Sigur dorești să anulezi această rezervare? Plata online va fi rambursată integral clientului.')) return;
+  if(!confirm('Sigur dorești să anulezi această rezervare? Se va solicita rambursarea integrală a plății online.')) return;
   try{
     const response=await fetch('/api/provider/cancel-booking',{method:'POST',headers:headers(),credentials:'same-origin',body:JSON.stringify({bookingId})});
     const data=await response.json().catch(()=>({}));
     if(!response.ok||!data.success) throw new Error(data.error||'Anularea a eșuat.');
-    alert('Rezervarea a fost anulată. Rambursarea online a fost solicitată.');
+    alert(data.refund_pending?'Rezervarea a fost anulată. Stripe procesează încă rambursarea.':'Rezervarea a fost anulată, iar Stripe a confirmat rambursarea.');
     await loadProviderOverview();
   }catch(error){alert(providerError(error.message||'Anularea a eșuat.'));}
+}
+let providerStripeConnectInstance=null;
+async function getProviderConnectSession(){
+ const response=await fetch('/api/provider/direct-charge-session',{method:'POST',credentials:'same-origin',headers:headers()});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok||!data.client_secret||!data.publishable_key)throw Error(data.error||'Stripe nu a putut pregăti panoul securizat.');
+ return data;
+}
+async function mountProviderConnectComponents(){
+ const result=document.getElementById('providerConnectResult');
+ const container=document.getElementById('providerConnectEmbedded');
+ result.style.display='none';
+ result.className='result';
+ try{
+  const initialSession=await getProviderConnectSession();
+  if(!providerStripeConnectInstance){
+   const {loadConnectAndInitialize}=await import('https://cdn.jsdelivr.net/npm/@stripe/connect-js@3.3.38/+esm');
+   let firstClientSecret=initialSession.client_secret;
+   providerStripeConnectInstance=loadConnectAndInitialize({
+    publishableKey:initialSession.publishable_key,
+    fetchClientSecret:async()=>{
+     if(firstClientSecret){const secret=firstClientSecret;firstClientSecret=null;return secret;}
+     const session=await getProviderConnectSession();
+     return session.client_secret;
+    },
+    appearance:{variables:{colorPrimary:'#f47735',colorBackground:'#ffffff',borderRadius:'12px',fontFamily:'Inter,system-ui,sans-serif'}}
+   });
+  }
+  const banner=providerStripeConnectInstance.create('notification-banner');
+  const onboarding=providerStripeConnectInstance.create('account-onboarding');
+  const management=providerStripeConnectInstance.create('account-management');
+  onboarding.setOnExit(()=>{loadProviderConnectStatus();});
+  document.getElementById('providerConnectBanner').replaceChildren(banner);
+  document.getElementById('providerConnectOnboarding').replaceChildren(onboarding);
+  document.getElementById('providerConnectManagement').replaceChildren(management);
+  container.style.display='block';
+  result.className='result ok';
+  result.textContent='Conexiunea securizată Stripe este încărcată. Completează verificarea sau gestionează datele contului în componentele de mai jos.';
+  result.style.display='block';
+ }catch(error){
+  result.className='result error';
+  result.textContent=providerError(error.message);
+  result.style.display='block';
+ }
 }
 async function loadProviderConnectStatus(){
  const status=document.getElementById('providerConnectStatus');
  const start=document.getElementById('providerConnectStart');
  if(!status||!start)return;
  try{
-  const response=await fetch('/api/provider/connect-status',{credentials:'same-origin',headers:headers()});
+  const response=await fetch('/api/provider/direct-charge-status',{credentials:'same-origin',headers:headers()});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(data.error||'Starea Stripe nu a putut fi verificată.');
+  if(data.contact_email&&!document.getElementById('providerStripeEmail').value)document.getElementById('providerStripeEmail').value=data.contact_email;
   if(!data.connected){
-   status.textContent='Contul Stripe nu este încă configurat. Finalizează verificarea firmei și adaugă contul bancar.';
+   status.textContent='Contul Stripe Merchant nu este încă configurat. Apasă pe „Configurează plățile” pentru a începe verificarea în siguranță.';
    start.textContent='Configurează plățile';
    return;
   }
-  status.textContent=data.payouts_enabled
-   ? 'Stripe este verificat. Contul poate primi plăți lunare.'
-   : 'Verificarea Stripe este în curs. '+(data.requirements?.currently_due||[]).join(', ');
-  start.textContent=data.payouts_enabled?'Actualizează datele Stripe':'Continuă verificarea Stripe';
+  status.textContent=data.card_payments_enabled
+   ? 'Stripe este verificat. Contul Merchant poate accepta plăți directe.'
+   : 'Verificarea Stripe Merchant este în curs. '+(data.requirements?.currently_due||[]).join(', ');
+  start.textContent=data.card_payments_enabled?'Gestionează contul Stripe':'Continuă verificarea Stripe';
  }catch(error){status.textContent=providerError(error.message);}
 }
 document.getElementById('providerConnectStart')?.addEventListener('click',async()=>{
  const button=document.getElementById('providerConnectStart'),result=document.getElementById('providerConnectResult');
  button.disabled=true;result.style.display='none';
  try{
-  const response=await fetch('/api/provider/connect-onboarding',{method:'POST',credentials:'same-origin',headers:headers(),body:JSON.stringify({})});
+  const response=await fetch('/api/provider/direct-charge-onboarding',{method:'POST',credentials:'same-origin',headers:headers(),body:JSON.stringify({businessType:document.getElementById('providerBusinessType').value,contactEmail:document.getElementById('providerStripeEmail').value.trim()})});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok||!data.url)throw Error(data.error||'Stripe nu a putut deschide verificarea.');
-  window.location.href=data.url;
- }catch(error){result.className='result error';result.textContent=providerError(error.message);result.style.display='block';button.disabled=false;}
+  if(!response.ok||!data.account_id)throw Error(data.error||'Stripe nu a putut pregăti contul Merchant.');
+  await mountProviderConnectComponents();
+ }catch(error){result.className='result error';result.textContent=providerError(error.message);result.style.display='block';}
+ finally{button.disabled=false;}
 });
 document.getElementById('providerConnectRefresh')?.addEventListener('click',loadProviderConnectStatus);
 
@@ -379,13 +419,23 @@ function canConfirmActivity(booking){
   return date<today||(date===today&&time<=now);
  }catch(_){return false;}
 }
-async function completeProviderBooking(bookingId){
- if(!confirm('Confirmi că activitatea a avut loc? Această confirmare face comisionul partenerului eligibil și permite includerea plății furnizorului în următorul ciclu lunar.'))return;
+async function completeProviderBooking(bookingId,paymentModel){
+ const heldSct=paymentModel==='connect_sct_held_v2';
+ const confirmText=heldSct
+  ? 'Confirmi că activitatea a avut loc? După confirmare, partea ta de 80% și comisionul afiliatului de 5% (dacă există) devin eligibile pentru următoarea decontare lunară. Banii nu sunt transferați imediat.'
+  : 'Confirmi că activitatea a avut loc? Confirmarea înregistrează finalizarea și aplică decontarea prevăzută pentru această rezervare.';
+ if(!confirm(confirmText))return;
  try{
   const response=await fetch('/api/provider/complete-booking',{method:'POST',credentials:'same-origin',headers:headers(),body:JSON.stringify({bookingId})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||!data.success)throw Error(data.error||'Confirmarea nu a putut fi salvată.');
-  alert('Activitatea a fost confirmată. Plata va fi inclusă în următoarea plată lunară.');
+  if(heldSct){
+   alert('Activitatea a fost confirmată. Partea ta de 80% și comisionul afiliatului (dacă există) sunt eligibile pentru următoarea decontare lunară. Nu a fost inițiat niciun transfer imediat.');
+  }else if(paymentModel==='connect_direct_charge_v1'){
+   alert(data.affiliate_transfer_status==='transferred'?'Activitatea a fost confirmată, iar comisionul afiliatului a fost transferat. Partea ta de 80% fusese deja încasată în contul Stripe.':'Activitatea a fost confirmată. Partea ta de 80% fusese deja încasată în contul Stripe.');
+  }else{
+   alert('Activitatea a fost confirmată și înregistrată. Decontarea urmează programul aplicabil acestei rezervări.');
+  }
   await loadProviderOverview();
  }catch(error){alert(providerError(error.message));}
 }
@@ -399,17 +449,18 @@ async function loadProviderOverview(){
     document.getElementById('providerStatBookings').textContent=String(s.bookings??0);
     document.getElementById('providerStatRevenue').textContent=money(s.grossRevenueCents);
     document.getElementById('providerStatProviderRevenue').textContent=money(s.providerRevenueCents);
+    document.getElementById('providerStatDirect').textContent=money(s.directChargeProviderCents);
     document.getElementById('providerStatAvailable').textContent=money(s.availableCents);
     document.getElementById('providerStatPending').textContent=money(s.pendingCents);
     document.getElementById('providerStatPaid').textContent=money(s.paidOutCents);
     const upcoming=d.upcomingBookings||[];
-    const paymentMethods=b=>[Number(b.pay_on_site_cash)===1?'Numerar':null,Number(b.pay_on_site_card)===1?'Card':null].filter(Boolean).join(' / ')||'Nespecificat';
+    const paymentMethods=b=>['connect_direct_charge_v1','connect_separate_charges_transfers_v1','connect_sct_held_v2'].includes(String(b.payment_model||''))?'Plătit integral online':([Number(b.pay_on_site_cash)===1?'Numerar':null,Number(b.pay_on_site_card)===1?'Card':null].filter(Boolean).join(' / ')||'Nespecificat');
     document.getElementById('providerUpcoming').innerHTML=upcoming.length
-      ? upcoming.map(b=>'<div class="card" style="margin:8px 0"><strong>'+esc(b.experience_name||'Rezervare')+'</strong><div>'+esc((b.booking_date||'')+' '+(b.booking_time||''))+' · '+esc(String(b.guests||1))+' pers. · Total '+money(b.total_amount_cents||b.amount_cents||0,b.currency)+'</div><div>'+esc(b.customer_name||'')+' · '+esc(b.customer_email||'')+'</div>'+(b.payment_model==='fiiviu_fee_20_direct_80'?'<div>Avans online (20 %): <strong>'+money(b.fiiviu_fee_cents||b.amount_cents||0,b.currency)+'</strong></div><div>Rest de plată la fața locului (80%): <strong>'+money(b.provider_due_cents||0,b.currency)+'</strong> · Metode de plată: '+esc(paymentMethods(b))+'</div>':'<div>Plătit online: '+money(b.amount_cents||0,b.currency)+'</div>')+(['fiiviu_fee_20_direct_80','connect_separate_charges_transfers_v1'].includes(b.payment_model)&&b.status==='confirmed'?'<button class="secondary" style="margin-top:8px" onclick="cancelProviderBooking(&quot;'+esc(b.booking_id)+'&quot;)">'+(b.payment_model==='connect_separate_charges_transfers_v1'?'Anulează și rambursează plata integrală':'Anulează și rambursează avansul de 20%')+'</button>':'')+(b.payment_model==='connect_separate_charges_transfers_v1'&&b.status==='confirmed'&&canConfirmActivity(b)?'<button class="secondary" style="margin-top:8px" onclick="completeProviderBooking(&quot;'+esc(b.booking_id)+'&quot;)">Confirmă activitatea</button>':'')+'</div>').join('')
+      ? upcoming.map(b=>'<div class="card" style="margin:8px 0"><strong>'+esc(b.experience_name||'Rezervare')+'</strong><div>'+esc((b.booking_date||'')+' '+(b.booking_time||''))+' · '+esc(String(b.guests||1))+' pers. · Total '+money(b.total_amount_cents||b.amount_cents||0,b.currency)+'</div><div>'+esc(b.customer_name||'')+' · '+esc(b.customer_email||'')+'</div>'+(b.payment_model==='fiiviu_fee_20_direct_80'?'<div>Avans online (20 %): <strong>'+money(b.fiiviu_fee_cents||b.amount_cents||0,b.currency)+'</strong></div><div>Rest de plată la fața locului (80%): <strong>'+money(b.provider_due_cents||0,b.currency)+'</strong> · Metode de plată: '+esc(paymentMethods(b))+'</div>':('<div>Plătit online integral: '+money(b.amount_cents||0,b.currency)+'</div>'+(b.payment_model==='connect_direct_charge_v1'?'<div>Câștig furnizor (80%): <strong>'+money(b.provider_due_cents||0,b.currency)+'</strong> · Încasat direct în contul tău Stripe</div>':'')+(b.payment_model==='connect_sct_held_v2'?'<div>Partea furnizorului (80%) se transferă după confirmarea activității: <strong>'+money(b.provider_due_cents||0,b.currency)+'</strong></div>':''))+(['fiiviu_fee_20_direct_80','connect_separate_charges_transfers_v1','connect_sct_held_v2','connect_direct_charge_v1'].includes(b.payment_model)&&b.status==='confirmed'?'<button class="secondary" style="margin-top:8px" onclick="cancelProviderBooking(&quot;'+esc(b.booking_id)+'&quot;)">'+(['connect_separate_charges_transfers_v1','connect_sct_held_v2','connect_direct_charge_v1'].includes(b.payment_model)?'Anulează și rambursează plata integrală':'Anulează și rambursează avansul de 20%')+'</button>':'')+((b.payment_model==='connect_separate_charges_transfers_v1'||b.payment_model==='connect_sct_held_v2'||(b.payment_model==='connect_direct_charge_v1'&&b.partner_ref))&&b.status==='confirmed'&&canConfirmActivity(b)?'<button class="secondary" style="margin-top:8px" onclick="completeProviderBooking(&quot;'+esc(b.booking_id)+'&quot;,&quot;'+esc(b.payment_model)+'&quot;)">Confirmă activitatea</button>':'')+'</div>').join('')
       : 'Nu există rezervări viitoare.';
     const past=d.pastBookings||[];
     document.getElementById('providerRecentRows').innerHTML=past.length
-      ? past.map(b=>'<tr style="border-top:1px solid #eee"><td style="padding:8px">'+esc(b.booking_id)+'</td><td style="padding:8px">'+esc(b.experience_name||'–')+'</td><td style="padding:8px">'+esc((b.booking_date||'')+' '+(b.booking_time||''))+'</td><td style="padding:8px">'+esc(b.customer_name||'')+'</td><td style="padding:8px">'+esc(b.customer_email||'')+'</td><td style="padding:8px;text-align:right">'+money(b.total_amount_cents||b.amount_cents,b.currency)+'</td><td style="padding:8px;text-align:right">'+money(b.fiiviu_fee_cents||b.amount_cents,b.currency)+'</td><td style="padding:8px;text-align:right">'+money(b.provider_due_cents||0,b.currency)+'</td><td style="padding:8px">'+esc(paymentMethods(b))+'</td><td style="padding:8px">'+esc(providerStatus(b.status))+(b.payment_model==='connect_separate_charges_transfers_v1'&&b.status==='confirmed'?'<br><button type="button" class="secondary" style="margin-top:6px" onclick="completeProviderBooking(&quot;'+esc(b.booking_id)+'&quot;)">Confirmă activitatea</button>':'')+'</td></tr>').join('')
+      ? past.map(b=>'<tr style="border-top:1px solid #eee"><td style="padding:8px">'+esc(b.booking_id)+'</td><td style="padding:8px">'+esc(b.experience_name||'–')+'</td><td style="padding:8px">'+esc((b.booking_date||'')+' '+(b.booking_time||''))+'</td><td style="padding:8px">'+esc(b.customer_name||'')+'</td><td style="padding:8px">'+esc(b.customer_email||'')+'</td><td style="padding:8px;text-align:right">'+money(b.total_amount_cents||b.amount_cents,b.currency)+'</td><td style="padding:8px;text-align:right">'+money(b.fiiviu_fee_cents||b.amount_cents,b.currency)+'</td><td style="padding:8px;text-align:right">'+money(b.provider_due_cents||0,b.currency)+'</td><td style="padding:8px">'+esc(paymentMethods(b))+'</td><td style="padding:8px">'+esc(providerStatus(b.status))+((b.payment_model==='connect_separate_charges_transfers_v1'||b.payment_model==='connect_sct_held_v2'||(b.payment_model==='connect_direct_charge_v1'&&b.partner_ref))&&b.status==='confirmed'&&canConfirmActivity(b)?'<br><button type="button" class="secondary" style="margin-top:6px" onclick="completeProviderBooking(&quot;'+esc(b.booking_id)+'&quot;,&quot;'+esc(b.payment_model)+'&quot;)">Confirmă activitatea</button>':'')+'</td></tr>').join('')
       : '<tr><td colspan="10" class="muted" style="padding:10px">Nu există rezervări anterioare.</td></tr>';
   }catch(e){
     document.getElementById('providerUpcoming').textContent=providerError(e.message);
@@ -509,8 +560,8 @@ function editOffer(id,rows){
  document.getElementById('expAddress').value=offer.meeting_address||'';
  document.getElementById('expCity').value=offer.meeting_city||'București';
  document.getElementById('expInstructions').value=offer.meeting_instructions||'';
- document.getElementById('expCash').checked=Number(offer.pay_on_site_cash)!==0;
- document.getElementById('expCard').checked=Number(offer.pay_on_site_card)!==0;
+ document.getElementById('expCash').checked=true;
+ document.getElementById('expCard').checked=true;
  document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.checked=false);
  extraScheduleDates=[];blockedScheduleDates=[];dateCapacityOverrides={};selectedScheduleDate='';
  try{const rules=JSON.parse(offer.availability_rules||'null');if(rules){scheduleStart.value=rules.startDate||localDateString(new Date());scheduleEnd.value=rules.endDate||'';const days=Array.isArray(rules.weekdays)?rules.weekdays.map(Number):[];document.querySelectorAll('input[name="scheduleWeekday"]').forEach(el=>el.checked=days.includes(Number(el.value)));extraScheduleDates=Array.isArray(rules.extraDates)?rules.extraDates.map(String):[];blockedScheduleDates=Array.isArray(rules.blockedDates)?rules.blockedDates.map(String):[];dateCapacityOverrides=rules.dateCapacities&&typeof rules.dateCapacities==='object'?{...rules.dateCapacities}:{};}else{scheduleStart.value=localDateString(new Date());scheduleEnd.value='';}}catch(_){scheduleStart.value=localDateString(new Date());scheduleEnd.value='';}
@@ -530,8 +581,8 @@ function updateExperiencePreview(){
   const total=Math.max(0,Math.round(Number(expPrice?.value||0)*100));
   const currency=String(document.getElementById('expCurrency')?.value||'eur').toUpperCase();const fmt=n=>(n/100).toLocaleString('ro-RO',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+(currency==='RON'?'lei':'€');
   document.getElementById('expTotalPreview').textContent=fmt(total);
-  document.getElementById('expDepositPreview').textContent=fmt(Math.round(total*0.20));
-  document.getElementById('expRestPreview').textContent=fmt(total-Math.round(total*0.20));
+  document.getElementById('expDepositPreview').textContent=fmt(total);
+  document.getElementById('expRestPreview').textContent=fmt(0);
 }
 expPrice?.addEventListener('input',updateExperiencePreview);document.getElementById('expCurrency')?.addEventListener('change',updateExperiencePreview);
 async function uploadProviderImage(file){
@@ -544,13 +595,13 @@ async function uploadProviderImage(file){
 experienceForm?.addEventListener('submit',async event=>{
  event.preventDefault();if(!experienceForm.reportValidity())return;
  const result=document.getElementById('expResult');
- const cash=document.getElementById('expCash').checked,card=document.getElementById('expCard').checked;
+ const cash=true,card=true;
  const weekdays=selectedWeekdays();
  if(scheduleEnd.value&&scheduleEnd.value<scheduleStart.value){result.className='result error';result.style.display='block';result.textContent='Data de sfârșit trebuie să fie după data de început.';return;}
  if(!weekdays.length&&!extraScheduleDates.length){result.className='result error';result.style.display='block';result.textContent='Selectează cel puțin o zi recurentă sau o dată din calendar.';return;}
  const files=Array.from(document.getElementById('expImageFiles').files||[]);
  if(files.length>5||files.some(f=>f.size>8*1024*1024)){result.className='result error';result.style.display='block';result.textContent='Alege maximum 5 fotografii, fiecare de cel mult 8 MB.';return;}
- if(!cash&&!card){result.className='result error';result.style.display='block';result.textContent='Selectează cel puțin o metodă de plată la fața locului.';return;}
+
  const submit=experienceForm.querySelector('button[type=submit]');submit.disabled=true;
  try{
   const uploadedImages=[];for(const file of files)uploadedImages.push(await uploadProviderImage(file));
@@ -576,7 +627,7 @@ experienceForm?.addEventListener('submit',async event=>{
   const r=await fetch(API,{method:'POST',credentials:'same-origin',headers:headers(),body:JSON.stringify(payload)});
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw Error(d.error||'Experiența nu a putut fi salvată.');
-  result.className='result ok';result.style.display='block';const savedCurrency=payload.currency.toUpperCase();const priceSummary='Avans online: '+(Math.round(payload.priceCents*0.20)/100).toFixed(2)+' '+savedCurrency+'; de plătit la fața locului: '+((payload.priceCents-Math.round(payload.priceCents*0.20))/100).toFixed(2)+' '+savedCurrency+'.';result.textContent=d.approval_required===false?'Calendarul a fost actualizat imediat. Nu este necesară aprobarea administratorului. '+priceSummary:'Datele ofertei au fost trimise spre verificare. Oferta deja publicată rămâne online până la aprobarea modificărilor. '+priceSummary;
+  result.className='result ok';result.style.display='block';const savedCurrency=payload.currency.toUpperCase();const priceSummary='Plătit online integral: '+(payload.priceCents/100).toFixed(2)+' '+savedCurrency+'; de plată la fața locului: 0.00 '+savedCurrency+'.';result.textContent=d.approval_required===false?'Calendarul a fost actualizat imediat. Nu este necesară aprobarea administratorului. '+priceSummary:'Datele ofertei au fost trimise spre verificare. Oferta deja publicată rămâne online până la aprobarea modificărilor. '+priceSummary;
   resetOfferEditor();await load();
  }catch(error){result.className='result error';result.style.display='block';result.textContent=providerError(error.message);}
  finally{submit.disabled=false;}

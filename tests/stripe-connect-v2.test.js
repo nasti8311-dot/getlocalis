@@ -76,8 +76,16 @@ test("Accounts v2 onboarding links use the v2 account_onboarding use case", asyn
     assert.equal(request.url, "https://api.stripe.com/v2/core/account_links");
     assert.equal(request.body.account, "acct_test_v2");
     assert.equal(request.body.use_case.type, "account_onboarding");
+    assert.deepEqual(request.body.use_case.account_onboarding.configurations, ["recipient"]);
     assert.equal(request.body.use_case.account_onboarding.refresh_url, "https://preview.example/provider.html?connect=refresh");
     assert.equal(request.body.use_case.account_onboarding.return_url, "https://preview.example/provider.html?connect=return");
+    await createMarketplaceRecipientAccountLink(
+      { STRIPE_SECRET_KEY: "sk_test_example" }, "acct_test_v2",
+      "https://preview.example/provider.html?direct_connect=refresh",
+      "https://preview.example/provider.html?direct_connect=return",
+      ["merchant"]
+    );
+    assert.deepEqual(request.body.use_case.account_onboarding.configurations, ["merchant"]);
   } finally {
     globalThis.fetch = originalFetch;
   }

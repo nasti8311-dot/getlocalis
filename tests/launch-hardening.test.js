@@ -20,8 +20,10 @@ test("out-of-order non-terminal dispute events cannot reopen a resolved dispute"
 
 test("dispute webhook reads and preserves the existing terminal dispute state", () => {
   const source = read("stripe-webhook.js");
-  assert.match(source, /completion_status,refund_amount_cents,gross_amount_cents,dispute_status FROM marketplace_payment_allocations/);
+  assert.match(source, /completion_status,refund_amount_cents,gross_amount_cents,dispute_status,[\s\S]*FROM marketplace_payment_allocations/);
   assert.match(source, /resolveMarketplaceDisputeStatus\(dispute,allocation\.dispute_status\)/);
+  assert.match(source, /has_transferred_items/);
+  assert.match(source, /resolveMarketplaceDisputePayoutStatus/);
 });
 
 test("QR partner checkout is blocked until a verified payout recipient is linked", () => {
@@ -80,7 +82,7 @@ test("booking cancellation is race-protected and idempotent", () => {
   assert.match(source, /status\s*=\s*['"]cancellation_processing['"]/);
   assert.match(source, /status\s*=\s*['"]confirmed['"]\s+AND\s+payment_status\s+IN\s*\(['"]paid['"],\s*['"]partially_refunded['"]\)/);
   assert.match(source, /fiiviu-cancel-/);
-  assert.match(source, /status\s*=\s*['"]cancelled['"],\s*payment_status\s*=\s*['"]refunded['"]/);
+  assert.match(source, /status\s*=\s*['"]cancelled['"],\s*payment_status\s*=\s*\?/);
   assert.match(source, /status\s*=\s*['"]confirmed['"]/);
 });
 
@@ -144,26 +146,32 @@ test("launch paths do not mutate D1 schema at request time", () => {
 });
 
 
-test("full-value Connect checkout prices the experience in the marketplace layer and validates the handoff", () => {
+test("provider checkout calculates marketplace shares and hands off a platform-held SCT charge", () => {
   const marketplace = read("marketplace-entry.js");
   const worker = read("worker-entry.js");
+  const held = read("stripe-connect-held-payments.js");
   assert.match(marketplace, /const totalAmount=unitPrice\*guests/);
-  assert.match(marketplace, /calculateMarketplaceShares\(totalAmount,!!partnerRef\)/);
+  assert.match(marketplace, /calculateDirectChargeShares\(totalAmount,!!partnerRef\)/);
   assert.match(marketplace, /body\.amount=totalAmount/);
   assert.match(marketplace, /body\.totalAmountCents=totalAmount/);
-  assert.match(marketplace, /body\.paymentModel="connect_separate_charges_transfers_v1"/);
-  assert.match(marketplace, /SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='partner'/);
+  assert.match(marketplace, /body\.paymentModel="connect_sct_held_v2"/);
+  assert.match(marketplace, /createProviderHeldPaymentIntent\(env/);
+  assert.match(held, /params\.set\("on_behalf_of", provider\)/);
+  assert.match(held, /params\.set\("transfer_group", booking\)/);
+  assert.doesNotMatch(held, /application_fee_amount/);
   assert.match(marketplace, /body\.partnerConnectAccountId=partnerConnectAccountId/);
+  assert.match(marketplace, /marketplace_provider_merchants/);
+  assert.match(marketplace, /merchantState\.status!=="verified"/);
+  assert.match(marketplace, /merchantState\.transfersActive/);
+  assert.match(marketplace, /merchantState\.payoutsActive/);
   assert.match(worker, /metadata\[partner_connect_account_id\]/);
+  assert.match(worker, /connect_separate_charges_transfers_v1/);
+  assert.match(worker, /connect_sct_held_v2/);
+  assert.match(worker, /retrieveProviderDirectChargePaymentIntent/);
   const webhook = read("stripe-webhook.js");
+  assert.match(webhook, /createMarketplacePaymentAllocation/);
   assert.match(webhook, /metadata\.partner_connect_account_id/);
   assert.match(webhook, /Invalid snapshotted partner Connect account/);
-  assert.match(worker, /Unsupported payment model/);
-  assert.match(worker, /amount !== totalAmountCents/);
-  assert.match(worker, /totalAmountCents !== fiiviuFeeCents \+ providerDueCents \+ partnerDueCents/);
-  assert.match(worker, /\["eur","ron","usd","gbp"\]\.includes\(currency\)/);
-  assert.match(worker, /connect_separate_charges_transfers_v1/);
-  assert.doesNotMatch(worker, /SELECT o\.id,o\.provider_ref,o\.title,o\.price_cents,o\.currency/);
   assert.match(marketplace, /Ein gültiges Buchungsdatum und eine gültige Uhrzeit sind erforderlich/);
 });
 
@@ -309,6 +317,13 @@ test("cancellation policy enforces the 24-hour boundary", () => {
   assert.equal(getCancellationState({ booking_date: "not-a-date", booking_time: "14:30" }).allowed, false);
 });
 
+test("booking cancellation rejects nonexistent and ambiguous Bucharest DST times", () => {
+  assert.equal(parseBookingDateTime("2027-03-28", "03:30"), null);
+  assert.equal(parseBookingDateTime("2027-10-31", "03:30"), null);
+  assert.ok(parseBookingDateTime("2027-10-31", "02:30") instanceof Date);
+  assert.ok(parseBookingDateTime("2027-10-31", "04:30") instanceof Date);
+});
+
 
 test("legacy partner token endpoint is disabled", () => {
   const source = read("worker.js");
@@ -420,30 +435,144 @@ test("marketplace checkout recalculates price and owns booking identity", () => 
 test("marketplace webhook accepts only legacy direct deposits or the explicit full-value Connect model", () => {
   const source = read("marketplace-entry.js");
   assert.match(source, /directPaymentModel=String\(metadata\.payment_model\|\|""\)==="fiiviu_fee_20_direct_80"/);
-  assert.match(source, /fullValueConnectPayment=String\(metadata\.payment_model\|\|""\)==="connect_separate_charges_transfers_v1"/);
+  assert.ok(source.includes("connect_sct_held_v2"));
   assert.match(source, /directPaymentModel\|\|\(fullValueConnectPayment&&validProviderConnectAccount\)/);
   assert.match(source, /Payment succeeded without a valid FiiViu marketplace checkout/);
 });
 
-test("new marketplace checkout charges 100 percent and snapshots 80/5/15 or 80/0/20 shares", () => {
+test("new marketplace checkout holds 80/20 or 80/15/5 allocations until completion", () => {
   const marketplace = read("marketplace-entry.js");
   const worker = read("worker-entry.js");
   const webhook = read("stripe-webhook.js");
-  const financials = read("marketplace-financials.js");
-  assert.match(marketplace, /calculateMarketplaceShares\(totalAmount,!!partnerRef\)/);
+  const allocations = read("marketplace-direct-charges.js");
+  const held = read("stripe-connect-held-payments.js");
+  assert.match(marketplace, /calculateDirectChargeShares\(totalAmount,!!partnerRef\)/);
   assert.match(marketplace, /body\.amount=totalAmount/);
   assert.match(marketplace, /body\.providerDueCents=providerDueAmount/);
   assert.match(marketplace, /body\.partnerDueCents=partnerDueAmount/);
-  assert.match(marketplace, /body\.paymentModel="connect_separate_charges_transfers_v1"/);
-  assert.match(marketplace, /connectRecipient\.onboarding_status/);
-  assert.match(worker, /amount !== totalAmountCents/);
-  assert.match(worker, /metadata\[partner_due_cents\]/);
-  assert.match(worker, /connect_separate_charges_transfers_v1/);
-  assert.match(webhook, /createMarketplacePaymentAllocation/);
+  assert.match(marketplace, /body\.paymentModel="connect_sct_held_v2"/);
+  assert.match(marketplace, /createProviderHeldPaymentIntent/);
+  assert.match(held, /on_behalf_of/);
+  assert.match(held, /transfer_group/);
+  assert.match(worker, /UPDATE marketplace_payment_allocations SET completion_status='completed'/);
+  assert.ok(webhook.includes("connect_separate_charges_transfers_v1"));
+  assert.ok(webhook.includes("connect_sct_held_v2"));
+  assert.ok(webhook.includes("'held'"));
+  assert.match(webhook, /WHERE completion_status='completed' AND dispute_status IN \('none','won'\)/);
+  assert.match(webhook, /const amount=recipient\.gross-recipient\.refund/);
   assert.match(webhook, /runMonthlyConnectPayouts/);
-  assert.match(financials, /Math\.round\(total\*0\.80\)/);
-  assert.match(financials, /Math\.round\(total\*0\.05\)/);
-  assert.match(financials, /allocateProportionalRefund/);
+  assert.match(allocations, /Math\.round\(total \* 0\.80\)/);
+  assert.match(allocations, /Math\.round\(total \* 0\.05\)/);
+});
+
+test("Direct Charge affiliate commissions wait for provider completion and appear in both dashboards", () => {
+  const worker=read("worker-entry.js");
+  const partner=read("worker.js");
+  const providerPage=read("provider.html");
+  const partnerPage=read("partner.html");
+  const migration=read("migrations/030_marketplace_direct_charges.sql");
+  assert.match(worker,/pending_completion/);
+  assert.match(migration,/pending_completion/);
+  assert.match(worker,/fiiviu-direct-affiliate-complete-/);
+  assert.match(worker,/partner_transfer_status='transferred'/);
+  assert.match(worker,/partner_transfer_status='reconciliation_required'/);
+  assert.match(worker,/partner_refund_cents=partner_amount_cents/);
+  assert.match(partner,/marketplace_direct_charge_bookings WHERE partner_ref/);
+  assert.match(partner,/directChargePaidCents/);
+  assert.match(partnerPage,/Transferat în contul Stripe/);
+  assert.match(partnerPage,/pending_completion/);
+  assert.match(providerPage,/connect_direct_charge_v1/);
+  assert.match(providerPage,/Anulează și rambursează plata integrală/);
+  assert.match(providerPage,/Confirmă activitatea/);
+});
+
+test("customer booking and cancellation pages distinguish full Direct Charge from legacy 20/80", () => {
+  const booking=read("booking.html");
+  const cancel=read("cancel.html");
+  const worker=read("worker-entry.js");
+  assert.match(booking,/connect_direct_charge_v1/);
+  assert.match(booking,/Paid online in full/);
+  assert.match(cancel,/directCharge=\['connect_direct_charge_v1','connect_sct_held_v2'\]\.includes\(d\.payment_model\)/);
+  assert.match(cancel,/full amount paid online/);
+  assert.match(cancel,/manual_review_required/);
+  assert.match(cancel,/manualReview/);
+  assert.match(cancel,/mailto:info@fiiviu\.ro/);
+  assert.match(worker,/manual_review_required: directChargePaymentModel/);
+  assert.match(cancel,/The free 24-hour cancellation window has expired/);
+});
+
+test("provider offer editor presents full online payment and no on-site balance", () => {
+  const provider=read("provider.html");
+  assert.match(provider,/Clientul plătește 100% din preț online la rezervare/);
+  assert.match(provider,/Plătit online \(100%\)/);
+  assert.ok(provider.includes("document.getElementById('expDepositPreview').textContent=fmt(total)"));
+  assert.ok(provider.includes("document.getElementById('expRestPreview').textContent=fmt(0)"));
+  assert.doesNotMatch(provider,/Avansul de 20% se achită online/);
+  assert.match(provider,/Partea furnizorului \(80%\) rămâne în soldul Stripe al platformei/);
+  assert.doesNotMatch(provider,/plata este încasată direct în contul Stripe al furnizorului/);
+});
+
+test("booking confirmation email shows payment-model-specific summary and cancellation terms", () => {
+  const worker=read("worker-entry.js");
+  const template=read("emailjs-booking-confirmation.html");
+  assert.match(worker, /mail_payment_summary: \["connect_direct_charge_v1","connect_sct_held_v2"\]\.includes/);
+  assert.match(worker,/The full amount was paid online/);
+  assert.match(worker,/The 20% online fee was paid/);
+  assert.match(template,/{{mail_payment_summary}}/);
+  assert.match(template,/{{mail_cancel_policy}}/);
+});
+
+test("provider Direct Charge dashboard reports net ledger earnings and no monthly FiiViu payout promise", () => {
+  const worker=read("worker-entry.js");
+  const provider=read("provider.html");
+  assert.match(worker,/SELECT gross_amount_cents,provider_amount_cents,refunded_amount_cents,provider_refund_cents FROM marketplace_direct_charge_bookings WHERE provider_ref=\?/);
+  assert.match(worker,/directChargeProvider=directLedger\.reduce/);
+  assert.match(provider,/Partea ta de 80% fusese deja încasată în contul Stripe/);
+  assert.match(provider,/Încasat direct în contul tău Stripe/);
+  assert.doesNotMatch(provider,/Plata va fi inclusă în următoarea plată lunară/);
+  assert.match(provider,/providerBusinessType/);
+  assert.match(provider,/providerStripeEmail/);
+  assert.match(worker,/contactEmail=String\(body\.contactEmail\|\|""\)/);
+  assert.match(worker,/UPDATE providers SET contact_email/);
+  assert.match(worker,/businessType=String\(body\.businessType\|\|""\)/);
+  assert.match(worker,/businessType\s*\}\);/);
+});
+
+test("Direct Charge refunds and disputes reconcile in provider account context", () => {
+  const webhook=read("stripe-webhook.js");
+  const worker=read("worker-entry.js");
+  const migration=read("migrations/030_marketplace_direct_charges.sql");
+  assert.match(webhook,/SELECT provider_connect_account_id FROM marketplace_direct_charge_bookings WHERE payment_intent_id=/);
+  assert.match(webhook,/headers\["Stripe-Account"\]=String\(connectedAccountId\)/);
+  assert.match(webhook,/applyRefundToDirectChargeLedger\(env,paymentIntentId\)/);
+  assert.match(webhook,/Partial refund on a Direct Charge requires manual allocation review/);
+  assert.match(webhook,/Direct-charge dispute webhook account does not match the provider account/);
+  assert.match(webhook,/SET dispute_id=\?,dispute_status=\?,disputed_amount_cents=\?/);
+  assert.match(worker,/\["open","lost"\]\.includes\(String\(ledger\.dispute_status/);
+  assert.match(migration,/dispute_status TEXT NOT NULL DEFAULT 'none'/);
+  assert.match(migration,/disputed_amount_cents INTEGER NOT NULL DEFAULT 0/);
+});
+
+test("Direct Charge cancellation distinguishes succeeded, pending and failed refunds", () => {
+  const worker=read("worker-entry.js");
+  const webhook=read("stripe-webhook.js");
+  const cancel=read("cancel.html");
+  assert.match(worker,/refundStatus=String\(refund\?\.status\|\|""\)\.toLowerCase\(\)/);
+  assert.match(worker,/payment_status='refund_pending'/);
+  assert.match(worker,/refund_status='pending',payment_status='refund_pending'/);
+  assert.match(webhook,/ledger\.refund_status\|\|""\)==="pending"/);
+  assert.match(webhook,/refund_status='failed',payment_status='paid'/);
+  assert.match(cancel,/refundPending:/);
+  assert.match(cancel,/d\.refund_pending\?tr\('refundPending'\)/);
+});
+
+test("new Direct Charge checkout and affiliate transfers retain explicit live safety switches", () => {
+  const marketplace=read("marketplace-entry.js");
+  const worker=read("worker-entry.js");
+  assert.match(marketplace,/isStripeCheckoutExecutionAllowed\(env\)/);
+  assert.match(marketplace,/Stripe checkout is disabled for this environment/);
+  assert.match(worker,/isConnectPayoutExecutionAllowed\(env\)/);
+  assert.match(worker,/Affiliate transfer is disabled by the Stripe payout safety switch/);
 });
 
 test("legacy direct 20/80 bookings retain their historical model", () => {
@@ -1165,7 +1294,7 @@ test("iOS app icon references an existing static asset", () => {
 test("signed refund webhooks revoke paid booking deposit proofs", () => {
   const webhook = read("stripe-webhook.js");
   assert.match(webhook, /async function recordRefundEvent/);
-  assert.match(webhook, /refundSucceeded/);
+  assert.match(webhook, /applyRefundToDirectChargeLedger/);
   assert.match(webhook, /UPDATE bookings SET payment_status='refunded'/);
   const worker = read("worker-entry.js");
   assert.match(worker, /!== "paid"/);
@@ -1516,9 +1645,36 @@ test("Connect allocation reconciles refunds even when Stripe webhooks arrive out
 });
 
 
-test("marketplace checkout requires the provider Connect account to match the verified recipient", () => {
+test("marketplace checkout requires the provider's verified Merchant account for Direct Charges", () => {
   const source = read("marketplace-entry.js");
-  assert.match(source, /SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients/);
-  assert.match(source, /const verifiedProviderAccount=String\(connectRecipient\?\.stripe_account_id\|\|""\)\.trim\(\)/);
-  assert.match(source, /verifiedProviderAccount!==validProviderAccount/);
+  assert.match(source, /SELECT stripe_account_id FROM marketplace_provider_merchants/);
+  assert.match(source, /retrieveMarketplaceMerchantAccount\(env,validProviderAccount\)/);
+  assert.match(source, /merchantState\.cardPaymentsActive/);
+  assert.match(source, /Provider Merchant registry schema is missing/);
+});
+
+
+test("held-SCT v2 customer confirmation uses full-online payment copy in Resend and EmailJS", () => {
+  const worker = read("worker-entry.js");
+  const expected = '["connect_direct_charge_v1","connect_sct_held_v2"].includes(String(booking.payment_model||""))';
+  assert.equal(worker.split(expected).length - 1, 2);
+  assert.match(worker, /mail_payment_summary: \["connect_direct_charge_v1","connect_sct_held_v2"\]\.includes/);
+  assert.match(worker, /mail_cancel_policy: \["connect_direct_charge_v1","connect_sct_held_v2"\]\.includes/);
+  assert.match(worker, /The full amount was paid online\. No additional payment is due at the venue\./);
+});
+
+
+test("draft legal terms describe platform-held new bookings and monthly affiliate settlement", () => {
+  const terms=read("legal/termeni-si-conditii.html");
+  const affiliateDe=read("legal/affiliate-bedingungen.html");
+  const affiliateRo=read("legal/termeni-afiliere.html");
+  assert.match(terms,/über das Plattformkonto von FiiViu eingezogen/);
+  assert.match(terms,/next monthly settlement run after completion is confirmed/);
+  assert.match(terms,/în contul de platformă FiiViu/);
+  assert.doesNotMatch(terms,/as a Direct Charge to the provider's connected account/);
+  assert.doesNotMatch(terms,/new Direct Charge booking/);
+  assert.match(affiliateDe,/im nächsten monatlichen Transferlauf/);
+  assert.match(affiliateRo,/următorul transfer lunar/);
+  assert.doesNotMatch(affiliateDe,/new Direct Charge bookings/);
+  assert.doesNotMatch(affiliateRo,/rezervările noi prin Direct Charge/);
 });

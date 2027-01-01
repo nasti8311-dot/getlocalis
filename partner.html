@@ -96,7 +96,7 @@ main>div:first-child h1,main>div:first-child p,main>div:first-child a{color:#fff
         <div id="no-bookings" class="hidden rounded-xl bg-gray-50 p-5 text-sm text-gray-600">Nu există încă rezervări reușite prin acest cod de partener.</div>
       </div>
 
-      <div class="bg-white rounded-2xl p-6 shadow-sm mt-6"><h2 class="font-bold text-lg">Comisionul tău</h2><p class="text-gray-600 mt-2">Primești un comision de 5% din valoarea netă a fiecărei rezervări atribuite codului tău. Rambursările reduc comisionul proporțional. Comisionul devine eligibil numai după ce furnizorul confirmă că activitatea a avut loc.</p><div class="mt-4 rounded-xl bg-gray-50 p-4 text-sm"><b>Plată</b><br>Plățile sunt procesate lunar prin Stripe după confirmarea activității și verificarea contului beneficiarului. Comisioanele aflate în așteptare sau în dispută nu pot fi încă plătite.</div></div>
+      <div class="bg-white rounded-2xl p-6 shadow-sm mt-6"><h2 class="font-bold text-lg">Comisionul tău</h2><p class="text-gray-600 mt-2">Primești un comision de 5% din valoarea netă a fiecărei rezervări atribuite codului tău. Rambursările reduc comisionul proporțional. Comisionul devine eligibil numai după ce furnizorul confirmă că activitatea a avut loc.</p><div class="mt-4 rounded-xl bg-gray-50 p-4 text-sm"><b>Plată</b><br>Pentru rezervările noi, comisionul de 5% este transferat în contul tău Stripe după ce furnizorul confirmă desfășurarea activității. Pentru rezervările din modelele anterioare se păstrează regulile lor de plată. Comisioanele aferente rezervărilor rambursate sau aflate în verificare nu sunt disponibile.</div></div>
     </section>
   </main>
   <script>
@@ -123,9 +123,15 @@ main>div:first-child h1,main>div:first-child p,main>div:first-child a{color:#fff
         const refunded=Number(booking.refunded)||0;
         const net=Number(booking.netAmount)||0;
         const guests=Number(booking.guests)||1;
-        const commissionStatus=booking.commissionStatus==='available'
-          ? '<span class="text-green-700">Disponibil pentru plată</span>'
-          : '<span class="text-gray-500">În așteptare până la '+escapeHtml(dateIso(booking.commissionAvailableAt))+'</span>';
+        const commissionStatus=booking.commissionStatus==='paid'
+          ? '<span class="text-green-700">Transferat în contul Stripe</span>'
+          : booking.commissionStatus==='reconciliation_required'
+            ? '<span class="text-amber-700">Necesită verificare manuală</span>'
+            : booking.commissionStatus==='pending_completion'
+              ? '<span class="text-gray-500">În așteptare până când furnizorul confirmă activitatea</span>'
+              : booking.commissionStatus==='available'
+                ? '<span class="text-green-700">Disponibil pentru plată</span>'
+                : '<span class="text-gray-500">În așteptare până la '+escapeHtml(dateIso(booking.commissionAvailableAt))+'</span>';
         return `<div class="border border-gray-100 rounded-2xl p-4 md:p-5">
           <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
             <div class="min-w-0"><div class="font-semibold truncate">${escapeHtml(booking.tourName||'Rezervare')}</div><div class="text-sm text-gray-500 mt-1">${escapeHtml(booking.bookingId||booking.paymentIntentId||'')} · ${date(booking.created)}</div><div class="text-sm text-gray-500 mt-1">${guests} ${guests===1?'oaspete':'oaspeți'}</div></div>
@@ -148,7 +154,7 @@ main>div:first-child h1,main>div:first-child p,main>div:first-child a{color:#fff
           return;
         }
         if(data.business_type)document.getElementById('partnerBusinessType').value=data.business_type;
-        status.textContent=data.payouts_enabled?'Stripe este verificat. Comisioanele pot fi plătite lunar.':'Verificarea Stripe este în curs. '+(data.requirements?.currently_due||[]).join(', ');
+        status.textContent=data.payouts_enabled?'Stripe este verificat. Contul poate primi transferurile de comision.':'Verificarea Stripe este în curs. '+(data.requirements?.currently_due||[]).join(', ');
         start.textContent=data.payouts_enabled?'Actualizează datele Stripe':'Continuă verificarea Stripe';
       }catch(error){status.textContent=error.message||'Starea Stripe nu a putut fi verificată.';}
     }

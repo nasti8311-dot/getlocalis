@@ -1,6 +1,7 @@
 import { finalizePaidBooking } from "./worker-entry.js";
 import { allocateProportionalRefund } from "./marketplace-financials.js";
 import { isConnectPayoutExecutionAllowed, isStripeModeConsistent } from "./stripe-connect-v2.js";
+import { marketplaceMerchantStatus, retrieveMarketplaceMerchantAccount } from "./stripe-connect-v2-direct-charge.js";
 const DEFAULT_TOLERANCE_SECONDS = 300;
 export { calculateSettlementReleaseAt, parseBookingDateTime };
 const PROVIDER_SHARE_PERCENT = 82.5;
@@ -43,15 +44,18 @@ export async function handleStripeWebhook(request, env) {
       // finalizer for direct FiiViu checkouts even on duplicate event IDs.
       const paymentIntent = event.type === "payment_intent.succeeded" ? event.data?.object : null;
       const metadata = paymentIntent?.metadata || {};
+      const duplicateDirectChargeAccountMatches=String(metadata.payment_model||"")!=="connect_direct_charge_v1" ||
+        String(event.account||"")===String(metadata.provider_connect_account_id||"");
       if (
         paymentIntent?.id &&
+        duplicateDirectChargeAccountMatches &&
         String(metadata.fiiviu_checkout || "") === "1" &&
         String(metadata.booking_id || "").startsWith("FV-") &&
-        ["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1"].includes(String(metadata.payment_model || ""))
+        ["fiiviu_fee_20_direct_80","connect_separate_charges_transfers_v1","connect_sct_held_v2","connect_direct_charge_v1"].includes(String(metadata.payment_model || ""))
       ) {
         try {
           await finalizePaidBooking(env, paymentIntent);
-          if (String(metadata.payment_model || "") === "connect_separate_charges_transfers_v1") {
+          if (["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(String(metadata.payment_model || ""))) {
             await createMarketplacePaymentAllocation(env, paymentIntent);
           }
         } catch (error) {
@@ -70,12 +74,22 @@ export async function handleStripeWebhook(request, env) {
       const paymentModel = String(metadata.payment_model || "");
       const legacyConnectPayment = paymentModel === "legacy_connect";
       const directProviderPayment = paymentModel === "fiiviu_fee_20_direct_80";
-      const fullValueConnectPayment = paymentModel === "connect_separate_charges_transfers_v1";
+      const fullValueConnectPayment = ["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(paymentModel);
+      const providerDirectCharge = paymentModel === "connect_direct_charge_v1";
+      const providerAccountId = String(metadata.provider_connect_account_id || "").trim();
+      const directChargeEventAccountMatches = providerDirectCharge &&
+        /^acct_[A-Za-z0-9]+$/.test(providerAccountId) &&
+        String(event.account || "") === providerAccountId;
       const isFiiViuCheckout =
         String(metadata.fiiviu_checkout || "") === "1" &&
         String(metadata.booking_id || "").startsWith("FV-") &&
-        (directProviderPayment || fullValueConnectPayment || /^acct_[A-Za-z0-9]+$/.test(String(metadata.provider_connect_account_id || "")));
-      if (isFiiViuCheckout && fullValueConnectPayment) {
+        (directProviderPayment || fullValueConnectPayment || providerDirectCharge || /^acct_[A-Za-z0-9]+$/.test(providerAccountId));
+      if (providerDirectCharge && !directChargeEventAccountMatches) {
+        throw new Error("Direct-charge webhook account does not match the provider account in PaymentIntent metadata");
+      }
+      if (isFiiViuCheckout && providerDirectCharge) {
+        await finalizePaidBooking(env, paymentIntent);
+      } else if (isFiiViuCheckout && fullValueConnectPayment) {
         await finalizePaidBooking(env, paymentIntent);
         await createMarketplacePaymentAllocation(env, paymentIntent);
       } else if (isFiiViuCheckout && !directProviderPayment) {
@@ -105,7 +119,9 @@ export function isSupportedMarketplaceConnectV2Event(type){
   return new Set([
     "v2.core.account[requirements].updated",
     "v2.core.account[configuration.recipient].capability_status_updated",
-    "v2.core.account[configuration.recipient].updated"
+    "v2.core.account[configuration.recipient].updated",
+    "v2.core.account[configuration.merchant].capability_status_updated",
+    "v2.core.account[configuration.merchant].updated"
   ]).has(String(type||""));
 }
 
@@ -130,13 +146,21 @@ export async function handleStripeConnectV2Webhook(request,env){
     await ensureStripeWebhookEventsTable(env);
     const claim=await env.DB.prepare("INSERT OR IGNORE INTO stripe_webhook_events (event_id,event_type,created_at) VALUES (?,?,CURRENT_TIMESTAMP)").bind(event.id,event.type).run();
     if(Number(claim.meta?.changes||0)!==1)return webhookJson({received:true,duplicate:true});
+    const merchant=await env.DB.prepare("SELECT provider_ref FROM marketplace_provider_merchants WHERE stripe_account_id=? LIMIT 1").bind(accountId).first().catch(()=>null);
+    if(merchant){
+      const account=await retrieveMarketplaceMerchantAccount(env,accountId);
+      const state=marketplaceMerchantStatus(account);
+      await env.DB.prepare("UPDATE marketplace_provider_merchants SET onboarding_status=?,card_payments_enabled=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider_ref=? AND stripe_account_id=?")
+        .bind(state.status,state.cardPaymentsActive?1:0,JSON.stringify(state.requirements||{}),merchant.provider_ref,accountId).run();
+      return webhookJson({received:true,updated:true,account_role:"merchant"});
+    }
     const recipient=await env.DB.prepare("SELECT recipient_kind,recipient_ref FROM connect_recipients WHERE stripe_account_id=? AND stripe_api_version='v2' LIMIT 1").bind(accountId).first();
     if(!recipient)return webhookJson({received:true,unmatched:true});
     const account=await retrieveMarketplaceRecipientAccount(env,accountId);
     const state=marketplaceRecipientStatus(account);
     await env.DB.prepare("UPDATE connect_recipients SET onboarding_status=?,charges_enabled=0,payouts_enabled=?,details_submitted=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE recipient_kind=? AND recipient_ref=? AND stripe_account_id=?")
       .bind(state.status,state.payoutsActive?1:0,state.status==="verified"?1:0,JSON.stringify(state.requirements||{}),recipient.recipient_kind,recipient.recipient_ref,accountId).run();
-    return webhookJson({received:true,updated:true});
+    return webhookJson({received:true,updated:true,account_role:"recipient"});
   }catch(error){
     try{await env.DB.prepare("DELETE FROM stripe_webhook_events WHERE event_id=?").bind(event.id).run()}catch(_){}
     console.error("Stripe Accounts v2 webhook processing failed",error);
@@ -154,18 +178,51 @@ export function resolveMarketplaceDisputeStatus(dispute,existingStatus="none"){
   return stripeStatus==="won"||stripeStatus==="lost"?stripeStatus:"open";
 }
 
+export function resolveMarketplaceDisputePayoutStatus({disputeStatus,completionStatus,refundAmountCents=0,grossAmountCents=0,hasTransferredItems=false}){
+  if(disputeStatus==="lost"&&hasTransferredItems)return "reconciliation_required";
+  if(disputeStatus==="won")return completionStatus==="completed"&&Number(refundAmountCents)<Number(grossAmountCents)?"eligible":"held";
+  return "held";
+}
+
 async function recordMarketplaceDisputeEvent(env,event){
   if(!env.DB)return;
   const dispute=event.data?.object||{};
   const paymentIntentId=String(dispute.payment_intent||"").trim();
   const chargeId=String(dispute.charge||"").trim();
   if(!paymentIntentId&&!chargeId)return;
-  const allocations=await env.DB.prepare("SELECT id,booking_id,completion_status,refund_amount_cents,gross_amount_cents,dispute_status FROM marketplace_payment_allocations WHERE payment_intent_id=? OR charge_id=?").bind(paymentIntentId||"",chargeId||"").all();
+  const direct=paymentIntentId
+    ? await env.DB.prepare("SELECT booking_id,payment_intent_id,provider_connect_account_id,dispute_status,partner_transfer_id,partner_transfer_status FROM marketplace_direct_charge_bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first().catch(()=>null)
+    : null;
+  if(direct){
+    const connectedAccount=String(event.account||"").trim();
+    if(connectedAccount&&connectedAccount!==String(direct.provider_connect_account_id||"")){
+      throw new Error("Direct-charge dispute webhook account does not match the provider account.");
+    }
+    const status=resolveMarketplaceDisputeStatus(dispute,direct.dispute_status);
+    await env.DB.prepare(`UPDATE marketplace_direct_charge_bookings
+      SET dispute_id=?,dispute_status=?,disputed_amount_cents=?,partner_transfer_status=CASE
+        WHEN ?='lost' THEN 'reconciliation_required' ELSE partner_transfer_status END,
+        updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?`)
+      .bind(String(dispute.id||""),status,Number(dispute.amount||0),status,paymentIntentId).run();
+    if(status==="open"||status==="lost"){
+      await env.DB.prepare("UPDATE bookings SET payment_status='disputed',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status IN ('paid','partially_refunded')")
+        .bind(paymentIntentId).run();
+    }else if(status==="won"){
+      await env.DB.prepare("UPDATE bookings SET payment_status='paid',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='disputed'")
+        .bind(paymentIntentId).run();
+    }
+  }
+  const allocations=await env.DB.prepare(`SELECT id,booking_id,completion_status,refund_amount_cents,gross_amount_cents,dispute_status,
+    EXISTS(SELECT 1 FROM marketplace_payout_items mpi WHERE mpi.allocation_id=marketplace_payment_allocations.id
+      AND mpi.transfer_id IS NOT NULL AND mpi.status IN ('transferred','reversed')) AS has_transferred_items
+    FROM marketplace_payment_allocations WHERE payment_intent_id=? OR charge_id=?`).bind(paymentIntentId||"",chargeId||"").all();
   for(const allocation of allocations.results||[]){
     const status=resolveMarketplaceDisputeStatus(dispute,allocation.dispute_status);
-    const payoutStatus=status==="won"
-      ? (allocation.completion_status==="completed"&&Number(allocation.refund_amount_cents||0)<Number(allocation.gross_amount_cents||0)?"eligible":"held")
-      : "held";
+    const payoutStatus=resolveMarketplaceDisputePayoutStatus({
+      disputeStatus:status,completionStatus:allocation.completion_status,
+      refundAmountCents:allocation.refund_amount_cents,grossAmountCents:allocation.gross_amount_cents,
+      hasTransferredItems:Number(allocation.has_transferred_items)===1
+    });
     await env.DB.prepare("UPDATE marketplace_payment_allocations SET dispute_status=?,payout_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .bind(status,payoutStatus,allocation.id).run();
     if(status==="open"){
@@ -183,18 +240,109 @@ async function recordRefundEvent(env,event){
   const refundSucceeded=event.type==="charge.refunded"
     ? Number(o.amount_refunded||0)>0 || o.refunded===true
     : ["charge.refund.updated","refund.created","refund.updated"].includes(event.type) && String(o.status||"").toLowerCase()==="succeeded";
-  if(refundSucceeded&&paymentIntentId){
-    const booking=await env.DB.prepare("SELECT payment_model FROM bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first();
-    if(String(booking?.payment_model||"")!=="connect_separate_charges_transfers_v1"){
-      await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='paid'").bind(paymentIntentId).run();
-    }
+  const directLedger=paymentIntentId
+    ? await env.DB.prepare("SELECT provider_connect_account_id FROM marketplace_direct_charge_bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first().catch(()=>null)
+    : null;
+  if(directLedger&&String(event.account||"")!==String(directLedger.provider_connect_account_id||"")){
+    throw new Error("Direct-charge refund webhook account does not match the provider account.");
   }
   if(!env.STRIPE_SECRET_KEY)return;
   const chargeId=["charge.refunded","charge.refund.updated"].includes(event.type)?String(o.id||"").trim():String(o.charge||"").trim();
   if(!chargeId)throw new Error("Refund event is missing a valid charge ID");
-  await syncChargeRefunds(env,chargeId);
+  const providerAccount=String(directLedger?.provider_connect_account_id||event.account||"").trim();
+  await syncChargeRefunds(env,chargeId,providerAccount,paymentIntentId);
+  if(refundSucceeded&&paymentIntentId&&!directLedger){
+    const booking=await env.DB.prepare("SELECT payment_model FROM bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first();
+    if(!["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(String(booking?.payment_model||""))){
+      await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='paid'").bind(paymentIntentId).run();
+    }
+  }
 }
-async function syncChargeRefunds(env,chargeId){let startingAfter="",paymentIntentId="",pages=0;while(pages<20){const params=new URLSearchParams({charge:chargeId,limit:"100"});if(startingAfter)params.set("starting_after",startingAfter);const response=await fetch(`https://api.stripe.com/v1/refunds?${params.toString()}`,{headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY}});const data=await response.json();if(!response.ok)throw new Error(data?.error?.message||"Stripe refund reconciliation failed");for(const refund of data.data||[]){const refundPaymentIntentId=String(refund.payment_intent||"").trim();if(refundPaymentIntentId)paymentIntentId=refundPaymentIntentId;if(!refund.id||!refundPaymentIntentId||!Number.isInteger(Number(refund.amount))||Number(refund.amount)<=0)continue;await env.DB.prepare(`INSERT INTO stripe_refund_events (refund_id,payment_intent_id,charge_id,amount,status,event_type,created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(refund_id) DO UPDATE SET payment_intent_id=excluded.payment_intent_id,charge_id=excluded.charge_id,amount=excluded.amount,status=excluded.status,event_type=excluded.event_type`).bind(String(refund.id),refundPaymentIntentId,chargeId,Number(refund.amount),String(refund.status||"").trim(),"refund.reconciled").run();}if(!data.has_more||!data.data?.length)break;startingAfter=String(data.data[data.data.length-1].id||"");if(!startingAfter)break;pages++;}if(paymentIntentId){await applyRefundToSettlement(env,paymentIntentId);await applyRefundToMarketplaceAllocation(env,paymentIntentId);}}
+async function syncChargeRefunds(env,chargeId,connectedAccountId="",fallbackPaymentIntentId=""){
+  let startingAfter="",paymentIntentId=String(fallbackPaymentIntentId||""),pages=0;
+  while(pages<20){
+    const params=new URLSearchParams({charge:chargeId,limit:"100"});
+    if(startingAfter)params.set("starting_after",startingAfter);
+    const headers={Authorization:"Bearer "+env.STRIPE_SECRET_KEY};
+    if(/^acct_[A-Za-z0-9]+$/.test(String(connectedAccountId||"")))headers["Stripe-Account"]=String(connectedAccountId);
+    const response=await fetch(`https://api.stripe.com/v1/refunds?${params.toString()}`,{headers});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data?.error?.message||"Stripe refund reconciliation failed");
+    for(const refund of data.data||[]){
+      const refundPaymentIntentId=String(refund.payment_intent||"").trim();
+      if(refundPaymentIntentId)paymentIntentId=refundPaymentIntentId;
+      if(!refund.id||!refundPaymentIntentId||!Number.isInteger(Number(refund.amount))||Number(refund.amount)<=0)continue;
+      await env.DB.prepare(`INSERT INTO stripe_refund_events (refund_id,payment_intent_id,charge_id,amount,status,event_type,created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(refund_id) DO UPDATE SET payment_intent_id=excluded.payment_intent_id,charge_id=excluded.charge_id,amount=excluded.amount,status=excluded.status,event_type=excluded.event_type`)
+        .bind(String(refund.id),refundPaymentIntentId,chargeId,Number(refund.amount),String(refund.status||"").trim(),"refund.reconciled").run();
+    }
+    if(!data.has_more||!data.data?.length)break;
+    startingAfter=String(data.data[data.data.length-1].id||"");
+    if(!startingAfter)break;
+    pages++;
+  }
+  if(paymentIntentId){
+    await applyRefundToSettlement(env,paymentIntentId);
+    await applyRefundToMarketplaceAllocation(env,paymentIntentId);
+    await applyRefundToDirectChargeLedger(env,paymentIntentId);
+  }
+}
+async function applyRefundToDirectChargeLedger(env,paymentIntentId){
+  const ledger=await env.DB.prepare("SELECT * FROM marketplace_direct_charge_bookings WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first().catch(()=>null);
+  if(!ledger)return;
+  const total=await env.DB.prepare("SELECT COALESCE(SUM(amount),0) AS refunded FROM stripe_refund_events WHERE payment_intent_id=? AND status='succeeded'").bind(paymentIntentId).first();
+  const gross=Number(ledger.gross_amount_cents||0);
+  const refunded=Math.min(gross,Math.max(0,Number(total?.refunded||0)));
+  if(!Number.isSafeInteger(gross)||gross<=0||!Number.isSafeInteger(refunded))return;
+  if(refunded<=0){
+    const failed=await env.DB.prepare("SELECT refund_id FROM stripe_refund_events WHERE payment_intent_id=? AND status='failed' ORDER BY created_at DESC LIMIT 1").bind(paymentIntentId).first();
+    if(failed&&String(ledger.refund_status||"") === "pending"){
+      await env.DB.prepare("UPDATE marketplace_direct_charge_bookings SET refund_id=?,refund_status='failed',payment_status='paid',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?")
+        .bind(String(failed.refund_id||""),paymentIntentId).run();
+      await env.DB.prepare("UPDATE bookings SET payment_status='paid',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=? AND payment_status='refund_pending'")
+        .bind(paymentIntentId).run();
+    }
+    return;
+  }
+  if(refunded<gross){
+    await env.DB.prepare(`UPDATE marketplace_direct_charge_bookings
+      SET refunded_amount_cents=?,payment_status='partially_refunded',
+          refund_status='reconciliation_required',
+          partner_transfer_status=CASE WHEN partner_transfer_id IS NOT NULL THEN 'reconciliation_required' ELSE partner_transfer_status END,
+          updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?`).bind(refunded,paymentIntentId).run();
+    await env.DB.prepare("UPDATE bookings SET payment_status='partially_refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?").bind(paymentIntentId).run();
+    console.error("Partial refund on a Direct Charge requires manual allocation review",{payment_intent_id:paymentIntentId,refunded_cents:refunded,gross_cents:gross});
+    return;
+  }
+  const applicationFee=Number(ledger.fiiviu_application_fee_cents||0);
+  // A refund created by our Direct Charge helper explicitly sets
+  // refund_application_fee=true; once Stripe reports that refund succeeded,
+  // the corresponding application-fee refund has succeeded as well.
+  const appFeeRefunded=Math.max(Number(ledger.application_fee_refunded_cents||0),
+    String(ledger.refund_status||"")==="pending"?applicationFee:0);
+  let transferStatus=String(ledger.partner_transfer_status||"not_required");
+  let partnerReversed=Number(ledger.partner_transfer_reversed_cents||0);
+  if(appFeeRefunded<applicationFee){
+    transferStatus="reconciliation_required";
+    console.error("Direct Charge customer refund detected without a matching full application-fee refund; manual reconciliation required",{payment_intent_id:paymentIntentId,application_fee_cents:applicationFee,application_fee_refunded_cents:appFeeRefunded});
+  }else if(String(ledger.partner_transfer_id||"").startsWith("tr_")&&partnerReversed<Number(ledger.partner_amount_cents||0)){
+    const remaining=Number(ledger.partner_amount_cents||0)-partnerReversed;
+    const params=new URLSearchParams({amount:String(remaining),"metadata[payment_intent_id]":paymentIntentId,"metadata[reason]":"direct_charge_refund_webhook"});
+    const response=await fetch("https://api.stripe.com/v1/transfers/"+encodeURIComponent(ledger.partner_transfer_id)+"/reversals",{
+      method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"fiiviu-direct-affiliate-reversal-"+paymentIntentId},body:params
+    });
+    const result=await response.json().catch(()=>({}));
+    if(response.ok){partnerReversed+=Number(result.amount||remaining);transferStatus=partnerReversed>=Number(ledger.partner_amount_cents||0)?"reversed":"reversal_pending";}
+    else{transferStatus="reconciliation_required";console.error("Direct Charge affiliate reversal failed",{payment_intent_id:paymentIntentId,stripe_error:result?.error?.message||"Unknown Stripe error"});}
+  }else if(!String(ledger.partner_transfer_id||"").startsWith("tr_"))transferStatus="not_required";
+  await env.DB.prepare(`UPDATE marketplace_direct_charge_bookings
+    SET refunded_amount_cents=gross_amount_cents,application_fee_refunded_cents=?,
+        provider_refund_cents=provider_amount_cents,partner_refund_cents=partner_amount_cents,
+        fiiviu_refund_cents=fiiviu_application_fee_cents-partner_amount_cents,
+        partner_transfer_reversed_cents=?,partner_transfer_status=?,refund_status=CASE WHEN ?='reconciliation_required' THEN 'reconciliation_required' ELSE 'succeeded' END,
+        payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?`)
+    .bind(appFeeRefunded,partnerReversed,transferStatus,transferStatus,paymentIntentId).run();
+  await env.DB.prepare("UPDATE bookings SET payment_status='refunded',updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?").bind(paymentIntentId).run();
+}
 async function applyRefundToMarketplaceAllocation(env,paymentIntentId){
   const allocation=await env.DB.prepare("SELECT id,gross_amount_cents,provider_amount_cents,partner_amount_cents,fiiviu_amount_cents,payout_status,completion_status,dispute_status FROM marketplace_payment_allocations WHERE payment_intent_id=? LIMIT 1").bind(paymentIntentId).first();
   if(!allocation)return;
@@ -265,6 +413,8 @@ async function requireTableColumns(env,table,required){
   const missing=required.filter(name=>!existing.has(name));
   if(missing.length)throw new Error("D1 table schema is incomplete: "+table+" missing "+missing.join(", "));
 }
+
+
 async function createMarketplacePaymentAllocation(env,paymentIntent){
   if(!env.DB)throw new Error("D1 database is not configured for Connect allocations");
   const metadata=paymentIntent?.metadata||{};
@@ -278,12 +428,16 @@ async function createMarketplacePaymentAllocation(env,paymentIntent){
   const partnerRef=String(metadata.partner_ref||"").trim().toUpperCase();
   const partnerCents=Number(metadata.partner_due_cents||0);
   const fiiviuCents=Number(metadata.fiiviu_fee_cents);
-  if(!/^FV-[A-F0-9]{12}$/.test(bookingId)||!paymentIntentId||!/^acct_[A-Za-z0-9]+$/.test(providerAccount)||
+  const paymentModel=String(metadata.payment_model||"");
+  if(!["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(paymentModel)||
+     !/^FV-[A-F0-9]{12}$/.test(bookingId)||!paymentIntentId||!/^acct_[A-Za-z0-9]+$/.test(providerAccount)||
      !providerRef||!Number.isSafeInteger(gross)||gross<=0||
      !Number.isSafeInteger(providerCents)||!Number.isSafeInteger(partnerCents)||
      !Number.isSafeInteger(fiiviuCents)||providerCents+partnerCents+fiiviuCents!==gross||
-     !["eur","ron","usd","gbp"].includes(currency)){
-    throw new Error("Invalid Connect marketplace allocation metadata");
+     !["eur","ron","usd","gbp"].includes(currency)||
+     (paymentModel==="connect_sct_held_v2" && (String(paymentIntent?.on_behalf_of||"")!==providerAccount||
+       String(paymentIntent?.transfer_group||"")!==bookingId))){
+    throw new Error("Invalid Connect marketplace allocation or settlement-merchant context");
   }
 
 
@@ -310,7 +464,7 @@ async function createMarketplacePaymentAllocation(env,paymentIntent){
     (booking_id,payment_intent_id,charge_id,currency,gross_amount_cents,provider_ref,provider_connect_account_id,
      provider_amount_cents,partner_ref,partner_connect_account_id,partner_amount_cents,fiiviu_amount_cents,
      stripe_fee_cents,payment_model,completion_status,payout_status,dispute_status,booking_date,booking_time)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'connect_separate_charges_transfers_v1','pending','held','none',?,?)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending','held','none',?,?)
     ON CONFLICT(booking_id) DO UPDATE SET
       payment_intent_id=excluded.payment_intent_id,charge_id=excluded.charge_id,
       currency=excluded.currency,gross_amount_cents=excluded.gross_amount_cents,
@@ -318,9 +472,9 @@ async function createMarketplacePaymentAllocation(env,paymentIntent){
       provider_amount_cents=excluded.provider_amount_cents,partner_ref=excluded.partner_ref,
       partner_connect_account_id=excluded.partner_connect_account_id,
       partner_amount_cents=excluded.partner_amount_cents,fiiviu_amount_cents=excluded.fiiviu_amount_cents,
-      stripe_fee_cents=excluded.stripe_fee_cents,updated_at=CURRENT_TIMESTAMP`)
+      stripe_fee_cents=excluded.stripe_fee_cents,payment_model=excluded.payment_model,updated_at=CURRENT_TIMESTAMP`)
     .bind(bookingId,paymentIntentId,String(paymentIntent?.latest_charge||"")||null,currency,gross,providerRef,
-      providerAccount,providerCents,partnerRef||null,partnerAccount,partnerCents,fiiviuCents,stripeFee,
+      providerAccount,providerCents,partnerRef||null,partnerAccount,partnerCents,fiiviuCents,stripeFee,paymentModel,
       String(metadata.booking_date||"")||null,String(metadata.booking_time||"")||null).run();
   // Stripe does not guarantee webhook delivery order. Reconcile any refund that
   // may have arrived before this successful-payment event created the allocation.
@@ -421,10 +575,25 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
     for(const recipient of recipients){
       const amount=recipient.gross-recipient.refund;
       const storedAccountId=recipient.account;
-      const verified=await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
+      let providerMerchant=null;
+      if(recipient.kind==="provider"){
+        providerMerchant=await env.DB.prepare("SELECT stripe_account_id,onboarding_status,stripe_api_version FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1").bind(recipient.ref).first().catch(()=>null);
+      }
+      const verified=providerMerchant || await env.DB.prepare("SELECT stripe_account_id,payouts_enabled,onboarding_status,stripe_api_version FROM connect_recipients WHERE recipient_kind=? AND recipient_ref=? LIMIT 1").bind(recipient.kind,recipient.ref).first();
       const accountId=String(verified?.stripe_account_id||"").trim();
       let recipientReady=Number(verified?.payouts_enabled)===1&&String(verified?.onboarding_status)==="verified";
-      if(String(verified?.stripe_api_version||"v1")==="v2"&&/^acct_[A-Za-z0-9]+$/.test(accountId)){
+      if(providerMerchant&&String(providerMerchant.stripe_api_version||"v2")==="v2"&&/^acct_[A-Za-z0-9]+$/.test(accountId)){
+        try{
+          const liveAccount=await retrieveMarketplaceMerchantAccount(env,accountId);
+          const liveStatus=marketplaceMerchantStatus(liveAccount);
+          recipientReady=liveStatus.cardPaymentsActive&&liveStatus.transfersActive&&liveStatus.payoutsActive&&liveStatus.status==="verified";
+          await env.DB.prepare("UPDATE marketplace_provider_merchants SET onboarding_status=?,card_payments_enabled=?,requirements_json=?,last_synced_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider_ref=? AND stripe_account_id=?")
+            .bind(liveStatus.status,liveStatus.cardPaymentsActive?1:0,JSON.stringify(liveStatus.requirements||{}),recipient.ref,accountId).run();
+        }catch(error){
+          console.error("FiiViu provider Merchant/Recipient status refresh failed; payout held",recipient.ref,error);
+          recipientReady=false;
+        }
+      }else if(String(verified?.stripe_api_version||"v1")==="v2"&&/^acct_[A-Za-z0-9]+$/.test(accountId)){
         try{
           const liveAccount=await retrieveMarketplaceRecipientAccount(env,accountId);
           const liveStatus=marketplaceRecipientStatus(liveAccount);
@@ -464,7 +633,7 @@ export async function runMonthlyConnectPayouts(env,now=new Date()){
         params.set("metadata[payment_intent_id]",String(allocation.payment_intent_id));
         params.set("metadata[recipient_kind]",recipient.kind);
         params.set("metadata[recipient_ref]",recipient.ref);
-        params.set("metadata[payment_model]","connect_separate_charges_transfers_v1");
+        params.set("metadata[payment_model]",String(allocation.payment_model||"connect_separate_charges_transfers_v1"));
         const response=await fetch("https://api.stripe.com/v1/transfers",{
           method:"POST",headers:{Authorization:"Bearer "+env.STRIPE_SECRET_KEY,"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":idempotencyKey},body:params
         });

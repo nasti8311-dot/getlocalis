@@ -43,8 +43,8 @@ export default {
           return json({error:"Este necesar să confirmi luarea la cunoștință a politicii de confidențialitate."},400,corsHeaders);
         if(String(body.affiliateTermsAccepted||"")!=="yes")
           return json({error:"Este necesar să accepți contractul de parteneriat afiliat."},400,corsHeaders);
-        const affiliateContractVersion="affiliate-v1.0-2026-11-07";
-        const affiliateContractBlobSha="52342f8c28cd5fdb3c6c8cee79370a5c06c4e9ee";
+        const affiliateContractVersion="affiliate-v1.1-2026-12-29";
+        const affiliateContractBlobSha="d8babb87d9e5f233ba79fd0b22ca04e199f0388f";
         const affiliateContractLanguage=["ro","en","de"].includes(String(body.affiliateTermsLanguage||"ro").trim().toLowerCase())
           ? String(body.affiliateTermsLanguage||"ro").trim().toLowerCase() : "ro";
         const affiliateAcceptedAt=new Date().toISOString();
@@ -940,7 +940,7 @@ async function getPartnerStats(env,partnerRef){
   if(!env.STRIPE_SECRET_KEY)throw new Error("Stripe secret not configured");
   if(env.DB)await ensurePartnerTrackingTable(env);
   const payments=await searchPartnerPayments(env,partnerRef);
-  const successful=payments.filter(payment=>payment.status==="succeeded"&&String(payment.metadata?.payment_model||"")!=="connect_separate_charges_transfers_v1");
+  const successful=payments.filter(payment=>payment.status==="succeeded"&&!["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(String(payment.metadata?.payment_model||"")));
   const holdDays=getPartnerHoldDays(env);
   const cutoff=Math.floor(Date.now()/1000)-(holdDays*86400);
   let revenueCents=0,commissionCents=0,availableCommissionCents=0,pendingCommissionCents=0;
@@ -985,13 +985,44 @@ async function getPartnerStats(env,partnerRef){
       bookingTime:allocation.booking_time||"",currency:String(allocation.currency||"ron").toLowerCase(),
       created:allocation.created_at?Math.floor(Date.parse(allocation.created_at.replace(" ","T")+"Z")/1000):0});
   }
+  let directChargeRows=[];
+  if(env.DB){
+    const result=await env.DB.prepare("SELECT * FROM marketplace_direct_charge_bookings WHERE partner_ref=? ORDER BY created_at DESC,id DESC")
+      .bind(partnerRef).all().catch(()=>({results:[]}));
+    directChargeRows=result.results||[];
+  }
+  let directChargePaidCents=0;
+  for(const row of directChargeRows){
+    const gross=Number(row.gross_amount_cents||0);
+    const refunded=Math.min(gross,Number(row.refunded_amount_cents||0));
+    const net=Math.max(0,gross-refunded);
+    const commission=Math.max(0,Number(row.partner_amount_cents||0)-Number(row.partner_refund_cents||0));
+    const transferStatus=String(row.partner_transfer_status||"pending_completion");
+    const transferred=String(row.partner_transfer_id||"").startsWith("tr_");
+    if(transferred){
+      directChargePaidCents+=Math.max(0,Number(row.partner_amount_cents||0)-Number(row.partner_transfer_reversed_cents||0));
+    }else{
+      pendingCommissionCents+=commission;
+    }
+    revenueCents+=net;
+    commissionCents+=commission;
+    bookingDetails.push({
+      paymentIntentId:row.payment_intent_id,bookingId:row.booking_id,
+      tourName:row.booking_id,guests:1,amount:gross/100,refunded:refunded/100,netAmount:net/100,
+      commission:commission/100,
+      commissionStatus:transferStatus==="reconciliation_required"?"reconciliation_required":(transferred?"paid":(transferStatus==="pending_completion"?"pending_completion":"pending")),
+      commissionAvailableAt:row.updated_at||null,bookingDate:row.booking_date||"",
+      bookingTime:row.booking_time||"",currency:String(row.currency||"ron").toLowerCase(),
+      created:row.created_at?Math.floor(Date.parse(row.created_at.replace(" ","T")+"Z")/1000):0
+    });
+  }
   bookingDetails.sort((a,b)=>b.created-a.created);
   let paidCents=0;
   if(env.DB){
     await ensurePayoutsTable(env);
     const legacyPaid=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents),0) AS paid_cents FROM partner_payouts WHERE partner_ref=? AND status='paid'").bind(partnerRef).first();
     const connectPaid=await env.DB.prepare("SELECT COALESCE(SUM(amount_cents-COALESCE(reversed_amount_cents,0)),0) AS paid_cents FROM marketplace_payout_items WHERE recipient_kind='partner' AND recipient_ref=? AND status IN ('transferred','reversed')").bind(partnerRef).first().catch(()=>null);
-    paidCents=Number(legacyPaid?.paid_cents||0)+Number(connectPaid?.paid_cents||0);
+    paidCents=Number(legacyPaid?.paid_cents||0)+Number(connectPaid?.paid_cents||0)+directChargePaidCents;
   }
   const openCommissionCents=Math.max(0,availableCommissionCents-paidCents);
   let scanCount=0,uniqueVisitors=0;
@@ -1002,7 +1033,7 @@ async function getPartnerStats(env,partnerRef){
     uniqueVisitors=Number(visitorResult?.visitor_count||0);
   }
   const link=buildPartnerLink(partnerRef);
-  return{partnerRef,partnerLink:link,qrUrl:buildQrUrl(partnerRef),bookings:successful.length+connectAllocations.length,
+  return{partnerRef,partnerLink:link,qrUrl:buildQrUrl(partnerRef),bookings:successful.length+connectAllocations.length+directChargeRows.length,
     revenue:revenueCents/100,commission:commissionCents/100,openCommission:openCommissionCents/100,
     availableCommission:availableCommissionCents/100,pendingCommission:pendingCommissionCents/100,
     paidCommission:paidCents/100,holdDays,scanCount,uniqueVisitors,currency:"ron",bookingDetails};

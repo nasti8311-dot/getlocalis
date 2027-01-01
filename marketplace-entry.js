@@ -1,7 +1,10 @@
 import baseWorker from "./worker-entry.js";
 import partnerWorker, { translateOfferFields, translationFieldsNeedRefresh, ensureOffersTable } from "./worker.js";
 import { authenticateProviderSession } from "./provider-auth.js";
-import { calculateMarketplaceShares } from "./marketplace-financials.js";
+import { calculateDirectChargeShares, bucharestLocalDateTimeToUtc } from "./marketplace-direct-charges.js";
+import { isStripeCheckoutExecutionAllowed } from "./stripe-connect-v2.js";
+import { createProviderHeldPaymentIntent } from "./stripe-connect-held-payments.js";
+import { retrieveMarketplaceMerchantAccount, marketplaceMerchantStatus } from "./stripe-connect-v2-direct-charge.js";
 
 const CORS={"Access-Control-Allow-Methods":"GET, POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","Vary":"Origin"};
 
@@ -167,6 +170,7 @@ async function handlePublicOffers(request,env){
 }
 
 async function createMarketplacePaymentIntent(request,env,ctx){
+  if(!isStripeCheckoutExecutionAllowed(env))return json({error:"Stripe checkout is disabled for this environment. Verify STRIPE_MODE and the explicit live checkout/payout switches."},503);
   let body;
   try{ body=await request.json(); }catch(_){ return json({error:"Invalid JSON payload"},400); }
   if(!env.DB)return json({error:"D1 database not configured"},500);
@@ -255,9 +259,9 @@ async function createMarketplacePaymentIntent(request,env,ctx){
 
     const providerAccount=String(experience.provider_connect_account_id||"").trim();
 
-    // New Connect checkout: the platform charges the full booking amount and
-    // retains responsibility for disputes. Provider transfers are created later,
-    // only after confirmed completion and in the monthly payout run.
+    // Provider is the settlement merchant for the platform SCT charge. Keep the
+    // legacy provider Recipient ID used by experience ownership separate from
+    // the dual-config Merchant/Recipient account used for charges and transfers.
     let activeProvider=null;
     if(/^acct_[A-Za-z0-9]+$/.test(providerAccount)){
       activeProvider=await env.DB.prepare(
@@ -275,26 +279,18 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       }
     }
 
-    // The isolated preview QA provider can exercise a real Stripe Sandbox
-    // platform charge before any business/Connect onboarding exists. Its
-    // synthetic acct_ identifier is metadata only: it is not a Stripe account,
-    // is never used as a transfer destination, and cannot pass the payout
-    // runner's recipient-verification checks. Keep this exception pinned to
-    // the dedicated preview hostname, test mode, and one synthetic provider.
-    const previewSandboxProvider =
-      new URL(request.url).hostname === "getlocalis-preview.nasti8311.workers.dev" &&
-      String(env.STRIPE_MODE || "") === "test" &&
-      String(activeProvider.provider_ref || "") === "PREVIEW-QA-PROVIDER-20261228";
-    const validProviderAccount = previewSandboxProvider
-      ? "acct_FiiViuPreviewOnly0001"
-      : String(activeProvider.connect_account_id || "").trim();
-    if(!/^acct_[A-Za-z0-9]+$/.test(validProviderAccount))return json({error:"Der Anbieter muss zuerst Stripe Connect einrichten."},409);
-    if (!previewSandboxProvider) {
-      const connectRecipient=await env.DB.prepare("SELECT stripe_account_id,onboarding_status,payouts_enabled FROM connect_recipients WHERE recipient_kind='provider' AND recipient_ref=? LIMIT 1").bind(String(activeProvider.provider_ref||"")).first().catch(()=>null);
-      const verifiedProviderAccount=String(connectRecipient?.stripe_account_id||"").trim();
-      if(!connectRecipient||String(connectRecipient.onboarding_status)!=="verified"||Number(connectRecipient.payouts_enabled)!==1||verifiedProviderAccount!==validProviderAccount){
-        return json({error:"Der Anbieter muss die Stripe-Identitätsprüfung abschließen, bevor Onlinebuchungen möglich sind."},409);
-      }
+    // A verified dual-config provider account is mandatory for every new booking.
+    await ensureDirectChargeProviderRegistry(env);
+    const merchantRow=await env.DB.prepare("SELECT stripe_account_id FROM marketplace_provider_merchants WHERE provider_ref=? LIMIT 1")
+      .bind(String(activeProvider.provider_ref||"")).first();
+    const validProviderAccount=String(merchantRow?.stripe_account_id||"").trim();
+    if(!/^acct_[A-Za-z0-9]+$/.test(validProviderAccount)){
+      return json({error:"Der Anbieter muss das neue Stripe-Händlerkonto einrichten, bevor Onlinebuchungen möglich sind."},409);
+    }
+    const merchantAccount=await retrieveMarketplaceMerchantAccount(env,validProviderAccount);
+    const merchantState=marketplaceMerchantStatus(merchantAccount);
+    if(merchantState.status!=="verified"||!merchantState.cardPaymentsActive||!merchantState.transfersActive||!merchantState.payoutsActive){
+      return json({error:"Das Stripe-Konto des Anbieters muss für Kartenzahlungen, Connect-Transfers und Auszahlungen vollständig freigeschaltet sein."},409);
     }
     const bodyProviderName=String(activeProvider.name||experience.provider_name||"").trim();
 
@@ -364,7 +360,7 @@ async function createMarketplacePaymentIntent(request,env,ctx){
 
     const totalAmount=unitPrice*guests;
     if(!Number.isSafeInteger(totalAmount)||totalAmount<50)return json({error:"Der Gesamtpreis muss mindestens 0,50 betragen."},409);
-    const shares=calculateMarketplaceShares(totalAmount,!!partnerRef);
+    const shares=calculateDirectChargeShares(totalAmount,!!partnerRef);
     const partnerDueAmount=shares.partner;
     const providerDueAmount=shares.provider;
     const fiiviuFeeAmount=shares.fiiviu;
@@ -380,14 +376,15 @@ async function createMarketplacePaymentIntent(request,env,ctx){
     body.providerRef=String(activeProvider.provider_ref||"");
     body.providerName=String(bodyProviderName||experience.provider_name||"");
     body.experienceName=experience.title||body.tourName||"";
-    // Charge 100% to the platform. Connect transfers are deliberately deferred
-    // until completion and the monthly payout batch.
+    // Charge on FiiViu's platform account and designate the provider as settlement merchant.
+    // Provider and affiliate shares stay on-platform until confirmed completion.
     body.amount=totalAmount;
     body.totalAmountCents=totalAmount;
     body.fiiviuFeeCents=fiiviuFeeAmount;
     body.providerDueCents=providerDueAmount;
     body.partnerDueCents=partnerDueAmount;
-    body.paymentModel="connect_separate_charges_transfers_v1";
+    // Separate Charges and Transfers has no application_fee_amount; FiiViu retains its share by transferring only the agreed recipient shares.
+    body.paymentModel="connect_sct_held_v2";
     body.currency=String(experience.currency||"eur").toLowerCase();
     body.guests=guests;
     body.meetingPointName=String(experience.meeting_point_name||"");
@@ -435,17 +432,55 @@ async function createMarketplacePaymentIntent(request,env,ctx){
       }
     }
 
-    const paymentResponse=await baseWorker.fetch(new Request(request,{method:"POST",headers:request.headers,body:JSON.stringify(body)}),env,ctx);
-    if(capacityHoldCreated&&!paymentResponse.ok){
-      // A failed PaymentIntent request cannot consume inventory. Release the hold.
-      await env.DB.prepare("DELETE FROM booking_capacity_holds WHERE booking_id=?").bind(body.bookingId).run().catch(error=>console.error("FiiViu capacity hold cleanup failed",error));
-    }
-    return paymentResponse;
+    const paymentIntent=await createProviderHeldPaymentIntent(env,{
+      providerAccountId:validProviderAccount,
+      amountCents:totalAmount,
+      currency:body.currency,
+      bookingId:body.bookingId,
+      idempotencyKey:body.bookingId,
+      metadata:{
+        fiiviu_checkout:"1",payment_model:"connect_sct_held_v2",
+        booking_id:body.bookingId,provider_ref:body.providerRef,
+        provider_connect_account_id:validProviderAccount,
+        total_amount_cents:totalAmount,provider_due_cents:providerDueAmount,
+        fiiviu_fee_cents:fiiviuFeeAmount,
+        partner_due_cents:partnerDueAmount,partner_ref:partnerRef,
+        partner_connect_account_id:partnerConnectAccountId,
+        experience_id:body.experienceId,offer_id:body.offerId,guests,
+        customer_name:body.customerName,customer_email:body.customerEmail,
+        customer_phone:body.customerPhone,customer_note:String(body.customerNote||"").slice(0,500),
+        customer_language:normalizeLanguage(body.customerLanguage),
+        booking_date:bookingDate,booking_time:bookingTime,
+        experience_name:body.experienceName,tour_name:body.tourName,
+        provider_name:body.providerName,meeting_point_name:body.meetingPointName,
+        meeting_address:body.meetingAddress,meeting_city:body.meetingCity,
+        meeting_country:body.meetingCountry,meeting_instructions:body.meetingInstructions,
+        arrival_minutes_before:body.arrivalMinutesBefore,
+        meeting_latitude:body.meetingLatitude,meeting_longitude:body.meetingLongitude
+      }
+    });
+    return json({
+      clientSecret:paymentIntent.client_secret,
+      paymentIntentId:paymentIntent.id,
+      bookingId:body.bookingId,
+      partnerRef,
+      providerConnectAccountId:validProviderAccount,
+      paymentModel:"connect_sct_held_v2"
+    },200);
   }catch(error){
     console.error("FiiViu marketplace payment routing failed",error);
     return json({error:error?.message||"Marketplace payment routing failed"},500);
   }
 }
+
+async function ensureDirectChargeProviderRegistry(env){
+  const columns=await env.DB.prepare("PRAGMA table_info(marketplace_provider_merchants)").all();
+  const required=["provider_ref","stripe_account_id","onboarding_status","card_payments_enabled","requirements_json"];
+  const existing=new Set((columns.results||[]).map(row=>String(row.name||"")));
+  const missing=required.filter(name=>!existing.has(name));
+  if(missing.length)throw new Error("Provider Merchant registry schema is missing. Apply migration 030_marketplace_direct_charges.sql before checkout: "+missing.join(", "));
+}
+
 function normalizeMarketplaceBookingTime(value){
   const raw=String(value||"").trim();
   const exact=raw.match(/^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/);
@@ -613,14 +648,8 @@ function normalizeAvailableTimes(value){
   return raw.split(",").map(v=>v.trim()).filter(Boolean);
 }
 function toBucharestDate(dateValue,timeValue){
-  const date=String(dateValue||"").trim(), time=String(timeValue||"").trim();
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return null;
-  const [y,m,d]=date.split("-").map(Number),[hh,mm]=time.split(":").map(Number);
-  const guess=Date.UTC(y,m-1,d,hh,mm);
-  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Europe/Bucharest",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(new Date(guess));
-  const v=Object.fromEntries(parts.map(p=>[p.type,p.value]));
-  const offset=Date.UTC(Number(v.year),Number(v.month)-1,Number(v.day),Number(v.hour),Number(v.minute),Number(v.second))-guess;
-  return new Date(guess-offset);
+  // The shared converter applies the Europe/Bucharest timezone and DST rules.
+  return bucharestLocalDateTimeToUtc(dateValue,timeValue);
 }
 async function handleMarketplaceWebhook(request,env,ctx){
   let body,event;
@@ -635,12 +664,14 @@ async function handleMarketplaceWebhook(request,env,ctx){
     const paymentIntent=event?.data?.object||{};
     const metadata=paymentIntent.metadata||{};
     const directPaymentModel=String(metadata.payment_model||"")==="fiiviu_fee_20_direct_80";
-    const fullValueConnectPayment=String(metadata.payment_model||"")==="connect_separate_charges_transfers_v1";
+    const fullValueConnectPayment=["connect_separate_charges_transfers_v1","connect_sct_held_v2"].includes(String(metadata.payment_model||""));
+    const providerDirectCharge=String(metadata.payment_model||"")==="connect_direct_charge_v1";
     const provider=String(metadata.provider_connect_account_id||"").trim();
     const validProviderConnectAccount=/^acct_[A-Za-z0-9]+$/.test(provider);
+    const directChargeAccountMatches=providerDirectCharge&&validProviderConnectAccount&&String(event.account||"")===provider;
     const validFiiViuCheckout=String(metadata.fiiviu_checkout||"")==="1" &&
       String(metadata.booking_id||"").startsWith("FV-") &&
-      (directPaymentModel||(fullValueConnectPayment&&validProviderConnectAccount));
+      (directPaymentModel||(fullValueConnectPayment&&validProviderConnectAccount)||directChargeAccountMatches);
     if(!validFiiViuCheckout){
       return json({error:"Payment succeeded without a valid FiiViu marketplace checkout"},400);
     }
@@ -668,7 +699,41 @@ async function handleMarketplaceWebhook(request,env,ctx){
 async function persistMarketplaceBookingProvider(env,event){if(!env.DB)return;const paymentIntentId=String(event?.data?.object?.id||"").trim(),provider=String(event?.data?.object?.metadata?.provider_connect_account_id||"").trim();if(!paymentIntentId||!/^acct_[A-Za-z0-9]+$/.test(provider))return;try{for(let attempt=0;attempt<12;attempt++){try{const result=await env.DB.prepare("UPDATE bookings SET provider_connect_account_id=?,updated_at=CURRENT_TIMESTAMP WHERE payment_intent_id=?").bind(provider,paymentIntentId).run();if(Number(result?.meta?.changes||0)>0)return}catch(error){if(attempt===11)throw error}await new Promise(resolve=>setTimeout(resolve,250))}}catch(error){console.error("FiiViu marketplace provider booking sync failed",error)}}
 async function injectMarketplaceCheckoutBridge(response,url){
   const html=await response.text();
-  const bridge=`<script>(function(){var previousFetch=window.fetch.bind(window);var referral=new URLSearchParams(window.location.search).get('ref')||'';window.fetch=function(input,init){try{var target=typeof input==='string'?input:(input&&input.url)||'';if(target.indexOf('/api/create-payment-intent')!==-1&&init&&typeof init.body==='string'){var data=JSON.parse(init.body);var key=(typeof currentTourKey!=='undefined'?String(currentTourKey||'').trim():'');if(key)data.experienceId=key.toLowerCase();if(referral&&!data.partnerRef)data.partnerRef=referral.toUpperCase();init.body=JSON.stringify(data)}}catch(_){}return previousFetch(input,init)}})();</script>`;
+  const bridge=`<script>(function(){
+    var previousFetch=window.fetch.bind(window);
+    var referral=new URLSearchParams(window.location.search).get('ref')||'';
+    window.fetch=function(input,init){
+      var target=typeof input==='string'?input:(input&&input.url)||'';
+      try{
+        if(target.indexOf('/api/create-payment-intent')!==-1&&init&&typeof init.body==='string'){
+          var data=JSON.parse(init.body);
+          var key=(typeof currentTourKey!=='undefined'?String(currentTourKey||'').trim():'');
+          if(key)data.experienceId=key.toLowerCase();
+          if(referral&&!data.partnerRef)data.partnerRef=referral.toUpperCase();
+          init.body=JSON.stringify(data);
+        }
+        if(target.indexOf('/api/finalize-booking')!==-1&&init&&typeof init.body==='string'&&window.__fiiviuProviderConnectAccountId){
+          var finalization=JSON.parse(init.body);
+          finalization.providerConnectAccountId=window.__fiiviuProviderConnectAccountId;
+          init.body=JSON.stringify(finalization);
+        }
+      }catch(_){}
+      var pending=previousFetch(input,init);
+      if(target.indexOf('/api/create-payment-intent')!==-1){
+        return pending.then(function(result){
+          try{
+            result.clone().json().then(function(data){
+              if(data&&/^acct_[A-Za-z0-9]+$/.test(String(data.providerConnectAccountId||''))){
+                window.__fiiviuProviderConnectAccountId=data.providerConnectAccountId;
+              }
+            }).catch(function(){});
+          }catch(_){}
+          return result;
+        });
+      }
+      return pending;
+    };
+  })();</script>`;
   const marker="</body>";
   const output=html.includes(marker)?html.replace(marker,bridge+marker):html+bridge;
   const headers=new Headers(response.headers);
@@ -676,7 +741,6 @@ async function injectMarketplaceCheckoutBridge(response,url){
   headers.set("cache-control","no-cache");
   return new Response(output,{status:response.status,statusText:response.statusText,headers});
 }
-
 async function recordPartnerScan(env,ref){
   if(!env.DB)return;
   const partnerRef=String(ref||"").trim().toUpperCase();
